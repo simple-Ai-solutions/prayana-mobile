@@ -36,20 +36,55 @@ export const FULL_W = Math.floor(SCREEN_W - RAIL_PAD * 2);
  * ScrollView with snapToInterval makes the vertical page around it jump down
  * on its own while content loads. Spread the returned props on the rail, and
  * pass `ref` to it (or call `setRef` from your own ref callback).
+ *
+ * A swipe moves one step in the direction of the finger, measured from where
+ * the rail last rested. Rounding to the nearest step instead made a short
+ * swipe spring back, so the rail felt stuck, most often going right to left.
+ * The end of the rail is a resting place too: when the content does not
+ * fill a whole last step, rounding used to pull the rail back from the end,
+ * and the last cards could never be reached.
  */
+const SWIPE_MIN = 24; // points of travel that count as a deliberate swipe
+
 export function usePairSnap(step: number) {
   const ref = useRef<ScrollView | null>(null);
-  const settle = (x: number) => {
-    const target = Math.round(x / step) * step;
-    if (Math.abs(target - x) > 1) ref.current?.scrollTo({ x: target, animated: true });
+  const rest = useRef(0); // where the rail last came to rest
+  const pending = useRef<number | null>(null); // where it is heading now
+
+  const settle = (e: any, fromDrag: boolean) => {
+    const ne = e?.nativeEvent || {};
+    const x: number = ne.contentOffset?.x ?? 0;
+    const contentW: number = ne.contentSize?.width ?? 0;
+    const viewW: number = ne.layoutMeasurement?.width ?? 0;
+    const max = contentW > viewW ? contentW - viewW : Infinity;
+
+    let target: number;
+    if (!fromDrag && pending.current !== null && Math.abs(x - pending.current) < step) {
+      // A momentum end on the way to where we are heading: keep going. (Far
+      // from it means something else scrolled the rail; settle afresh.)
+      target = pending.current;
+    } else {
+      const dx = x - rest.current;
+      if (fromDrag && dx > SWIPE_MIN) target = (Math.floor(rest.current / step + 1e-3) + 1) * step;
+      else if (fromDrag && dx < -SWIPE_MIN) target = (Math.ceil(rest.current / step - 1e-3) - 1) * step;
+      else target = Math.round(x / step) * step;
+      // Nearer the end than the step before it: rest on the end.
+      if (x > max - step / 2) target = Math.max(target, max);
+    }
+    target = Math.max(0, Math.min(target, max));
+
+    rest.current = target;
+    if (Math.abs(target - x) > 1) {
+      pending.current = target;
+      ref.current?.scrollTo({ x: target, animated: true });
+    } else {
+      pending.current = null;
+    }
   };
+
   const props = {
-    // A drag with no fling ends here; a fling ends in onMomentumScrollEnd.
-    onScrollEndDrag: (e: any) => {
-      const v = e.nativeEvent.velocity?.x ?? 0;
-      if (Math.abs(v) < 0.1) settle(e.nativeEvent.contentOffset.x);
-    },
-    onMomentumScrollEnd: (e: any) => settle(e.nativeEvent.contentOffset.x),
+    onScrollEndDrag: (e: any) => settle(e, true),
+    onMomentumScrollEnd: (e: any) => settle(e, false),
   };
   return { ref, props, setRef: (n: ScrollView | null) => { ref.current = n; } };
 }

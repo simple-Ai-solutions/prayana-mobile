@@ -24,6 +24,8 @@ const LOOPS = 200; // copies of the card list; the rail opens on the middle one
 // A swipe that ends without a fling and without the momentum event (Android
 // sometimes skips it) is settled after the rail has been still this long.
 const SETTLE_MS = 160;
+// Points of travel that count as a deliberate swipe to the next card.
+const SWIPE_MIN = 24;
 
 export function SpotlightCarousel<T>({
   data, keyExtractor, renderItem, itemWidth, gap = 12, accent = '#EA580C',
@@ -47,6 +49,10 @@ export function SpotlightCarousel<T>({
   const listRef = useRef<FlatList<number> | null>(null);
   const scrollX = useRef(new Animated.Value(startIndex * step)).current;
   const xRef = useRef(startIndex * step);
+  // The card the rail last rested on (as an offset), and the one it is
+  // heading to after a swipe.
+  const restRef = useRef(startIndex * step);
+  const pendingRef = useRef<number | null>(null);
   const activeRef = useRef(0);
   const setDot = useRef<((i: number) => void) | null>(null);
   const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -62,10 +68,33 @@ export function SpotlightCarousel<T>({
 
   const slots = useMemo(() => Array.from({ length: n * loops }, (_, s) => s), [n, loops]);
 
+  const scrollTo = useCallback((target: number, x: number) => {
+    restRef.current = target;
+    if (Math.abs(target - x) > 1) {
+      pendingRef.current = target;
+      listRef.current?.scrollToOffset({ offset: target, animated: true });
+    } else {
+      pendingRef.current = null;
+    }
+  }, []);
+
+  // Rest on the nearest card, unless a swipe is already on its way to one.
   const settle = useCallback((x: number) => {
-    const target = Math.round(x / step) * step;
-    if (Math.abs(target - x) > 1) listRef.current?.scrollToOffset({ offset: target, animated: true });
-  }, [step]);
+    const p = pendingRef.current;
+    if (p !== null && Math.abs(x - p) < step) return scrollTo(p, x);
+    scrollTo(Math.round(x / step) * step, x);
+  }, [step, scrollTo]);
+
+  // A swipe moves one card in the direction of the finger, from the card the
+  // rail rested on. Rounding to the nearest card made a short swipe spring
+  // back to where it started, so the rail felt stuck.
+  const endDrag = useCallback((x: number) => {
+    const dx = x - restRef.current;
+    const from = Math.round(restRef.current / step);
+    if (dx > SWIPE_MIN) scrollTo((from + 1) * step, x);
+    else if (dx < -SWIPE_MIN) scrollTo((from - 1) * step, x);
+    else scrollTo(Math.round(x / step) * step, x);
+  }, [step, scrollTo]);
 
   const onScroll = useMemo(
     () =>
@@ -113,7 +142,7 @@ export function SpotlightCarousel<T>({
   const goTo = (i: number) => {
     const cur = Math.round(xRef.current / step);
     const base = cur - (((cur % n) + n) % n);
-    listRef.current?.scrollToOffset({ offset: (base + i) * step, animated: true });
+    scrollTo((base + i) * step, xRef.current);
   };
 
   if (n === 0) return null;
@@ -132,18 +161,20 @@ export function SpotlightCarousel<T>({
         ListHeaderComponent={<View style={{ width: sidePad }} />}
         ListFooterComponent={<View style={{ width: Math.max(0, sidePad - gap) }} />}
         initialNumToRender={3}
-        maxToRenderPerBatch={2}
-        windowSize={3}
+        maxToRenderPerBatch={3}
+        // Two screens either side, so the next card in either direction is
+        // already drawn when a swipe brings it in.
+        windowSize={5}
         decelerationRate="fast"
         scrollEventThrottle={16}
         onScroll={onScroll}
         onScrollBeginDrag={() => { if (settleTimer.current) clearTimeout(settleTimer.current); }}
         onScrollEndDrag={(e: any) => {
-          const x = e.nativeEvent.contentOffset.x;
-          const v = e.nativeEvent.velocity?.x ?? 0;
-          if (Math.abs(v) < 0.1) settle(x);
+          endDrag(e.nativeEvent.contentOffset.x);
           if (settleTimer.current) clearTimeout(settleTimer.current);
-          settleTimer.current = setTimeout(() => settle(xRef.current), SETTLE_MS);
+          // Only a swipe that went nowhere needs this; restarting a slide
+          // already under way would make it stutter.
+          settleTimer.current = setTimeout(() => { if (pendingRef.current === null) settle(xRef.current); }, SETTLE_MS);
         }}
         onMomentumScrollBegin={() => { if (settleTimer.current) clearTimeout(settleTimer.current); }}
         onMomentumScrollEnd={(e: any) => settle(e.nativeEvent.contentOffset.x)}
