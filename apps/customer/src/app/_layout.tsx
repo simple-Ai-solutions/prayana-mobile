@@ -7,6 +7,14 @@ import { OfflineBanner } from '../components/ui/OfflineBanner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import * as SplashScreen from 'expo-splash-screen';
+import { useFonts } from 'expo-font';
+// One file per weight, imported by path: the packages' main entry pulls in
+// every weight and italic (sixteen files, ~1.5 MB) for the four we use.
+import { Anton_400Regular } from '@expo-google-fonts/anton/400Regular';
+import { PlusJakartaSans_500Medium } from '@expo-google-fonts/plus-jakarta-sans/500Medium';
+import { PlusJakartaSans_600SemiBold } from '@expo-google-fonts/plus-jakarta-sans/600SemiBold';
+import { PlusJakartaSans_700Bold } from '@expo-google-fonts/plus-jakarta-sans/700Bold';
+import { PlusJakartaSans_800ExtraBold } from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold';
 import * as ExpoNotifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { QueryClientProvider } from '@tanstack/react-query';
@@ -253,11 +261,23 @@ function RootNavigator() {
   // the branded AnimatedSplash overlay — the mobile counterpart of the PWA's
   // cinematic launch animation. It fades itself out and clears showSplash.
   const [showSplash, setShowSplash] = useState(true);
+  // Brand fonts (see `fonts` in shared-ui). They ship inside the app, so this
+  // takes a moment; the splash stays up until then so no title is first drawn
+  // in the fallback font and then jumps. A font that fails to load leaves the
+  // phone's own font in its place rather than holding the app.
+  const [fontsLoaded, fontError] = useFonts({
+    Anton_400Regular,
+    PlusJakartaSans_500Medium,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    PlusJakartaSans_800ExtraBold,
+  });
+  const fontsReady = fontsLoaded || !!fontError;
   useEffect(() => {
-    if (!isLoading) {
+    if (!isLoading && fontsReady) {
       SplashScreen.hideAsync().catch(() => {});
     }
-  }, [isLoading]);
+  }, [isLoading, fontsReady]);
 
   // Tag Sentry + analytics with the current user so events are attributable.
   useEffect(() => {

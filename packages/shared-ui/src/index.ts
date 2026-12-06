@@ -41,6 +41,7 @@ export {
   borderRadius,
   fontSize,
   fontWeight,
+  fonts,
   shadow,
   motion,
   zIndex,

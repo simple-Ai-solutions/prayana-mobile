@@ -4,7 +4,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useTheme } from '@prayana/shared-ui';
+import { useTheme, fonts } from '@prayana/shared-ui';
+import { SECTION_TITLE } from '../../lib/typeScale';
 
 export const SECTION_PAD = 16;
 
@@ -63,9 +64,9 @@ const styles = StyleSheet.create({
     color: '#D97706',
     marginBottom: 4,
   },
-  title: { fontSize: 22, lineHeight: 28, fontWeight: '800', letterSpacing: -0.5 },
+  title: SECTION_TITLE,
   seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingBottom: 3, marginLeft: 12 },
-  seeAllText: { fontSize: 14, fontWeight: '600' },
+  seeAllText: { fontSize: 14, fontFamily: fonts.semibold },
 });
 
 export default SectionHeader;

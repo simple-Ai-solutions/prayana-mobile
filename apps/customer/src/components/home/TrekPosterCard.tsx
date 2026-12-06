@@ -20,7 +20,7 @@ import {
   ArrowRight, Bus, CalendarDays, Camera, Coffee, FileCheck2, HeartPulse, MapPin, Tent,
   UserRound, UtensilsCrossed,
 } from 'lucide-react-native';
-import { useTheme } from '@prayana/shared-ui';
+import { useTheme, fonts } from '@prayana/shared-ui';
 import { trekArtFor } from '../../lib/trekArt';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { Dimensions } from 'react-native';
@@ -245,8 +245,9 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 },
   },
   name: {
-    marginTop: 4, color: '#FFE135', fontWeight: '900', letterSpacing: -0.5, textAlign: 'center',
-    transform: [{ scaleY: 1.25 }],
+    // Anton is a tall condensed poster face, so the name no longer needs the
+    // stretched heavy system font it used to fake that look.
+    marginTop: 4, color: '#FFE135', fontFamily: fonts.display, letterSpacing: 0.4, textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.55)', textShadowRadius: 1, textShadowOffset: { width: 0, height: 3 },
   },
   strapPill: { marginTop: 10, maxWidth: '100%', borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 10, paddingVertical: 4 },
