@@ -14,7 +14,7 @@ const SAVED = '#F43F5E';
 const DOTS = 8;
 
 export function HeartButton({
-  id, size = 18, style, plain = false,
+  id, size = 18, style, plain = false, color = '#fff',
 }: {
   id: string;
   size?: number;
@@ -22,6 +22,8 @@ export function HeartButton({
   style?: StyleProp<ViewStyle>;
   /** No dark disc behind the heart, for a page's own header button. */
   plain?: boolean;
+  /** Outline colour before it is saved; white suits a photo, not a light card. */
+  color?: string;
 }) {
   const saved = useIsSaved(id);
   const pop = useRef(new Animated.Value(1)).current;
@@ -86,7 +88,7 @@ export function HeartButton({
         })}
       </View>
       <Animated.View style={{ transform: [{ scale: pop }] }}>
-        <Ionicons name={saved ? 'heart' : 'heart-outline'} size={size} color={saved ? SAVED : '#fff'} />
+        <Ionicons name={saved ? 'heart' : 'heart-outline'} size={size} color={saved ? SAVED : color} />
       </Animated.View>
     </Pressable>
   );

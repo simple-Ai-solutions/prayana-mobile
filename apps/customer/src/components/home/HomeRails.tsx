@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
   progressTrack: {
     alignSelf: 'center', width: TRACK_W, height: 4, borderRadius: 2, marginTop: 8, overflow: 'hidden',
   },
-  progressThumb: { height: 4, borderRadius: 2, backgroundColor: '#2EC4B6' },
+  progressThumb: { height: 4, borderRadius: 2, backgroundColor: '#EA580C' },
   progressSpacer: { height: 12 },
   section: { paddingTop: 36, paddingBottom: 4 },
   rail: { gap: RAIL_GAP, paddingHorizontal: spacing.lg },

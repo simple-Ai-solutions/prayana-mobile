@@ -1,22 +1,27 @@
-// "Recently viewed" on home: the activities this phone opened last (stored
+// "Continue where you left off" on home, near the bottom: the activities this phone opened last (stored
 // on the device by the activity page), refreshed every time home comes back
 // into view, so a trek you just looked at is waiting when you return. Hidden
 // until there's history, so a first-time visitor sees nothing empty.
 import React, { useCallback, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
-import { useTheme } from '@prayana/shared-ui';
+import { useTheme, spacing, fonts } from '@prayana/shared-ui';
 import { PressableScale } from '../ui/PressableScale';
-import { SectionHeader, SECTION_PAD } from './SectionHeader';
+import { SectionHeader } from './SectionHeader';
+import { Rail, useRailPlayback } from './HomeRails';
+import { HeartButton } from '../ui/HeartButton';
+import { TWO_UP_W } from '../../lib/railLayout';
 import { getRecentlyViewed, RecentActivity } from '../../lib/recentlyViewedActivities';
 import { handOffPhoto } from '../../lib/photoHandoff';
-import { useListingPrice } from '../../lib/exchangeRates';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 
-const CARD_W = 248;
-const PHOTO = 68;
+// A little wider than the photo rails' cards so the title has room; the
+// next card still peeks in at the edge.
+const CARD_W = Math.round(TWO_UP_W * 1.15);
+const THUMB = 72;
+const ACCENT = '#EA580C';
 
 
 /** Tidies ALL-CAPS names ("KODACHADRI TREK" → "Kodachadri Trek"). */
@@ -38,8 +43,8 @@ function viewedLabel(at?: number) {
 }
 
 export function RecentlyViewedRail() {
-  const money = useListingPrice();
   const { themeColors, isDarkMode } = useTheme();
+  const { scrollProps } = useRailPlayback(CARD_W, 12);
   const [items, setItems] = useState<RecentActivity[]>([]);
 
   useFocusEffect(
@@ -54,79 +59,67 @@ export function RecentlyViewedRail() {
 
   return (
     <View style={styles.section}>
-      <SectionHeader title="Recently viewed" />
-      {/* Compact history cards: small photo, then what it was, where and
-          the price. Lighter than the big rails, so it reads as "pick up
-          where you left off" rather than another shelf to browse. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.row}>
+      <SectionHeader title="Continue where you left off" />
+      {/* Compact "pick up where you left off" cards: a small square photo,
+          the save heart, then what it was, where, and a View details link.
+          Lighter than the photo rails above, so it reads as history rather
+          than another shelf to browse. */}
+      <Rail scrollProps={scrollProps} contentContainerStyle={styles.row}>
         {items.map((a) => {
-          const photo = a.image ? sizedImageUrl(normalizeImageUrl(a.image) || a.image, PHOTO) : null;
-          // Partner listings are saved in their own currency (Pena Palace: €16).
-          const amount = a.sellingPrice ?? a.price;
-          const price = typeof amount === 'number' && amount > 0 ? money(amount, a) : null;
+          const image = a.image ? normalizeImageUrl(a.image) || a.image : null;
           const seen = viewedLabel(a.viewedAt);
-          const meta = a.city || '';
+          const open = () => {
+            handOffPhoto(a.id, image ? sizedImageUrl(image, CARD_W) : null);
+            router.push(`/activity/${a.id}` as any);
+          };
           return (
             <PressableScale
               key={a.id}
-              onPress={() => {
-                handOffPhoto(a.id, a.image ? normalizeImageUrl(a.image) || a.image : null);
-                router.push(`/activity/${a.id}` as any);
-              }}
+              onPress={open}
               accessibilityRole="link"
-              accessibilityLabel={a.title}
+              accessibilityLabel={[cleanTitle(a.title), a.city, seen].filter(Boolean).join(', ')}
               wrapperStyle={{ width: CARD_W }}
               style={[
                 styles.card,
                 {
                   backgroundColor: isDarkMode ? '#141B26' : '#FFFFFF',
-                  borderColor: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(17,24,39,0.07)',
+                  borderColor: isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(17,24,39,0.1)',
                 },
               ]}
             >
-              <View style={[styles.photo, { backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
-                {!!photo && (
-                  <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
-                )}
+              <View style={styles.top}>
+                <View style={[styles.thumb, { backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
+                  {!!image && (
+                    <Image source={{ uri: sizedImageUrl(image, THUMB) }} style={StyleSheet.absoluteFill}
+                      contentFit="cover" transition={200} cachePolicy="memory-disk" />
+                  )}
+                </View>
+                <HeartButton id={String(a.id)} plain size={20} color={themeColors.text} />
               </View>
-              <View style={styles.body}>
-                {!!seen && <Text style={styles.seen}>{seen}</Text>}
-                <Text style={[styles.title, { color: themeColors.text }]} numberOfLines={2}>{cleanTitle(a.title)}</Text>
-                {!!meta && (
-                  <Text style={[styles.meta, { color: themeColors.textSecondary }]} numberOfLines={1}>{meta}</Text>
-                )}
-                {!!price && <Text style={[styles.price, { color: themeColors.text }]}>{price}</Text>}
+              <Text style={[styles.title, { color: themeColors.text }]} numberOfLines={1}>{cleanTitle(a.title)}</Text>
+              <Text style={[styles.meta, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                {a.city || seen || ' '}
+              </Text>
+              <View style={styles.link}>
+                <Text style={styles.linkText}>View details</Text>
+                <Ionicons name="chevron-forward" size={14} color={ACCENT} />
               </View>
-              <Ionicons name="chevron-forward" size={16} color={themeColors.textTertiary} />
             </PressableScale>
           );
         })}
-      </ScrollView>
+      </Rail>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  section: { paddingTop: 36 },
-  row: { paddingHorizontal: SECTION_PAD, gap: 12, paddingBottom: 4 },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 10,
-    paddingRight: 12,
-    borderRadius: 18,
-    borderWidth: 1,
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 1,
-  },
-  photo: { width: PHOTO, height: PHOTO, borderRadius: 14, overflow: 'hidden' },
-  body: { flex: 1, minWidth: 0 },
-  seen: { fontSize: 10.5, fontWeight: '700', color: '#EA580C', marginBottom: 2 },
-  title: { fontSize: 13.5, lineHeight: 17, fontWeight: '700', letterSpacing: -0.2 },
-  meta: { fontSize: 12, marginTop: 2 },
-  price: { fontSize: 13.5, fontWeight: '800', marginTop: 4, letterSpacing: -0.2 },
+  section: { paddingTop: 36, paddingBottom: 4 },
+  row: { paddingHorizontal: spacing.lg, gap: 12 },
+  card: { padding: 14, borderRadius: 16, borderWidth: 1 },
+  top: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 12 },
+  thumb: { width: THUMB, height: THUMB, borderRadius: 10, overflow: 'hidden' },
+  title: { fontSize: 15, fontFamily: fonts.bold, letterSpacing: -0.2 },
+  meta: { fontSize: 13, marginTop: 3 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 12 },
+  linkText: { color: ACCENT, fontSize: 14, fontFamily: fonts.bold },
 });
