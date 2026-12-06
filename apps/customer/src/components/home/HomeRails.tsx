@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Pressable, AccessibilityInfo, useWindowDimensions,
-  Animated, type StyleProp, type ViewStyle,
+  Animated, Platform, type StyleProp, type ViewStyle,
 } from 'react-native';
 import { retryOnce } from '../../lib/retryOnce';
 import { Image } from 'expo-image';
@@ -26,6 +26,7 @@ import { SectionHeader } from './SectionHeader';
 import { SpotlightCarousel } from './SpotlightCarousel';
 import { TWO_UP_W, RAIL_GAP, SPOTLIGHT_W, usePairSnap } from '../../lib/railLayout';
 import { assignDealClips } from '../../lib/dealClips';
+import { assignDealArt } from '../../lib/dealArt';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { Skeleton } from '../ui/Skeleton';
 
@@ -127,7 +128,8 @@ export function CardVideo({ uri }: { uri: string }) {
 function OverlayCard({
   image, video, onPress, children, topLeft, topRight,
 }: {
-  image?: string;
+  /** A web address, or a photo bundled with the app (a `require()` number). */
+  image?: string | number;
   video?: string | null;
   onPress: () => void;
   children: React.ReactNode;
@@ -137,7 +139,7 @@ function OverlayCard({
   return (
     <Pressable style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]} onPress={onPress}>
       {image ? (
-        <Image source={{ uri: sizedImageUrl(image, CARD_W) }} style={StyleSheet.absoluteFillObject} contentFit="cover"
+        <Image source={typeof image === 'number' ? image : { uri: sizedImageUrl(image, CARD_W) }} style={StyleSheet.absoluteFillObject} contentFit="cover"
           transition={200} cachePolicy="memory-disk" />
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.cardPh]} />
@@ -229,6 +231,7 @@ export function useRailPlayback(cardW = CARD_W, gap = RAIL_GAP, { video = false 
     ref,
     onScroll: (e: any) => { if (tracks) setScrollX(e.nativeEvent.contentOffset.x); },
     scrollEventThrottle: 100,
+    snapStep: snap.step,
     ...snap.props,
   };
   return { canPlay, scrollProps, inView };
@@ -257,7 +260,18 @@ export function Rail({
   /** Draw a section's own progress indicator in place of the standard bar. */
   renderProgress?: (p: RailProgressProps) => React.ReactNode;
 }) {
-  const { ref, onScroll: report, scrollEventThrottle: _t, ...snapProps } = scrollProps;
+  const { ref, onScroll: report, scrollEventThrottle: _t, snapStep, ...jsSnapProps } = scrollProps;
+  // iOS snaps natively: the phone glides straight onto the next pair, with no
+  // JavaScript between the finger and the rail. The hand-rolled snap let the
+  // glide start, then stopped it from JS and animated again, which felt like
+  // the rail hanging after every swipe (worst in Expo Go's dev mode). Android
+  // keeps the JS snap (native snapToInterval made the page jump vertically
+  // there, see usePairSnap) but with a short glide, so there is little to undo.
+  // A gentle swipe moves one pair; a fling glides on through several and lands
+  // on a pair (no disableIntervalMomentum, and the JS snap lets flings run).
+  const snapProps = Platform.OS === 'ios'
+    ? { snapToInterval: snapStep, snapToAlignment: 'start' as const, decelerationRate: 'fast' as const }
+    : { ...jsSnapProps, decelerationRate: 'fast' as const };
   const scrollX = useRef(new Animated.Value(0)).current;
   const lastReport = useRef(0);
   // The hook hands us a fresh callback each render; read it through a ref so
@@ -464,6 +478,8 @@ export function ValueDealsRail() {
 
   // The web home shelf's own footage, one distinct clip per card.
   const clips = useMemo(() => assignDealClips(deals || []), [deals]);
+  // Rich-colour photos made for this shelf, matched to each trip's route.
+  const art = useMemo(() => assignDealArt(deals || []), [deals]);
   const { canPlay, scrollProps } = useRailPlayback(CARD_W, RAIL_GAP, { video: true });
 
   if (deals === null) return <RailPlaceholder cardW={CARD_W} cardH={CARD_H} subtitleLines={2} />;
@@ -494,7 +510,7 @@ export function ValueDealsRail() {
               // The clip's own first frame is the poster, so on mobile data
               // the card still shows the sea-and-sand shot, and on Wi-Fi the
               // clip takes over from it without a visible change.
-              image={clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images)}
+              image={art[p._id] ?? (clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images))}
               video={canPlay(i) ? clips[p._id] || null : null}
               // Deals route by slug; the trek cards route by _id.
               onPress={() => router.push(`/packages/${encodeURIComponent(p._id)}` as any)}

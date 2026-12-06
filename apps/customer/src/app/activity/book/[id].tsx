@@ -554,7 +554,8 @@ const breakdownStyles = StyleSheet.create({
 
 export default function BookingFlowScreen() {
   const { themeColors, isDarkMode } = useTheme();
-  const { id: activityId } = useLocalSearchParams<{ id: string }>();
+  // `date` (YYYY-MM-DD) arrives when a departure was picked on the trek page.
+  const { id: activityId, date: paramDate } = useLocalSearchParams<{ id: string; date?: string }>();
   const router = useRouter();
   const { user } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
@@ -569,7 +570,13 @@ export default function BookingFlowScreen() {
   const [pageError, setPageError] = useState<string | null>(null);
 
   // Step 1: Date & Participants
-  const [selectedDate, setSelectedDate] = useState(tomorrowDate());
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(paramDate || ''));
+    if (!m) return tomorrowDate();
+    // Local midnight, like tomorrowDate(): new Date('YYYY-MM-DD') would be UTC.
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d > new Date() ? d : tomorrowDate();
+  });
   const [showDatePicker, setShowDatePicker] = useState(Platform.OS === 'ios');
   // Multi-day treks with fixed batches pick a departure (web's DeparturePicker)
   // instead of a calendar date; it reports whether the trek has any.

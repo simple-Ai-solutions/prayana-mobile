@@ -45,6 +45,11 @@ export const FULL_W = Math.floor(SCREEN_W - RAIL_PAD * 2);
  * and the last cards could never be reached.
  */
 const SWIPE_MIN = 24; // points of travel that count as a deliberate swipe
+/** Finger speed (points per ms) above which a swipe is a fling: the rail glides
+ *  on through as many cards as its momentum carries and rests on the nearest
+ *  step. Forcing every fling to stop one step on made a long rail (the top 20)
+ *  feel stuck: ten separate swipes to reach the end. */
+const FLING_VELOCITY = 0.3;
 
 export function usePairSnap(step: number) {
   const ref = useRef<ScrollView | null>(null);
@@ -57,6 +62,12 @@ export function usePairSnap(step: number) {
     const contentW: number = ne.contentSize?.width ?? 0;
     const viewW: number = ne.layoutMeasurement?.width ?? 0;
     const max = contentW > viewW ? contentW - viewW : Infinity;
+
+    // A fling: let the native glide run; its momentum end settles the rail.
+    if (fromDrag && Math.abs(ne.velocity?.x ?? 0) > FLING_VELOCITY) {
+      pending.current = null;
+      return;
+    }
 
     let target: number;
     if (!fromDrag && pending.current !== null && Math.abs(x - pending.current) < step) {
@@ -86,5 +97,5 @@ export function usePairSnap(step: number) {
     onScrollEndDrag: (e: any) => settle(e, true),
     onMomentumScrollEnd: (e: any) => settle(e, false),
   };
-  return { ref, props, setRef: (n: ScrollView | null) => { ref.current = n; } };
+  return { ref, props, step, setRef: (n: ScrollView | null) => { ref.current = n; } };
 }

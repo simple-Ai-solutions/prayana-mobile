@@ -53,7 +53,8 @@ function RankCard({ place, rank, playing, tick, onPress }: {
           source={{ uri: photo }}
           style={StyleSheet.absoluteFillObject}
           contentFit="cover"
-          transition={700}
+          // Short: cards swiped into view should not sit dark for most of a second.
+          transition={200}
           cachePolicy="memory-disk"
           onLoad={onLoad}
         />
