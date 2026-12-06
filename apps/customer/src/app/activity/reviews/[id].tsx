@@ -24,6 +24,7 @@ import {
   useTheme,
 } from '@prayana/shared-ui';
 import { activityMarketplaceAPI } from '@prayana/shared-services';
+import { goBack } from '../../../lib/goBack';
 
 type SortKey = 'newest' | 'highest' | 'lowest' | 'helpful';
 
@@ -173,7 +174,7 @@ export default function AllReviewsScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
       <View style={[styles.topBar, { borderBottomColor: themeColors.border }]}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBack()}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <Ionicons name="chevron-back" size={26} color={themeColors.text} />

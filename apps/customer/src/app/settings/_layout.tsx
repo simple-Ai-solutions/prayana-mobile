@@ -3,6 +3,7 @@ import { TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { colors, fontSize, fontWeight } from '@prayana/shared-ui';
+import { goBack } from '../../lib/goBack';
 
 export default function SettingsLayout() {
   const router = useRouter();
@@ -23,7 +24,7 @@ export default function SettingsLayout() {
         headerBackTitle: '',
         headerLeft: () => (
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() => goBack('/(tabs)/profile')}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             style={{ marginRight: 8 }}
           >

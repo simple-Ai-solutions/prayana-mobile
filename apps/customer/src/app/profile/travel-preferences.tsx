@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, colors, fontSize, fontWeight, spacing, borderRadius } from '@prayana/shared-ui';
 import { fetchUserProfile, updateUserProfile } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 const INTERESTS = [
   'Historical Sites', 'Nature & Wildlife', 'Adventure Sports', 'Food & Cuisine',
@@ -82,7 +83,7 @@ export default function TravelPreferencesScreen() {
       });
       setSaving(false);
       Alert.alert('Saved!', 'Your travel preferences have been updated.', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => goBack('/(tabs)/profile') },
       ]);
     } catch (err: any) {
       setSaving(false);
@@ -94,7 +95,7 @@ export default function TravelPreferencesScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
       {/* Header */}
       <View style={[styles.header, { backgroundColor: themeColors.card, borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+        <TouchableOpacity onPress={() => goBack('/(tabs)/profile')} style={styles.backBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Ionicons name="arrow-back" size={24} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: themeColors.text }]}>Travel Preferences</Text>

@@ -24,6 +24,7 @@ import {
   shadow,
 } from '@prayana/shared-ui';
 import { itineraryAPI } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 // Curated theme collections (parity with PWA quickItinerariesEnhanced themes).
 const THEMES = [
@@ -115,7 +116,7 @@ export default function ThemeItinerariesScreen() {
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.iconBtn}>
           <ChevronLeft size={26} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: themeColors.text }]}>Theme Itineraries</Text>

@@ -30,6 +30,7 @@ import { fetchUserProfile, updateUserProfile } from '@prayana/shared-services';
 import Toast from 'react-native-toast-message';
 import { DateField } from '../../components/common/DateField';
 import { cleanPhone } from '../../lib/phoneInput';
+import { goBack } from '../../lib/goBack';
 
 // ============================================================
 // FORM FIELD COMPONENT
@@ -276,7 +277,7 @@ export default function EditProfileScreen() {
 
       // Navigate back after a brief delay
       setTimeout(() => {
-        router.back();
+        goBack('/(tabs)/profile');
       }, 1200);
     } catch (err: any) {
       console.warn('[EditProfile] Save failed:', err.message);

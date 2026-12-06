@@ -41,6 +41,7 @@ import { SearchResultsTabs, type SearchTabId } from '../../../components/destina
 import { DestinationActivities } from '../../../components/destination/DestinationActivities';
 import { DestinationVideos } from '../../../components/destination/DestinationVideos';
 import { DestinationPackages } from '../../../components/destination/DestinationPackages';
+import { goBack } from '../../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = (SCREEN_WIDTH - spacing.xl * 2 - spacing.md) / 2;
@@ -389,7 +390,7 @@ export default function LocationSearchResults() {
     >
       {/* Header — always visible immediately */}
       <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={24} color={themeColors.text} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>

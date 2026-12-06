@@ -42,6 +42,7 @@ import { handedOffPhoto } from '../../lib/photoHandoff';
 import { HeartButton } from '../../components/ui/HeartButton';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { scheduleLine } from '../../lib/trekPoster';
+import { goBack } from '../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const HERO_HEIGHT = 280;
@@ -721,7 +722,7 @@ export default function ActivityDetailScreen() {
       <SafeAreaView style={styles.backBtnContainer} edges={['top']}>
         <TouchableOpacity
           style={styles.backBtn}
-          onPress={() => router.back()}
+          onPress={() => goBack()}
           activeOpacity={0.7}
         >
           <Ionicons name="arrow-back" size={22} color="#ffffff" />

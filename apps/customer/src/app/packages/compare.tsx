@@ -15,6 +15,7 @@ import {
 } from '../../components/packages/HolidayCards';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
 import { toggleCompare } from '../../lib/comparePackages';
+import { goBack } from '../../lib/goBack';
 
 const ORANGE = '#f97316';
 const GREEN = '#16a34a';
@@ -88,7 +89,7 @@ export default function ComparePackagesScreen() {
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: themeColors.background }} edges={['top']}>
       <View style={[st.head, { borderBottomColor: line }]}>
-        <Pressable onPress={() => router.back()} hitSlop={10} accessibilityLabel="Back">
+        <Pressable onPress={() => goBack('/packages')} hitSlop={10} accessibilityLabel="Back">
           <Ionicons name="arrow-back" size={24} color={themeColors.text} />
         </Pressable>
         <Text style={[st.title, { color: themeColors.text }]}>Compare packages</Text>
@@ -112,7 +113,7 @@ export default function ComparePackagesScreen() {
                     onPress={() => {
                       toggleCompare(p._id);
                       const rest = pkgs.filter((x) => x._id !== p._id);
-                      if (rest.length < 2) router.back();
+                      if (rest.length < 2) goBack('/packages');
                       else setPkgs(rest);
                     }}
                     hitSlop={8}

@@ -19,6 +19,7 @@ import {
   updateProfile,
 } from 'firebase/auth';
 import { auth } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 export default function SignUpScreen() {
   const { themeColors } = useTheme();
@@ -107,7 +108,7 @@ export default function SignUpScreen() {
   };
 
   const handleSignIn = () => {
-    router.back();
+    goBack();
   };
 
   // Clear field-specific error on change

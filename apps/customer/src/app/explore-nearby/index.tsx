@@ -28,6 +28,7 @@ import {
   Button,
 } from '@prayana/shared-ui';
 import { destinationAPI } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 const RADII = [5, 10, 20, 50];
 const CATEGORIES = [
@@ -198,7 +199,7 @@ export default function ExploreNearbyScreen() {
 function Header({ themeColors }: { themeColors: any }) {
   return (
     <View style={styles.header}>
-      <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+      <TouchableOpacity onPress={() => goBack()} style={styles.iconBtn}>
         <ChevronLeft size={26} color={themeColors.text} />
       </TouchableOpacity>
       <Text style={[styles.headerTitle, { color: themeColors.text }]}>Explore Nearby</Text>

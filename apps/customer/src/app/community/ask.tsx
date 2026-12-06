@@ -17,6 +17,7 @@ import * as ImagePicker from "expo-image-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, useTheme } from "@prayana/shared-ui";
 import { communityAPI } from "@prayana/shared-services";
+import { goBack } from '../../lib/goBack';
 
 const CATEGORIES = [
   { value: "destination", label: "Destination" },
@@ -158,7 +159,7 @@ export default function AskScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
       <View style={[styles.header, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={20} color={themeColors.textSecondary} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: themeColors.text }]}>Ask a Question</Text>

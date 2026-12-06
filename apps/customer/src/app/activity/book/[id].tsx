@@ -51,6 +51,7 @@ import { isPlaceholderName } from '../../../lib/userName';
 import { ENV } from '../../../config/env';
 import { DeparturePicker } from '../../../components/experiences/DeparturePicker';
 import { phoneChange } from '../../../lib/phoneInput';
+import { goBack } from '../../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const STEP_LABELS = ['Date', 'Options', 'Contact', 'Payment'];
@@ -765,7 +766,7 @@ export default function BookingFlowScreen() {
       setStep(step - 1);
       scrollToTop();
     } else {
-      router.back();
+      goBack();
     }
   };
 

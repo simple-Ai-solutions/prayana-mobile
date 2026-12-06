@@ -22,6 +22,7 @@ import {
   CURRENCY_MAP,
   getCurrencyForCountry,
 } from '@prayana/shared-utils';
+import { goBack } from '../../lib/goBack';
 
 // Popular countries shown at top
 const POPULAR_COUNTRY_CODES = ['IN', 'US', 'GB', 'AU', 'DE', 'FR', 'JP', 'SG', 'AE', 'CA'];
@@ -80,7 +81,7 @@ export default function CountrySettingsScreen() {
   const handleSelectCountry = useCallback(
     (countryCode: string) => {
       updateCountryAndCurrency(countryCode);
-      router.back();
+      goBack('/(tabs)/profile');
     },
     [updateCountryAndCurrency, router]
   );

@@ -27,6 +27,7 @@ import {
 } from '../../components/common/CountryCodePicker';
 import { isPlaceholderName } from '../../lib/userName';
 import { phoneChange } from '../../lib/phoneInput';
+import { goBack } from '../../lib/goBack';
 
 const RESEND_TIMER_SECONDS = 60;
 const OTP_LENGTH = 6;
@@ -293,7 +294,7 @@ export default function PhoneLoginScreen() {
       if (timerRef.current) clearInterval(timerRef.current);
       setResendTimer(0);
     } else {
-      router.back();
+      goBack();
     }
   };
 

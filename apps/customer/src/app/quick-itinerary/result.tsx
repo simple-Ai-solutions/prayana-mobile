@@ -31,6 +31,7 @@ import { StructuredTimelineView } from '../../components/trip/StructuredTimeline
 import { TripEssentials } from '../../components/trip/TripEssentials';
 import { downloadItineraryPdf } from '../../utils/itineraryPdf';
 import { addRecentItinerary } from '../../utils/recentItineraries';
+import { goBack } from '../../lib/goBack';
 
 type TabType = 'guide' | 'timeline' | 'essentials';
 
@@ -248,7 +249,7 @@ export default function QuickItineraryResultScreen() {
 
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.iconBtn}>
           <ChevronLeft size={26} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: themeColors.text }]} numberOfLines={1}>
@@ -288,7 +289,7 @@ export default function QuickItineraryResultScreen() {
           </Text>
           <Button
             title="Try Again"
-            onPress={() => router.back()}
+            onPress={() => goBack()}
             variant="primary"
             style={{ marginTop: spacing.lg }}
           />

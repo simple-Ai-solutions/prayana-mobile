@@ -17,6 +17,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, colors, fontSize, fontWeight, spacing, borderRadius } from '@prayana/shared-ui';
 import { feedbackAPI } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 const CATEGORIES = [
   { id: 'general', label: 'General', icon: 'chatbubble-outline' },
@@ -59,7 +60,7 @@ export default function FeedbackScreen() {
       Alert.alert(
         'Thank you!',
         'Your feedback has been submitted. We really appreciate you helping us improve Prayana.',
-        [{ text: 'Done', onPress: () => router.back() }],
+        [{ text: 'Done', onPress: () => goBack('/(tabs)/profile') }],
       );
     } catch (err: any) {
       Alert.alert(
@@ -75,7 +76,7 @@ export default function FeedbackScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
       {/* Header */}
       <View style={[styles.header, { backgroundColor: themeColors.card, borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+        <TouchableOpacity onPress={() => goBack('/(tabs)/profile')} style={styles.backBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
           <Ionicons name="arrow-back" size={24} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: themeColors.text }]}>Send Feedback</Text>

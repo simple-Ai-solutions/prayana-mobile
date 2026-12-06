@@ -19,6 +19,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, useTheme } from "@prayana/shared-ui";
 import { communityAPI } from "@prayana/shared-services";
 import { resolveImageUrl } from "@prayana/shared-utils";
+import { goBack } from '../../lib/goBack';
 
 const URL_PATTERN = /^https?:\/\/[^\s<>")]+$/;
 
@@ -166,7 +167,7 @@ export default function QuestionDetailScreen() {
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
         <View style={styles.center}>
           <Text style={{ color: themeColors.textSecondary }}>Question not found.</Text>
-          <TouchableOpacity onPress={() => router.back()}>
+          <TouchableOpacity onPress={() => goBack()}>
             <Text style={{ color: colors.primary[600], marginTop: 8 }}>Go back</Text>
           </TouchableOpacity>
         </View>
@@ -179,7 +180,7 @@ export default function QuestionDetailScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
       <View style={[styles.header, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={20} color={themeColors.textSecondary} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: themeColors.text }]} numberOfLines={1}>

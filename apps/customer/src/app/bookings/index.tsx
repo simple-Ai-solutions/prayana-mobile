@@ -45,6 +45,7 @@ import { CompleteYourTrip } from '../../components/bookings/CompleteYourTrip';
 import { CountryFlag } from '../../components/esim/CountryFlag';
 import { countryImage } from '../../lib/countryAssets';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
+import { goBack } from '../../lib/goBack';
 
 // ===== Types =====
 
@@ -1265,7 +1266,7 @@ export default function MyBookingsScreen() {
       {/* Header */}
       <View style={[styles.header, { backgroundColor: themeColors.surface, borderBottomColor: themeColors.border }]}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBack()}
           style={[styles.backButton, { backgroundColor: themeColors.surfaceElevated }]}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >

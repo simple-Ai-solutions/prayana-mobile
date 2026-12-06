@@ -39,6 +39,7 @@ import {
   useTheme,
 } from '@prayana/shared-ui';
 import { identityAPI } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 // Server-supported doc types (SUPPORTED_DOC_TYPES + aadhaar via DigiLocker).
 type DocType = 'passport' | 'aadhaar' | 'pan' | 'drivingLicence';
@@ -286,7 +287,7 @@ export default function IdentityVaultScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
       <View style={[styles.topBar, { backgroundColor: themeColors.card, borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+        <TouchableOpacity onPress={() => goBack('/(tabs)/profile')} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
           <Ionicons name="chevron-back" size={26} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.topBarTitle, { color: themeColors.text }]}>Identity Vault</Text>

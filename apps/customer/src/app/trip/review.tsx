@@ -17,6 +17,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme }
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { createTripAPI, makeAPICall } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { goBack } from '../../lib/goBack';
 
 const P = {
   50: '#ECFEFF', 100: '#CFFAFE', 200: '#A5F3FC', 300: '#67E8F9',
@@ -160,7 +161,7 @@ export default function ReviewScreen() {
 
   const handleBack = useCallback(() => {
     setCurrentStep(3);
-    router.back();
+    goBack();
   }, [setCurrentStep, router]);
 
   const handleSave = useCallback(async () => {
@@ -404,7 +405,7 @@ export default function ReviewScreen() {
                   if (item.route && item.step !== 4) {
                     setCurrentStep(item.step);
                     if (item.step === 3) {
-                      router.back();
+                      goBack();
                     } else {
                       router.replace(item.route as any);
                     }

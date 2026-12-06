@@ -23,6 +23,7 @@ import {
   type Expense,
   type Settlement,
 } from '../../utils/splitwiseCalculator';
+import { goBack } from '../../lib/goBack';
 
 const ACCENT = '#4AC0CC'; // Prayana teal
 
@@ -180,7 +181,7 @@ export default function MyExpensesScreen() {
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity onPress={() => goBack()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="chevron-back" size={24} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.topBarTitle, { color: themeColors.text }]}>My Expenses</Text>

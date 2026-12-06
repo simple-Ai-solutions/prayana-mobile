@@ -26,6 +26,7 @@ import {
 } from '@prayana/shared-ui';
 import { transportAPI } from '@prayana/shared-services';
 import { useRequireAuth } from '../../lib/useRequireAuth';
+import { goBack } from '../../lib/goBack';
 
 const { width: SCREEN_W } = Dimensions.get('window');
 
@@ -109,7 +110,7 @@ export default function TransportDetailScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <TouchableOpacity
-        onPress={() => router.back()}
+        onPress={() => goBack()}
         style={styles.fab}
         hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       >
