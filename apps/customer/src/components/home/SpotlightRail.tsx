@@ -1,26 +1,20 @@
-// "Trending now": one pick from each thing we sell, in the big centred
-// carousel. A trek, a bungee jump, a holiday package, a Divya Darshana yatra
-// and the travel eSIM, each on a tall photo with its kind tagged at the top
-// and the title and one line underneath.
+// "Trending now": the five experiences people view and book most on Prayana,
+// ranked #1 to #5 in the big centred carousel. Each card is the listing's own
+// photo with its rank, kind, golden name, place and price laid over it.
 //
-// Photos only, no clips: the home page already keeps video off
-// (HOME_VIDEOS in HomeRails) because decoding clips while the page scrolls
-// made it stutter, and a photo costs a fraction of the data.
-//
-// Each pick loads on its own. One that fails or finds nothing is left out,
-// so the rail never waits on its slowest source or shows an empty card.
+// Photos only, no clips: the home page keeps video off (HOME_VIDEOS in
+// HomeRails), because decoding clips while the page scrolls made it stutter.
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { useTheme, spacing, fonts } from '@prayana/shared-ui';
-import { activityMarketplaceAPI, holidayPackagesAPI } from '@prayana/shared-services';
+import { spacing, fonts } from '@prayana/shared-ui';
+import { activityMarketplaceAPI } from '@prayana/shared-services';
 import { retryOnce } from '../../lib/retryOnce';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
-import { trekArtFor } from '../../lib/trekArt';
-import { assignDealClips } from '../../lib/dealClips';
-import { countryImage } from '../../lib/countryAssets';
+import { coverPhotoFor } from '../../lib/coverPhotos';
+import { posterName, isTrekking, regionOf } from '../../lib/trekPoster';
 import { SPOTLIGHT_W } from '../../lib/railLayout';
 import { SpotlightCarousel } from './SpotlightCarousel';
 import { SectionHeader } from './SectionHeader';
@@ -30,17 +24,6 @@ import { HeartButton } from '../ui/HeartButton';
 
 const ORANGE = '#EA580C';
 const POSTER_RATIO = 5 / 4; // height / width: a tall 4:5 poster
-
-type Pick = {
-  key: string;
-  kind: string;
-  image?: string;
-  title: string;
-  subtitle: string;
-  href: string;
-  /** Activity id, for the save heart. Packages and the eSIM have none. */
-  heartId?: string;
-};
 
 const inr = (n?: number) => Math.round(Number(n || 0)).toLocaleString('en-IN');
 
@@ -52,141 +35,103 @@ const firstImage = (images?: any[]): string | undefined => {
 
 const activityList = (res: any): any[] =>
   (Array.isArray(res?.data) ? res.data : res?.data?.activities || []);
-const packageList = (res: any): any[] =>
-  (Array.isArray(res?.data) ? res.data : res?.data?.packages || []);
 
-const fromPrice = (n?: number) => (n ? `from ₹${inr(n)}` : '');
 const joinDot = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(' · ');
 
-// ── The five picks ──────────────────────────────────────────────────────
+// ── The ranking ─────────────────────────────────────────────────────────
+// A real chart, so the rank numbers are honest: the experiences people view
+// and book most on Prayana (stats.viewCount, stats.totalBookings; a booking
+// counts for twenty views), our own listings with a real photo, top five.
 
-async function trekPick(): Promise<Pick | null> {
-  const res = await retryOnce(() =>
-    activityMarketplaceAPI.searchActivities({ category: 'Trekking', limit: 12, page: 1, sort: 'rating' }));
-  const a = activityList(res).find((x) => (!x.source || x.source === 'internal') && firstImage(x.images));
-  if (!a) return null;
-  return {
-    key: `trek:${a._id}`,
-    kind: 'Trek',
-    image: trekArtFor(a)?.poster || firstImage(a.images),
-    title: a.title,
-    subtitle: joinDot(a.location?.city, fromPrice(a.platformSellingPrice || a.pricing?.basePrice)),
-    href: `/activity/${a._id}`,
-    heartId: String(a._id),
-  };
-}
+const popularity = (a: any) => (Number(a?.stats?.totalBookings) || 0) * 20 + (Number(a?.stats?.viewCount) || 0);
 
-async function bungeePick(): Promise<Pick | null> {
-  const res = await retryOnce(() =>
-    activityMarketplaceAPI.searchActivities({ category: 'Adventure', q: 'bungee', limit: 12, page: 1 }));
-  const jumps = activityList(res).filter((x) => /bungee jump/i.test(x.title || '') && firstImage(x.images));
-  // The tallest jump makes the strongest poster; any bungee jump otherwise.
-  const a = jumps.find((x) => /109\s*m/i.test(x.title)) || jumps[0];
-  if (!a) return null;
-  return {
-    key: `bungee:${a._id}`,
-    kind: 'Adventure',
-    image: firstImage(a.images),
-    title: a.title,
-    subtitle: joinDot(a.location?.city, fromPrice(a.platformSellingPrice || a.pricing?.basePrice)),
-    href: `/activity/${a._id}`,
-    heartId: String(a._id),
-  };
-}
-
-async function holidayPick(): Promise<Pick | null> {
-  const res = await retryOnce(() =>
-    holidayPackagesAPI.getValueDeals({ maxPrice: 25000, limit: 6, only: 'Thailand,Indonesia,Andaman & Nicobar Islands' }));
-  const deals: any[] = res?.data || [];
-  const p = deals[0];
-  if (!p) return null;
-  // The deal's clip poster is the sea-and-sand shot; its own photo otherwise.
-  const clip = assignDealClips(deals)[p._id];
-  const nights = p.duration?.nights ? `${p.duration.nights}N/${p.duration.days}D` : '';
-  return {
-    key: `holiday:${p._id}`,
-    kind: 'Holiday package',
-    image: clip ? clip.replace(/\.mp4$/, '.jpg') : firstImage(p.images),
-    title: p.title,
-    subtitle: joinDot(nights, fromPrice(p.platformSellingPrice || p.pricing?.startingFrom)),
-    href: `/packages/${encodeURIComponent(p._id)}`,
-  };
-}
-
-async function darshanaPick(): Promise<Pick | null> {
-  const res = await retryOnce(() => holidayPackagesAPI.search({ category: 'Pilgrimage', limit: 12 }));
-  const list = packageList(res).filter((x) => firstImage(x.images));
-  // The best-known yatras first; any pilgrimage with a photo otherwise.
-  const p = list.find((x) => /kedar|char dham|badrinath|kashi|varanasi|tirupati|ayodhya/i.test(x.title || '')) || list[0];
-  if (!p) return null;
-  return {
-    key: `darshana:${p._id}`,
-    kind: 'Divya Darshana',
-    image: firstImage(p.images),
-    title: p.title,
-    subtitle: joinDot('Darshan, stay & travel', fromPrice(p.platformSellingPrice || p.pricing?.startingFrom)),
-    href: `/packages/${encodeURIComponent(p._id)}`,
-  };
-}
-
-// The eSIM needs no request: it is one product, sold country by country.
-const ESIM_PICK: Pick = {
-  key: 'esim',
-  kind: 'Travel eSIM',
-  image: countryImage('TH', 900) || undefined,
-  title: 'Stay online abroad',
-  subtitle: 'Data the moment you land · no SIM swap',
-  href: '/esim',
+type Ranked = {
+  key: string;
+  rank: number;
+  kind: string;
+  image?: string;
+  name: string;
+  line: string;
+  price?: number;
+  views: number;
+  bookings: number;
+  href: string;
+  heartId: string;
 };
 
-// The order the cards sit in, left to right.
-const SOURCES: Array<() => Promise<Pick | null>> = [trekPick, bungeePick, holidayPick, darshanaPick];
+async function loadTop(): Promise<Ranked[]> {
+  const res = await retryOnce(() => activityMarketplaceAPI.searchActivities({ limit: 60, page: 1 } as any));
+  const list = activityList(res)
+    .filter((a) => (!a.source || a.source === 'internal') && (coverPhotoFor(a) || firstImage(a.images)))
+    .sort((x, y) => popularity(y) - popularity(x))
+    .slice(0, 5);
+  return list.map((a, i) => {
+    const trek = isTrekking(a);
+    const days = a.duration?.label || (a.duration?.value ? `${a.duration.value} ${a.duration.unit || 'hours'}` : '');
+    return {
+      key: `top:${a._id}`,
+      rank: i + 1,
+      kind: trek ? 'Trek' : String((Array.isArray(a.category) ? a.category.find((c: string) => c !== 'Adventure') || a.category[0] : a.category) || a.primaryCategory || 'Experience'),
+      image: coverPhotoFor(a) || firstImage(a.images),
+      name: (posterName(a.title || '', trek).name || a.title || '').toUpperCase(),
+      line: joinDot(regionOf(a, trek) || a.location?.city, days),
+      price: a.platformSellingPrice || a.pricing?.basePrice,
+      views: Number(a.stats?.viewCount) || 0,
+      bookings: Number(a.stats?.totalBookings) || 0,
+      href: `/activity/${a._id}`,
+      heartId: String(a._id),
+    };
+  });
+}
 
 // ── The card ────────────────────────────────────────────────────────────
 
-function SpotlightCard({ pick, width }: { pick: Pick; width: number }) {
-  const { themeColors, isDarkMode } = useTheme();
+function RankCard({ item, width }: { item: Ranked; width: number }) {
   const height = Math.round(width * POSTER_RATIO);
   return (
     <PressableScale
-      onPress={() => router.push(pick.href as any)}
+      onPress={() => router.push(item.href as any)}
       style={() => [{ width }]}
       accessibilityRole="link"
-      accessibilityLabel={`${pick.kind}: ${pick.title}. ${pick.subtitle}`}
+      accessibilityLabel={`Number ${item.rank}: ${item.name}. ${item.line}${item.price ? `, from ₹${inr(item.price)}` : ''}`}
     >
-      <View style={[styles.poster, { height, backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
-        {pick.image ? (
-          <Image
-            source={{ uri: sizedImageUrl(pick.image, width) }}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            transition={250}
-            cachePolicy="memory-disk"
-          />
+      <View style={[styles.poster, { height }]}>
+        {item.image ? (
+          <Image source={{ uri: sizedImageUrl(item.image, width) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" />
         ) : (
           <LinearGradient colors={['#374151', '#111827']} style={StyleSheet.absoluteFill} />
         )}
-        {/* A light wash at the top so the tag reads on a bright photo. */}
         <LinearGradient
-          colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)']}
-          locations={[0, 0.3]}
+          colors={['rgba(0,0,0,0.55)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.9)']}
+          locations={[0, 0.28, 0.45, 1]}
           style={StyleSheet.absoluteFill}
           pointerEvents="none"
         />
-        <View style={styles.tag} pointerEvents="none">
-          <View style={styles.tagDot} />
-          <Text style={styles.tagText}>{pick.kind}</Text>
+        {/* The rank, big, like a chart */}
+        <View style={styles.rankWrap} pointerEvents="none">
+          <Text style={styles.rankHash}>#</Text>
+          <Text style={styles.rankNum}>{item.rank}</Text>
         </View>
-        {!!pick.heartId && <HeartButton id={pick.heartId} style={styles.heart} />}
+        <View style={styles.kind} pointerEvents="none">
+          <Text style={styles.kindText}>{item.kind.toUpperCase()}</Text>
+        </View>
+        <HeartButton id={item.heartId} style={styles.heart} />
+        <View style={styles.body} pointerEvents="none">
+          {item.bookings > 0 ? (
+            <View style={styles.hot}><Text style={styles.hotText}>🔥 Booked {item.bookings === 1 ? 'once' : `${item.bookings} times`}</Text></View>
+          ) : item.views >= 20 ? (
+            <View style={styles.hotGlass}><Text style={styles.hotText}>{item.views} views</Text></View>
+          ) : null}
+          <Text style={styles.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.65}>{item.name}</Text>
+          {!!item.line && <Text style={styles.line} numberOfLines={1}>{item.line}</Text>}
+          <View style={styles.row}>
+            {item.price ? (
+              <Text style={styles.price}>₹{inr(item.price)}<Text style={styles.priceSub}> + GST</Text></Text>
+            ) : <View />}
+            <View style={styles.go}><Text style={styles.goArrow}>→</Text></View>
+          </View>
+        </View>
       </View>
-      <Text style={[styles.title, { color: themeColors?.text || (isDarkMode ? '#fff' : '#111827') }]} numberOfLines={1}>
-        {pick.title}
-      </Text>
-      {!!pick.subtitle && (
-        <Text style={[styles.subtitle, { color: isDarkMode ? 'rgba(255,255,255,0.7)' : '#6B7280' }]} numberOfLines={1}>
-          {pick.subtitle}
-        </Text>
-      )}
     </PressableScale>
   );
 }
@@ -194,44 +139,29 @@ function SpotlightCard({ pick, width }: { pick: Pick; width: number }) {
 // ── The rail ────────────────────────────────────────────────────────────
 
 export function SpotlightRail() {
-  // One slot per source, filled as each answers: undefined = still loading.
-  const [found, setFound] = useState<(Pick | null | undefined)[]>(() => SOURCES.map(() => undefined));
+  const [top, setTop] = useState<Ranked[] | null>(null);
 
   useEffect(() => {
     let alive = true;
-    SOURCES.forEach((load, i) => {
-      load()
-        .catch(() => null)
-        .then((pick) => {
-          if (!alive) return;
-          setFound((prev) => {
-            const next = prev.slice();
-            next[i] = pick;
-            return next;
-          });
-        });
-    });
+    loadTop().then((t) => alive && setTop(t)).catch(() => alive && setTop([]));
     return () => { alive = false; };
   }, []);
 
-  const picks = [...found.filter((p): p is Pick => !!p), ESIM_PICK];
-  const loading = found.some((p) => p === undefined);
-
-  // Hold the space until at least two real picks are in, so the rail opens
-  // with neighbours on both sides rather than growing one card at a time.
-  if (loading && picks.length < 3) {
-    return <RailPlaceholder cardW={SPOTLIGHT_W} cardH={Math.round(SPOTLIGHT_W * POSTER_RATIO) + 50} centered />;
+  if (top === null) {
+    return <RailPlaceholder cardW={SPOTLIGHT_W} cardH={Math.round(SPOTLIGHT_W * POSTER_RATIO)} centered />;
   }
+  if (top.length < 3) return null;
 
   return (
     <View style={styles.section}>
       <SectionHeader title="Trending now" />
+      <Text style={styles.sub}>Most viewed and booked on Prayana</Text>
       <SpotlightCarousel
-        data={picks}
+        data={top}
         keyExtractor={(p) => p.key}
         itemWidth={SPOTLIGHT_W}
         accent={ORANGE}
-        renderItem={(p, _i, width) => <SpotlightCard pick={p} width={width} />}
+        renderItem={(p, _i, width) => <RankCard item={p} width={width} />}
       />
     </View>
   );
@@ -239,17 +169,29 @@ export function SpotlightRail() {
 
 const styles = StyleSheet.create({
   section: { paddingTop: 36, paddingBottom: 4 },
-  poster: { borderRadius: 20, overflow: 'hidden' },
-  tag: {
-    position: 'absolute', top: 12, left: 12, flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: 'rgba(17,24,39,0.62)', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 6,
+  sub: { marginTop: -8, marginBottom: 10, paddingHorizontal: spacing.lg, fontSize: 13, color: '#6B7280' },
+  poster: { borderRadius: 24, overflow: 'hidden', backgroundColor: '#1F2937' },
+  rankWrap: { position: 'absolute', top: 10, left: 14, flexDirection: 'row', alignItems: 'flex-start' },
+  rankHash: { color: '#F97316', fontFamily: fonts.display, fontSize: 24, lineHeight: 34, marginRight: 1 },
+  rankNum: {
+    color: '#fff', fontFamily: fonts.display, fontSize: 56, lineHeight: 60,
+    textShadowColor: 'rgba(0,0,0,0.45)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 },
   },
-  tagDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: ORANGE },
-  tagText: { color: '#fff', fontSize: 12, fontFamily: fonts.semibold },
+  kind: { position: 'absolute', top: 16, right: 56, backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4 },
+  kindText: { color: '#111827', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
   heart: { position: 'absolute', top: 10, right: 10 },
-  title: {
-    marginTop: 12, paddingHorizontal: spacing.xs, textAlign: 'center',
-    fontSize: 16, fontFamily: fonts.bold,
+  body: { position: 'absolute', left: 16, right: 16, bottom: 16, gap: 5 },
+  hot: { alignSelf: 'flex-start', backgroundColor: '#E11D48', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  hotGlass: { alignSelf: 'flex-start', backgroundColor: 'rgba(255,255,255,0.18)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3 },
+  hotText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  name: {
+    color: '#FFE135', fontFamily: fonts.display, fontSize: 30, lineHeight: 33, letterSpacing: 0.4,
+    textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 },
   },
-  subtitle: { marginTop: 3, paddingHorizontal: spacing.xs, textAlign: 'center', fontSize: 13 },
+  line: { color: 'rgba(255,255,255,0.88)', fontSize: 13, fontWeight: '500' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
+  price: { color: '#fff', fontSize: 20, fontWeight: '900' },
+  priceSub: { color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: '700' },
+  go: { width: 38, height: 38, borderRadius: 19, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center' },
+  goArrow: { color: '#fff', fontSize: 18, fontWeight: '900', marginTop: -2 },
 });
