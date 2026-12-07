@@ -115,6 +115,12 @@ async function trekSpot(): Promise<Spot | null> {
   };
 }
 
+// Hand-picked real photos for deal destinations whose clip poster is weak
+// (Andaman's is plain blue water). Checked by eye 2026-12-07.
+const DEAL_PHOTOS: { test: RegExp; url: string }[] = [
+  { test: /andaman/i, url: 'https://prayanaai.com/images/place-specific/ChIJk6pG0prTiDARvRqcSV6kYqU/img-1_google_places_02fc7066.jpg' },
+];
+
 async function holidaySpot(): Promise<Spot | null> {
   const res = await retryOnce(() => holidayPackagesAPI.getValueDeals({ maxPrice: 25000, limit: 6, only: 'Thailand,Indonesia,Andaman & Nicobar Islands' }));
   const deals: any[] = res?.data || [];
@@ -127,9 +133,9 @@ async function holidaySpot(): Promise<Spot | null> {
     key: `holiday:${p._id}`,
     kind: 'Holiday deal',
     accent: '#14B8A6',
-    image: clip ? clip.replace(/\.mp4$/, '.jpg') : firstImage(p.images),
+    image: DEAL_PHOTOS.find((d) => d.test.test(p.dealDestination || p.title || ''))?.url || (clip ? clip.replace(/\.mp4$/, '.jpg') : firstImage(p.images)),
     name: nice(String(p.dealDestination || p.title).split(/\s*&\s*Nicobar/i)[0]),
-    line: [p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null, String(p.title).split(/\s+[—–-]\s+/)[1] || null].filter(Boolean).join(' · '),
+    line: [p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null, (String(p.title).split(/\s+[—–-]\s+/)[1] || '').replace(/\s*\([^)]*\)/g, '').trim() || null].filter(Boolean).join(' · '),
     price: sell ? `₹${inr(sell)}` : undefined,
     strike: off ? `₹${inr(p.platformMRP)}` : undefined,
     live: off ? `${Math.round(p.platformDiscountPercent)}% off` : null,
