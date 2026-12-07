@@ -1,10 +1,10 @@
 // "Top 20 Destinations to visit in India", ported from the web home page:
 //   components/collections/MasonrySection + PosterTile variant="rank"
 //
-// A tall photo wearing its list position as a white "#01" chip, the name and
-// a one-line strap over it, and a slim bar showing where it sits in the top
-// 20; the rating sits in a white strip beneath. While a card is on screen its
-// photos step through the place's gallery.
+// A tall photo wearing its list position as a white "#01" chip, a green "In
+// season" tag when this month is a good time to go, and the name and a
+// one-line strap over it; the rating and best months sit in a strip beneath.
+// While a card is on screen its photos step through the place's gallery.
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { PressableScale } from '../ui/PressableScale';
@@ -16,6 +16,7 @@ import { useTheme, spacing } from '@prayana/shared-ui';
 import { Rail, useRailPlayback, useRailClock, usePhotoStep } from './HomeRails';
 import { RAIL_GAP, TWO_UP_W } from '../../lib/railLayout';
 import { TOP_INDIA, TOP_INDIA_GALLERY, type TopPlace } from '../../lib/topIndia';
+import { bestMonths, inSeasonNow } from '../../lib/bestSeason';
 
 const CARD_W = TWO_UP_W;
 const PHOTO_H = Math.round((CARD_W * 5) / 4); // the web's 4:5 photo
@@ -33,8 +34,8 @@ function RankCard({ place, rank, playing, tick, onPress }: {
     [place],
   );
   const { photo, onLoad } = usePhotoStep(frames, playing, tick, CARD_W);
-  // Where it sits in the top 20, as the web draws it.
-  const barPct = Math.max(8, 100 - ((rank - 1) / 20) * 100);
+  const season = bestMonths(place.id);
+  const inSeason = inSeasonNow(place.id);
 
   return (
     <PressableScale
@@ -47,7 +48,7 @@ function RankCard({ place, rank, playing, tick, onPress }: {
         },
       ]}
       accessibilityRole="link"
-      accessibilityLabel={`Number ${rank}, ${place.name}`}
+      accessibilityLabel={`Number ${rank}, ${place.name}${inSeason ? ', in season now' : ''}${season ? `, best ${season}` : ''}`}
     >
       <View style={styles.photo}>
         <Image
@@ -69,25 +70,27 @@ function RankCard({ place, rank, playing, tick, onPress }: {
           <Text style={styles.rankHash}>#</Text>
           <Text style={styles.rankNum}>{String(rank).padStart(2, '0')}</Text>
         </View>
-        <View style={styles.photoBody}>
-          <Text style={styles.name} numberOfLines={2}>{place.name}</Text>
-          <Text style={styles.strap} numberOfLines={1}>{strapOf(place.description)}</Text>
-          <View style={styles.track}>
-            <LinearGradient
-              colors={['#FCD34D', '#F97316']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={[styles.fill, { width: `${barPct}%` }]}
-            />
+        {inSeason && (
+          <View style={styles.seasonTag}>
+            <Text style={styles.seasonText}>IN SEASON</Text>
           </View>
+        )}
+        <View style={styles.photoBody}>
+          <Text style={styles.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>{place.name}</Text>
+          <Text style={styles.strap} numberOfLines={1}>{strapOf(place.description)}</Text>
         </View>
       </View>
 
       <TicketTear pageColor={themeColors.background} lineColor={isDarkMode ? 'rgba(255,255,255,0.18)' : undefined} />
       <View style={styles.footer}>
-        <Text style={[styles.rating, { color: isDarkMode ? '#FB923C' : '#EA580C' }]} numberOfLines={1}>
-          ★ {place.rating}
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.rating, { color: isDarkMode ? '#FB923C' : '#EA580C' }]} numberOfLines={1}>
+            ★ {place.rating}
+          </Text>
+          {season && (
+            <Text style={[styles.best, { color: themeColors.textSecondary }]} numberOfLines={1}>Best {season}</Text>
+          )}
+        </View>
         <View style={styles.go}>
           <ArrowRight size={16} color="#fff" strokeWidth={2.4} />
         </View>
@@ -141,10 +144,14 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 12, textShadowOffset: { width: 0, height: 2 },
   },
   strap: { marginTop: 4, color: 'rgba(255,255,255,0.85)', fontSize: 11.5 },
-  track: { marginTop: 10, height: 4, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: 999 },
+  seasonTag: {
+    position: 'absolute', top: 14, right: 10, backgroundColor: '#16A34A',
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4,
+  },
+  seasonText: { color: '#fff', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.8 },
 
   footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 },
-  rating: { flex: 1, fontSize: 12, fontWeight: '600' },
+  rating: { fontSize: 12.5, fontWeight: '700' },
+  best: { fontSize: 11, marginTop: 1 },
   go: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F97316' },
 });

@@ -470,6 +470,34 @@ export function TrekkingRail() {
 }
 
 // ── Sea, sand, savings (last-minute deals) ──────────────────────────────
+
+/** "Andaman & Nicobar Islands" -> "Andaman": short enough for a card. */
+const shortDest = (d = '') => String(d).split(/\s*&\s*|\s+and\s+/i)[0].replace(/\s+Islands?$/i, '').trim();
+
+/** A package title as a card name: "Andaman 3N/4D — Port Blair (3N PB ONLY)"
+ *  -> "Port Blair"; "Beaches of Bali — 4N/5D (4N Kuta)" -> "Beaches of Bali".
+ *  Nights and the destination already show on the line above. */
+function dealName(title = '', dest = ''): string {
+  const parts = String(title).split(/\s+[—–-]\s+/)
+    .map((x) => x.replace(/\([^)]*\)/g, '').replace(/\b\d+\s*N\s*\/\s*\d+\s*D\b/gi, '').replace(/\s{2,}/g, ' ').trim())
+    .filter((x) => x && x.toLowerCase() !== shortDest(dest).toLowerCase() && x.toLowerCase() !== String(dest).toLowerCase());
+  return parts[parts.length > 1 ? 1 : 0] || String(title);
+}
+
+/** Alternate destinations (Andaman, Thailand, Bali, Andaman...) so the first
+ *  cards are not three of the same island. Cheapest first within each. */
+function mixByDestination(list: any[]): any[] {
+  const groups = new Map<string, any[]>();
+  list.forEach((p) => {
+    const k = shortDest(p.dealDestination || '');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(p);
+  });
+  const out: any[] = [];
+  const queues = [...groups.values()];
+  while (queues.some((q) => q.length)) queues.forEach((q) => { const x = q.shift(); if (x) out.push(x); });
+  return out;
+}
 export function ValueDealsRail() {
   const { isDarkMode } = useTheme();
   const ink = isDarkMode ? '#F9FAFB' : '#111827';
@@ -478,7 +506,7 @@ export function ValueDealsRail() {
   useEffect(() => {
     let alive = true;
     retryOnce(() => holidayPackagesAPI.getValueDeals({ maxPrice: 25000, limit: 12, only: 'Thailand,Indonesia,Andaman & Nicobar Islands' }))
-      .then((res: any) => alive && setDeals(res?.data || []))
+      .then((res: any) => alive && setDeals(mixByDestination(res?.data || [])))
       .catch(() => alive && setDeals([]));
     return () => { alive = false; };
   }, []);
@@ -519,24 +547,25 @@ export function ValueDealsRail() {
               video={canPlay(i) ? clips[p._id] || null : null}
               // Deals route by slug; the trek cards route by _id.
               onPress={() => router.push(`/packages/${encodeURIComponent(p._id)}` as any)}
-              topLeft={notice > 0 ? (
-                <View style={styles.badge}>
-                  <Ionicons name="time-outline" size={8} color="#fff" />
-                  <Text style={styles.badgeText}>Book {notice}d ahead</Text>
-                </View>
-              ) : null}
-              topRight={hasDiscount ? (
-                <View style={styles.discountPill}>
+              // One tag on the photo, so nothing collides on a narrow card;
+              // the booking notice moves down beside the price.
+              topLeft={hasDiscount ? (
+                <View style={[styles.badge, styles.discountBadge]}>
                   <Text style={styles.discountText}>{pct}% OFF</Text>
                 </View>
               ) : null}
             >
               {/* The stub: where and how long, then the price and a go arrow. */}
               <Text style={styles.place} numberOfLines={1}>
-                {[p.dealDestination, p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null]
+                {[shortDest(p.dealDestination), p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null]
                   .filter(Boolean).join(' · ').toUpperCase()}
               </Text>
-              <Text style={[styles.title, { color: ink }]} numberOfLines={2}>{p.title}</Text>
+              <Text style={[styles.title, { color: ink }]} numberOfLines={2}>{dealName(p.title, p.dealDestination)}</Text>
+              {/* Always takes its line, so cards in the rail stay one height. */}
+              <View style={styles.notice}>
+                {notice > 0 && <Ionicons name="time-outline" size={11} color="#6B7280" />}
+                {notice > 0 && <Text style={styles.noticeText} numberOfLines={1}>Book {notice}+ days ahead</Text>}
+              </View>
               <View style={styles.priceRow}>
                 <View style={{ flexShrink: 1 }}>
                   {hasDiscount && <Text style={styles.strike}>₹{inr(mrp)}</Text>}
@@ -584,7 +613,10 @@ const styles = StyleSheet.create({
     position: 'absolute', top: 10, right: 10, backgroundColor: '#EF4444',
     borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3,
   },
-  discountText: { color: '#fff', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 },
+  discountText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  discountBadge: { backgroundColor: '#EF4444' },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, height: 15 },
+  noticeText: { color: '#6B7280', fontSize: 11 },
 
   place: { color: '#EA580C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
   title: { fontSize: 13.5, fontWeight: fontWeight.bold, lineHeight: 18, minHeight: 36 },
