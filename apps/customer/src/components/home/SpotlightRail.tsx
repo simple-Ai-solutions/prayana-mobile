@@ -2,13 +2,14 @@
 // from each thing we sell (a trek, a holiday deal, a Divya Darshana yatra, an
 // adventure, outstation cabs, the travel eSIM), each full width on a real
 // photo with a LIVE reason to tap and its own button. It slides by itself
-// every five seconds and pauses while touched.
+// every five seconds (the active dot fills like a story bar) and pauses
+// while touched.
 //
 // Live tags come only from real data: seats left on the next departure, real
 // bookings, a real discount, real views. Where there is nothing true to say,
 // the tag names the category instead. Photos only: home keeps video off.
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Dimensions, Animated, Easing } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
@@ -25,8 +26,10 @@ import { SectionHeader } from './SectionHeader';
 import { RailPlaceholder } from './HomeRails';
 import { PressableScale } from '../ui/PressableScale';
 
-const CARD_W = Math.floor(Dimensions.get('window').width - spacing.lg * 2);
-const CARD_H = Math.round(CARD_W * 0.92);
+// ~85% wide so the next card peeks in from the right (it reads as swipeable),
+// and shorter than square so the rails below stay in view.
+const CARD_W = Math.floor(Dimensions.get('window').width * 0.85);
+const CARD_H = Math.round(CARD_W * 0.75);
 const GAP = 12;
 const AUTO_MS = 5000;
 const DAY3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -252,8 +255,7 @@ export function SpotlightRail() {
   const [found, setFound] = useState<(Spot | null | undefined)[]>(() => SOURCES.map(() => undefined));
   const [index, setIndex] = useState(0);
   const ref = useRef<ScrollView | null>(null);
-  const touching = useRef(false);
-  const resumeAt = useRef(0);
+  const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     let alive = true;
@@ -269,19 +271,25 @@ export function SpotlightRail() {
   const spots = [...found.filter((x): x is Spot => !!x), CAB_SPOT, ESIM_SPOT];
   const loading = found.some((x) => x === undefined);
 
-  // Slide on by itself; a touch pauses it for eight seconds.
+  // The active dot fills over five seconds, then the rail slides on. A touch
+  // stops the fill; once the swipe settles the fill starts again from empty.
+  const run = (from: number) => {
+    progress.stopAnimation();
+    progress.setValue(0);
+    Animated.timing(progress, { toValue: 1, duration: AUTO_MS, easing: Easing.linear, useNativeDriver: false })
+      .start(({ finished }) => {
+        if (!finished) return;
+        const next = (from + 1) % spots.length;
+        ref.current?.scrollTo({ x: next * (CARD_W + GAP), animated: true });
+        setIndex(next);
+      });
+  };
   useEffect(() => {
     if (loading || spots.length < 2) return;
-    const id = setInterval(() => {
-      if (touching.current || Date.now() < resumeAt.current) return;
-      setIndex((i) => {
-        const next = (i + 1) % spots.length;
-        ref.current?.scrollTo({ x: next * (CARD_W + GAP), animated: true });
-        return next;
-      });
-    }, AUTO_MS);
-    return () => clearInterval(id);
-  }, [loading, spots.length]);
+    run(index);
+    return () => progress.stopAnimation();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading, spots.length, index]);
 
   if (loading && spots.length < 4) {
     return <RailPlaceholder cardW={CARD_W} cardH={CARD_H} paddingTop={30} />;
@@ -298,16 +306,24 @@ export function SpotlightRail() {
         snapToInterval={CARD_W + GAP}
         snapToAlignment="start"
         disableIntervalMomentum
-        contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: GAP }}
-        onScrollBeginDrag={() => { touching.current = true; }}
-        onScrollEndDrag={() => { touching.current = false; resumeAt.current = Date.now() + 8000; }}
-        onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / (CARD_W + GAP)))}
+        contentContainerStyle={{ paddingLeft: spacing.lg, paddingRight: spacing.lg, gap: GAP }}
+        onScrollBeginDrag={() => { progress.stopAnimation(); progress.setValue(0); }}
+        onMomentumScrollEnd={(e) => {
+          const i = Math.max(0, Math.min(spots.length - 1, Math.round(e.nativeEvent.contentOffset.x / (CARD_W + GAP))));
+          if (i === index) run(i); else setIndex(i);
+        }}
       >
         {spots.map((sp) => <SpotCard key={sp.key} spot={sp} />)}
       </ScrollView>
       <View style={s.dots}>
-        {spots.map((sp, i) => (
-          <View key={sp.key} style={[s.dotBar, i === index && { width: 22, backgroundColor: sp.accent }]} />
+        {spots.map((sp, i) => i === index ? (
+          <View key={sp.key} style={s.bar}>
+            <Animated.View
+              style={[s.barFill, { backgroundColor: sp.accent, width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]}
+            />
+          </View>
+        ) : (
+          <View key={sp.key} style={[s.dotBar, i < index && { backgroundColor: 'rgba(107,114,128,0.7)' }]} />
         ))}
       </View>
     </View>
@@ -316,7 +332,7 @@ export function SpotlightRail() {
 
 const s = StyleSheet.create({
   section: { paddingTop: 30, paddingBottom: 4 },
-  card: { height: CARD_H, borderRadius: 26, overflow: 'hidden', backgroundColor: '#1F2937' },
+  card: { height: CARD_H, borderRadius: 22, overflow: 'hidden', backgroundColor: '#1F2937' },
   strip: { position: 'absolute', top: 0, left: 0, right: 0, height: 4 },
   top: { position: 'absolute', top: 16, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
@@ -324,18 +340,20 @@ const s = StyleSheet.create({
   tagText: { color: '#fff', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
   kind: { backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
   kindText: { color: '#111827', fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
-  body: { position: 'absolute', left: 18, right: 18, bottom: 18, gap: 6 },
+  body: { position: 'absolute', left: 16, right: 16, bottom: 16, gap: 4 },
   name: {
-    color: '#FFE135', fontFamily: fonts.display, fontSize: 40, lineHeight: 43, letterSpacing: 0.4,
+    color: '#FFE135', fontFamily: fonts.display, fontSize: 32, lineHeight: 35, letterSpacing: 0.4,
     textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 7, textShadowOffset: { width: 0, height: 2 },
   },
-  line: { color: 'rgba(255,255,255,0.9)', fontSize: 14, fontWeight: '500' },
+  line: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '500' },
   row: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 6, gap: 10 },
   strike: { color: 'rgba(255,255,255,0.6)', fontSize: 12, textDecorationLine: 'line-through' },
-  price: { color: '#fff', fontSize: 22, fontWeight: '900' },
+  price: { color: '#fff', fontSize: 20, fontWeight: '900' },
   priceSub: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: '700' },
-  cta: { borderRadius: 999, paddingHorizontal: 16, height: 44, alignItems: 'center', justifyContent: 'center' },
-  ctaText: { color: '#fff', fontSize: 14.5, fontWeight: '800' },
-  dots: { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 12 },
-  dotBar: { width: 7, height: 7, borderRadius: 4, backgroundColor: 'rgba(107,114,128,0.4)' },
+  cta: { borderRadius: 999, paddingHorizontal: 14, height: 40, alignItems: 'center', justifyContent: 'center' },
+  ctaText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
+  dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, marginTop: 12 },
+  bar: { width: 28, height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: 'rgba(107,114,128,0.25)' },
+  barFill: { height: 6, borderRadius: 3 },
+  dotBar: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(107,114,128,0.4)' },
 });
