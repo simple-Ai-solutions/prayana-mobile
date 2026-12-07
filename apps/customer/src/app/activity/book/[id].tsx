@@ -1047,6 +1047,15 @@ export default function BookingFlowScreen() {
       const payload = err?.response?.data || err?.data || err;
       if (isAffiliateRedirect(payload)) {
         await openAffiliateRedirect(payload);
+      } else if (err?.status === 403 && /Preview mode/i.test(String(err?.message || ''))) {
+        // A local price-preview build: the new prices show, booking stays off
+        // until they are live. Say so plainly instead of a red error.
+        Toast.show({
+          type: 'info',
+          text1: 'Preview only',
+          text2: 'You are seeing the new trek prices. Booking opens once they go live.',
+          visibilityTime: 5000,
+        });
       } else {
         console.error('[Booking] create error:', err.message);
         Toast.show({

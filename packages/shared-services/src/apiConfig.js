@@ -284,6 +284,9 @@ export const makeAPICall = async (endpoint, options = {}) => {
       // still get the thrown error below and handle it as before.
       if (response.status === 401) {
         console.warn(`[API] HTTP 401 ${endpoint}: sign-in required`);
+      } else if (response.status === 403 && /Preview mode/i.test(errorText)) {
+        // A local price-preview gateway refusing a booking on purpose: expected.
+        console.warn(`[API] ${endpoint}: preview mode, booking turned off`);
       } else if (response.status !== 404) {
         console.error(`[API] HTTP ${response.status}:`, errorText);
       }
@@ -339,7 +342,8 @@ export const makeAPICall = async (endpoint, options = {}) => {
     // 404 and 401 were already reported above (401 as a warning): logging
     // them again here as console.error put a red "[API] Error for
     // /notifications/unread-count" on screen in development.
-    if (error.status !== 404 && error.status !== 401) {
+    const isPreview = error.status === 403 && /Preview mode/i.test(String(error.message || ''));
+    if (error.status !== 404 && error.status !== 401 && !isPreview) {
       console.error(`[API] Error for ${endpoint}:`, error);
     }
 
