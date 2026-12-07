@@ -16,6 +16,7 @@ import { useTheme, spacing, fontSize, fontWeight, borderRadius, TextInput } from
 import { captainAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { phoneChange } from '../../lib/phoneInput';
+import { goBack } from '../../lib/goBack';
 
 const TEAL = '#4AC0CC';
 
@@ -155,7 +156,7 @@ export default function CaptainTourDetailScreen() {
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={40} color={themeColors.textTertiary} />
           <Text style={[styles.dim, { color: themeColors.textSecondary }]}>This tour isn't available.</Text>
-          <TouchableOpacity style={[styles.cta, { backgroundColor: TEAL }]} onPress={() => router.back()}>
+          <TouchableOpacity style={[styles.cta, { backgroundColor: TEAL }]} onPress={() => goBack()}>
             <Text style={styles.ctaText}>Go back</Text>
           </TouchableOpacity>
         </View>
@@ -171,7 +172,7 @@ export default function CaptainTourDetailScreen() {
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.backBtn} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="chevron-back" size={22} color="#fff" />
         </TouchableOpacity>
       </View>

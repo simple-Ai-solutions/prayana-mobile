@@ -24,6 +24,7 @@ import { makeAPICall } from '@prayana/shared-services';
 import { InfoTopBar } from '../../components/common/InfoTopBar';
 import { useRequireAuth } from '../../lib/useRequireAuth';
 import { findRole } from '../../lib/careers';
+import { goBack } from '../../lib/goBack';
 
 const TEAL = '#0d9488';
 const MAX_ANSWER = 4000;
@@ -225,7 +226,7 @@ export default function ApplyScreen() {
             <Ionicons name="documents-outline" size={16} color="#fff" />
             <Text style={s.primaryText}>View my applications</Text>
           </Pressable>
-          <Pressable onPress={() => router.back()} style={[s.secondary, { borderColor: line }]}>
+          <Pressable onPress={() => goBack()} style={[s.secondary, { borderColor: line }]}>
             <Text style={[s.secondaryText, { color: themeColors.text }]}>Done</Text>
           </Pressable>
         </View>

@@ -10,6 +10,7 @@ import { useTheme } from '@prayana/shared-ui';
 import { ConsentToggles } from '../../components/consent/ConsentSheet';
 import { Consent, DENY_ALL, POLICY_URL, saveConsent, useConsent } from '../../lib/consent';
 import { openInApp } from '../../lib/openInApp';
+import { goBack } from '../../lib/goBack';
 
 const TEAL = '#0d9488';
 
@@ -26,7 +27,7 @@ export default function PrivacyChoicesScreen() {
     <SafeAreaView style={[s.safe, { backgroundColor: themeColors.background }]} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
       <View style={s.top}>
-        <Pressable onPress={() => router.back()} hitSlop={10} style={[s.round, { backgroundColor: themeColors.surface, borderColor: line }]} accessibilityLabel="Go back">
+        <Pressable onPress={() => goBack('/(tabs)/profile')} hitSlop={10} style={[s.round, { backgroundColor: themeColors.surface, borderColor: line }]} accessibilityLabel="Go back">
           <Ionicons name="chevron-back" size={21} color={themeColors.text} />
         </Pressable>
         <Text style={[s.title, { color: themeColors.text }]}>Privacy choices</Text>

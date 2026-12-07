@@ -28,6 +28,7 @@ import {
   useTheme,
 } from '@prayana/shared-ui';
 import { makeAPICall } from '@prayana/shared-services';
+import { goBack } from '../../lib/goBack';
 
 const HOTELS_WAITLIST_KEY = '@prayana/hotels-waitlist-email';
 
@@ -187,7 +188,7 @@ export default function HotelsScreen() {
         borderBottomColor: themeColors.border,
       }]}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBack()}
           style={styles.backBtn}
           activeOpacity={0.7}
           hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}

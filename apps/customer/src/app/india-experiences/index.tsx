@@ -25,6 +25,7 @@ import {
 } from '@prayana/shared-ui';
 import { activityMarketplaceAPI } from '@prayana/shared-services';
 import { GlobalActivityCard } from '../../components/experiences/GlobalActivityCard';
+import { goBack } from '../../lib/goBack';
 
 const REGIONS = [
   { id: 'all', label: 'All India', states: [] as string[] },
@@ -95,7 +96,7 @@ export default function IndiaExperiencesScreen() {
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={styles.header}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.iconBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.iconBtn}>
           <ChevronLeft size={26} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.headerTitle, { color: themeColors.text }]}>India Experiences</Text>

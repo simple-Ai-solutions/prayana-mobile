@@ -18,6 +18,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme }
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { createTripAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { goBack } from '../../lib/goBack';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -281,7 +282,7 @@ export default function TripSetupScreen() {
   }, [validate, isAuthenticated, user, tripId, saveTrip, setCurrentStep, router]);
 
   const handleBack = useCallback(() => {
-    router.back();
+    goBack();
   }, [router]);
 
   // ─── Derived values ───

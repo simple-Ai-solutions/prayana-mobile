@@ -33,6 +33,7 @@ import { VisitInfoTab } from '../components/place-detail/VisitInfoTab';
 import { HowToReachTab } from '../components/place-detail/HowToReachTab';
 import { NearbyTab } from '../components/place-detail/NearbyTab';
 import { GalleryTab } from '../components/place-detail/GalleryTab';
+import { goBack } from '../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -248,7 +249,7 @@ function PlaceDetailContent() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
         <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color={themeColors.text} />
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: themeColors.text }]} numberOfLines={1}>
@@ -268,7 +269,7 @@ function PlaceDetailContent() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
         <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color={themeColors.text} />
           </TouchableOpacity>
           <Text style={[styles.headerTitle, { color: themeColors.text }]}>Error</Text>
@@ -282,7 +283,7 @@ function PlaceDetailContent() {
           <TouchableOpacity style={styles.retryButton} onPress={fetchPlaceDetails}>
             <Text style={styles.retryText}>Try Again</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={{ marginTop: 12 }} onPress={() => router.back()}>
+          <TouchableOpacity style={{ marginTop: 12 }} onPress={() => goBack()}>
             <Text style={{ color: colors.primary[500], fontWeight: '600' }}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -392,7 +393,7 @@ function PlaceDetailContent() {
           />
 
           {/* Floating back button */}
-          <TouchableOpacity style={styles.floatingBack} onPress={() => router.back()}>
+          <TouchableOpacity style={styles.floatingBack} onPress={() => goBack()}>
             <Ionicons name="arrow-back" size={22} color="#ffffff" />
           </TouchableOpacity>
 

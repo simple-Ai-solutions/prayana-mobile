@@ -17,6 +17,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { colors, fontSize, fontWeight, spacing, borderRadius, useTheme } from "@prayana/shared-ui";
 import { communityAPI } from "@prayana/shared-services";
 import { normalizeImageUrl } from "../../lib/imageUrl";
+import { goBack } from '../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const COL_GAP = 8;
@@ -86,7 +87,7 @@ export default function VisualFeedScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>
       <View style={[styles.header, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={20} color={themeColors.textSecondary} />
         </TouchableOpacity>
         <Text style={[styles.title, { color: themeColors.text }]}>Visual Community</Text>

@@ -26,6 +26,7 @@ import {
   saveNotificationPreferences,
 } from '@prayana/shared-services';
 import { nudgesEnabled, setNudgesEnabled } from '../../lib/nudgeScheduler';
+import { goBack } from '../../lib/goBack';
 
 type Channels = {
   push: boolean;
@@ -143,7 +144,7 @@ export default function NotificationSettingsScreen() {
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
       <View style={[styles.topBar, { backgroundColor: themeColors.card, borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+        <TouchableOpacity onPress={() => goBack('/(tabs)/profile')} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
           <Ionicons name="chevron-back" size={26} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.topBarTitle, { color: themeColors.text }]}>Notifications</Text>

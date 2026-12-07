@@ -29,7 +29,7 @@ const lightColors = {
   textTertiary: '#a3a3a3',
   textInverse: '#ffffff',
   border: '#e5e5e5',
-  borderFocused: '#06B6D4',
+  borderFocused: '#EA580C',
   overlay: 'rgba(0, 0, 0, 0.5)',
   card: '#ffffff',
   cardBorder: '#e5e5e5',
@@ -37,7 +37,7 @@ const lightColors = {
   searchBarBorder: '#e5e5e5',
   tabBar: '#ffffff',
   tabBarBorder: '#e5e5e5',
-  headerGradient: ['#f0fdfc', '#ffffff'] as const,
+  headerGradient: ['#FFF7ED', '#ffffff'] as const,
   inputBackground: '#f5f5f5',
   // Text-entry fields: a white fill with a clearly-visible border reads as an
   // editable outlined control. (inputBackground stays a muted grey — it also
@@ -59,7 +59,7 @@ const darkColors = {
   textTertiary: '#7A7A86',
   textInverse: '#171717',
   border: '#272731',
-  borderFocused: '#06B6D4',
+  borderFocused: '#EA580C',
   overlay: 'rgba(0, 0, 0, 0.7)',
   card: '#16161E',
   cardBorder: '#262630',

@@ -7,6 +7,7 @@ import { useIsha } from './ishaTheme';
 import { goToLogin } from './links';
 import { useChatStore } from './useChatStore';
 import { InkButton } from './ui';
+import { goBack } from '../../lib/goBack';
 
 const BENEFITS: Array<{ icon: React.ComponentProps<typeof Ionicons>['name']; text: string }> = [
   { icon: 'chatbubbles-outline', text: 'Keep chatting with Isha' },
@@ -24,7 +25,7 @@ export default function LoginPrompt({ visible, forceLogin, onClose }: { visible:
   const router = useRouter();
 
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={forceLogin ? () => router.back() : onClose}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent onRequestClose={forceLogin ? () => goBack() : onClose}>
       <Pressable style={[styles.scrim, { backgroundColor: t.scrim }]} onPress={forceLogin ? undefined : onClose}>
         <Pressable style={[styles.sheet, { backgroundColor: t.surface, borderColor: t.border }]} onPress={() => {}}>
           {!forceLogin && (

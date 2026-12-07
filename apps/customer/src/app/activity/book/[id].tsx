@@ -50,10 +50,11 @@ import { AcceptedLegalDoc } from '../../../lib/legalRegistry';
 import { isPlaceholderName } from '../../../lib/userName';
 import { ENV } from '../../../config/env';
 import { DeparturePicker } from '../../../components/experiences/DeparturePicker';
+import { useSeats } from '../../../lib/seats';
 import { phoneChange } from '../../../lib/phoneInput';
+import { goBack } from '../../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const STEP_LABELS = ['Date', 'Options', 'Contact', 'Payment'];
 const TOMORROW = new Date(Date.now() + 86400000);
 
 // toISOString() converts to UTC. In IST (+5:30) a date picked at local midnight
@@ -152,6 +153,59 @@ function tomorrowDate(): Date {
 }
 
 // ---------------------------------------------------------------------------
+const DOW3 = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const MON3 = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** One date card in checkout: the day, and its seats once known. Full dates can't be picked. */
+function RunDateCard({ activityId, date, selected, onPick }: {
+  activityId: string; date: Date; selected: boolean; onPick: () => void;
+}) {
+  const { themeColors } = useTheme();
+  const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const seats = useSeats(activityId, iso);
+  const full = !!seats && seats.available <= 0;
+  const few = !!seats && !full && seats.available <= 10;
+  return (
+    <TouchableOpacity
+      onPress={onPick}
+      disabled={full}
+      activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityState={{ selected, disabled: full }}
+      style={[
+        runDateStyles.card,
+        { borderColor: themeColors.border, backgroundColor: themeColors.card },
+        selected && { borderColor: '#F97316', borderWidth: 2, backgroundColor: 'rgba(249,115,22,0.08)' },
+        full && { opacity: 0.45 },
+      ]}
+    >
+      <Text style={[runDateStyles.dow, { color: selected ? '#C2410C' : themeColors.textSecondary }]}>{DOW3[date.getDay()]}</Text>
+      <Text style={[runDateStyles.day, { color: themeColors.text }, full && { textDecorationLine: 'line-through' }]}>{date.getDate()}</Text>
+      <Text style={[runDateStyles.mon, { color: themeColors.text }]}>{MON3[date.getMonth()]}</Text>
+      <Text style={[runDateStyles.seats, { color: full ? '#DC2626' : few ? '#C2410C' : themeColors.textTertiary }]}>
+        {full ? 'Full' : few ? `${seats!.available} left` : seats ? 'Available' : ' '}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+const runDateStyles = StyleSheet.create({
+  row: { gap: 10, paddingVertical: 4, paddingRight: 4 },
+  card: { width: 78, paddingVertical: 12, borderRadius: 16, borderWidth: 1, alignItems: 'center', gap: 1 },
+  dow: { fontSize: 12, fontWeight: '800', letterSpacing: 0.6 },
+  day: { fontSize: 24, lineHeight: 30, fontWeight: '800' },
+  mon: { fontSize: 12, fontWeight: '700' },
+  seats: { fontSize: 10.5, fontWeight: '700', marginTop: 3 },
+});
+
+// Treks by CATEGORY, the same rule the server prices by (pricingCalculator
+// isTrekListing): age-based GST. Not by title, so a "camel
+// trekking" safari is not a trek here either.
+function isTrekListing(a: any): boolean {
+  const cats: string[] = Array.isArray(a?.category) ? a.category : a?.category ? [a.category] : [];
+  return cats.some((c) => /^trekking$/i.test(String(c).trim())) || /^trek/i.test(String(a?.primaryCategory || '').trim());
+}
+
 // Counter component
 // ---------------------------------------------------------------------------
 
@@ -553,7 +607,8 @@ const breakdownStyles = StyleSheet.create({
 
 export default function BookingFlowScreen() {
   const { themeColors, isDarkMode } = useTheme();
-  const { id: activityId } = useLocalSearchParams<{ id: string }>();
+  // `date` (YYYY-MM-DD) arrives when a departure was picked on the trek page.
+  const { id: activityId, date: paramDate } = useLocalSearchParams<{ id: string; date?: string }>();
   const router = useRouter();
   const { user } = useAuth();
   const scrollRef = useRef<ScrollView>(null);
@@ -568,7 +623,13 @@ export default function BookingFlowScreen() {
   const [pageError, setPageError] = useState<string | null>(null);
 
   // Step 1: Date & Participants
-  const [selectedDate, setSelectedDate] = useState(tomorrowDate());
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(paramDate || ''));
+    if (!m) return tomorrowDate();
+    // Local midnight, like tomorrowDate(): new Date('YYYY-MM-DD') would be UTC.
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return d > new Date() ? d : tomorrowDate();
+  });
   const [showDatePicker, setShowDatePicker] = useState(Platform.OS === 'ios');
   // Multi-day treks with fixed batches pick a departure (web's DeparturePicker)
   // instead of a calendar date; it reports whether the trek has any.
@@ -596,6 +657,9 @@ export default function BookingFlowScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  // The other travellers (everyone but the lead): name and age each. Treks
+  // need everyone's name for permits and headcount; age decides adult/child.
+  const [others, setOthers] = useState<{ name: string; age: string }[]>([]);
   const [bookingLoading, setBookingLoading] = useState(false);
 
   // Step 4: Payment & Confirmation
@@ -674,9 +738,11 @@ export default function BookingFlowScreen() {
         setTimeSlots(slots);
         // A batch trek's departure already fixes when it runs; its one slot is
         // bookkeeping the booking still needs, so pick it without asking.
-        if (hasDepartures) {
-          const open = slots.find((sl: any) => (sl.capacity?.booked ?? 0) < (sl.capacity?.total ?? Infinity));
-          setSelectedSlot(open || null);
+        // A single open slot (a trek's one Friday-night departure) is picked
+        // the same way, so there is nothing to choose on an extra step.
+        const open = slots.filter((sl: any) => (sl.capacity?.booked ?? 0) < (sl.capacity?.total ?? Infinity));
+        if (hasDepartures || slots.length === 1) {
+          setSelectedSlot(open[0] || null);
         }
       } else {
         setTimeSlots([]);
@@ -707,13 +773,14 @@ export default function BookingFlowScreen() {
     }
   }, [activityId]);
 
-  // Fetch when entering step 2
+  // Loaded from the first step, so a trek with nothing else to choose can skip
+  // the Options step (see simpleOptions).
   useEffect(() => {
-    if (step === 1) {
-      fetchTimeSlots();
-      fetchVariants();
-    }
-  }, [step, fetchTimeSlots, fetchVariants]);
+    if (step <= 1) fetchTimeSlots();
+  }, [step, fetchTimeSlots]);
+  useEffect(() => {
+    fetchVariants();
+  }, [fetchVariants]);
 
   // Price preview whenever selections change in step 2
   const fetchPriceBreakdown = useCallback(async () => {
@@ -746,10 +813,10 @@ export default function BookingFlowScreen() {
     }
   }, [activityId, adults, children, selectedDate, selectedVariant, appliedCoupon]);
 
+  // The live total follows every change from the first step on (it shows in
+  // the bar at the bottom of each step).
   useEffect(() => {
-    if (step === 1) {
-      fetchPriceBreakdown();
-    }
+    if (step <= 2) fetchPriceBreakdown();
   }, [step, fetchPriceBreakdown]);
 
   // -------------------------------------------------------------------------
@@ -760,21 +827,26 @@ export default function BookingFlowScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
-  const goBack = () => {
+  // Back one step; on the first step, leave checkout. Named so it does not
+  // shadow the imported goBack: as "goBack" it called itself on step 1 and
+  // overflowed the stack, crashing and reloading the app.
+  const backOneStep = () => {
     if (step > 0) {
-      setStep(step - 1);
+      setStep(step === 2 && simpleOptionsRef.current ? 0 : step - 1);
       scrollToTop();
     } else {
-      router.back();
+      goBack();
     }
   };
 
   const goNext = () => {
     if (step < 3) {
-      setStep(step + 1);
+      setStep(step === 0 && simpleOptionsRef.current ? 2 : step + 1);
       scrollToTop();
     }
   };
+  // Set during render (below), read by the handlers above.
+  const simpleOptionsRef = useRef(false);
 
   // -------------------------------------------------------------------------
   // Step 1 validation
@@ -821,6 +893,11 @@ export default function BookingFlowScreen() {
   // -------------------------------------------------------------------------
 
   const boardingPoints: any[] = (activity as any)?.boardingPoints ?? [];
+  // Only one pickup? Nothing to decide: choose it.
+  useEffect(() => {
+    if (boardingPoints.length === 1 && !boardingPointId) setBoardingPointId(boardingPoints[0]._id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [boardingPoints.length, boardingPointId]);
 
   const validateStep2 = (): boolean => {
     if (boardingPoints.length > 0 && !boardingPointId) {
@@ -844,7 +921,43 @@ export default function BookingFlowScreen() {
   // Step 3: Create booking
   // -------------------------------------------------------------------------
 
+  // One row per traveller after the lead: adults first, then children.
+  const otherSlots = useMemo(
+    () => [
+      ...Array.from({ length: Math.max(0, adults - 1) }, () => 'adult' as const),
+      ...Array.from({ length: children }, () => 'child' as const),
+    ],
+    [adults, children],
+  );
+  const trekAges = isTrekListing(activity);
+  const ageOk = (kind: 'adult' | 'child', age: number) =>
+    kind === 'adult' ? age >= (trekAges ? 15 : 13) && age <= 100 : age >= (trekAges ? 5 : 0) && age <= (trekAges ? 14 : 17);
+  const setOther = (i: number, patch: Partial<{ name: string; age: string }>) =>
+    setOthers((prev) => {
+      const next = [...prev];
+      next[i] = { ...(next[i] || { name: '', age: '' }), ...patch };
+      return next;
+    });
+
   const validateStep3 = (): boolean => {
+    for (let i = 0; i < otherSlots.length; i++) {
+      const o = others[i] || { name: '', age: '' };
+      const kind = otherSlots[i];
+      const label = `Traveller ${i + 2}`;
+      if (!o.name.trim()) {
+        Toast.show({ type: 'error', text1: `${label}: name needed`, text2: 'Everyone on the trip needs a name for the operator.' });
+        return false;
+      }
+      const age = Number(o.age);
+      if (!o.age || !Number.isFinite(age) || !ageOk(kind, age)) {
+        Toast.show({
+          type: 'error',
+          text1: `${label}: check the age`,
+          text2: kind === 'adult' ? `Adults are ${trekAges ? '15' : '13'} or older.` : `Children are ${trekAges ? '5 to 14' : 'under 18'}.`,
+        });
+        return false;
+      }
+    }
     if (!name.trim()) {
       Toast.show({ type: 'error', text1: 'Name required', text2: 'Please enter your full name.' });
       return false;
@@ -879,6 +992,25 @@ export default function BookingFlowScreen() {
           selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate(), 12, 0, 0,
         ).toISOString(),
         participants: { adults, children },
+        // Lead first (with the contact details), then everyone else: name + age.
+        participantDetails: (() => {
+          const split = (full: string) => {
+            const parts = full.trim().split(/\s+/);
+            return { firstName: parts[0] || '', lastName: parts.slice(1).join(' ') };
+          };
+          const rows = otherSlots.map((kind, i) => ({
+            kind,
+            ...split(others[i]?.name || ''),
+            age: Number(others[i]?.age) || undefined,
+          }));
+          return {
+            adults: [
+              { ...split(name), email: email.trim(), phone: phone.trim() },
+              ...rows.filter((r) => r.kind === 'adult').map(({ kind, ...r }) => r),
+            ],
+            children: rows.filter((r) => r.kind === 'child').map(({ kind, ...r }) => r),
+          };
+        })(),
         timeSlot: selectedSlot
           ? {
               timeSlotId: selectedSlot._id,
@@ -924,6 +1056,15 @@ export default function BookingFlowScreen() {
       const payload = err?.response?.data || err?.data || err;
       if (isAffiliateRedirect(payload)) {
         await openAffiliateRedirect(payload);
+      } else if (err?.status === 403 && /Preview mode/i.test(String(err?.message || ''))) {
+        // A local price-preview build: the new prices show, booking stays off
+        // until they are live. Say so plainly instead of a red error.
+        Toast.show({
+          type: 'info',
+          text1: 'Preview only',
+          text2: 'You are seeing the new trek prices. Booking opens once they go live.',
+          visibilityTime: 5000,
+        });
       } else {
         console.error('[Booking] create error:', err.message);
         Toast.show({
@@ -1061,6 +1202,20 @@ export default function BookingFlowScreen() {
   );
 
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // The next dates it actually runs, shown as cards instead of a calendar
+  // (an Android calendar cannot grey out the other days, so it offered all).
+  const runDates = useMemo(() => {
+    if (!allowedDays) return [] as Date[];
+    const notice = Number(activity?.advanceBookingDays) || 1;
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + notice);
+    const out: Date[] = [];
+    for (let i = 0; i < 120 && out.length < 8; i++) {
+      if (allowedDays.includes(d.getDay())) out.push(new Date(d));
+      d.setDate(d.getDate() + 1);
+    }
+    return out;
+  }, [allowedDays, activity]);
+
   const allowedDaysLabel = allowedDays
     ? allowedDays.slice().sort().map((d) => DAY_NAMES[d]).join(', ')
     : '';
@@ -1142,10 +1297,119 @@ export default function BookingFlowScreen() {
   ) : null;
   const maxGroupSize = activity.groupSize?.max || 20;
   const isMultiDay = activity.duration?.unit === 'days';
+  // Nothing to choose beyond pickup and price (no tiers, at most one slot):
+  // pickup and price sit on the first step, and checkout is three steps.
+  const simpleOptions = !variantsLoading && variants.length === 0 && (hasDepartures || timeSlots.length <= 1);
+  simpleOptionsRef.current = simpleOptions;
+  const childPrice = Number(activity.pricing?.childPrice) || 0;
+  const peopleLine = [
+    `${adults} adult${adults !== 1 ? 's' : ''}`,
+    children > 0 ? `${children} child${children !== 1 ? 'ren' : ''}` : null,
+    selectedDate ? `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][selectedDate.getDay()]} ${selectedDate.getDate()} ${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][selectedDate.getMonth()]}` : null,
+  ].filter(Boolean).join(' · ');
 
   // =========================================================================
   // RENDER STEPS
   // =========================================================================
+
+  // Pickup choice and the price card: on Options, or on the first step when
+  // there is nothing else to choose (simpleOptions).
+  const renderBoarding = () => (
+    <>
+      {/* Boarding point — REQUIRED by the server when the listing has pickup
+          points ("Please choose a boarding point."). Mobile never collected
+          one, so bookings on treks with pickups were rejected outright. */}
+      {boardingPoints.length > 0 && (
+        <View style={{ marginBottom: spacing.xl }}>
+          <Text style={[styles.fieldLabel, { color: themeColors.text, marginBottom: spacing.sm }]}>
+            Boarding point
+          </Text>
+          {boardingPoints.map((bp: any) => (
+            <SelectableCard
+              key={bp._id}
+              selected={boardingPointId === bp._id}
+              onPress={() => setBoardingPointId(bp._id)}
+            >
+              <Text style={[styles.fieldLabel, { color: themeColors.text }]}>{bp.name}</Text>
+              {!!bp.address && (
+                <Text style={[styles.emptyText, { color: themeColors.textTertiary, textAlign: 'left', marginTop: 2 }]} numberOfLines={2}>
+                  {String(bp.address).trim()}
+                </Text>
+              )}
+              {!!bp.pickupTime && (
+                <Text style={[styles.emptyText, { color: colors.primary[500], textAlign: 'left', marginTop: 2 }]}>
+                  Pickup {formatTime(bp.pickupTime)}
+                </Text>
+              )}
+            </SelectableCard>
+          ))}
+        </View>
+      )}
+
+    </>
+  );
+  const renderPriceCard = () => (
+    <>
+      {/* Price Preview */}
+      <Card bordered style={{ marginBottom: spacing.lg, backgroundColor: themeColors.card, borderColor: themeColors.border }}>
+        <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Price Estimate</Text>
+
+        {/* Coupon (web parity: CouponInput) */}
+        {appliedCoupon ? (
+          <View style={styles.couponApplied}>
+            <Ionicons name="pricetag" size={15} color="#059669" />
+            <Text style={styles.couponAppliedText}>{appliedCoupon} applied</Text>
+            <TouchableOpacity
+              onPress={() => { setAppliedCoupon(null); setCouponInput(''); setCouponError(''); }}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+            >
+              <Text style={styles.couponRemove}>Remove</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <View style={styles.couponRow}>
+            <TextInput
+              value={couponInput}
+              accessibilityLabel="Promo code"
+              returnKeyType="done"
+              onChangeText={(t) => { setCouponInput(t.toUpperCase()); setCouponError(''); }}
+              placeholder="Promo code"
+              placeholderTextColor={themeColors.textTertiary}
+              autoCapitalize="characters"
+              // This TextInput is the shared-ui wrapper, not RN's: it renders an
+              // outer container View around the real input, so `style` lands on
+              // the INNER element. Putting flex:1 there sized the input while
+              // its unsized wrapper stayed content-width — which is why the
+              // field rendered as a sliver with Apply overlapping it. The width
+              // has to go on containerStyle.
+              containerStyle={styles.couponInputWrap}
+              style={{ color: themeColors.text }}
+            />
+            <TouchableOpacity
+              onPress={() => couponInput.trim() && setAppliedCoupon(couponInput.trim())}
+              disabled={!couponInput.trim()}
+              style={[styles.couponApply, { opacity: couponInput.trim() ? 1 : 0.5 }]}
+            >
+              <Text style={styles.couponApplyText}>Apply</Text>
+            </TouchableOpacity>
+          </View>
+        )}
+        {!!couponError && <Text style={styles.couponErrorText}>{couponError}</Text>}
+
+        {priceLoading ? (
+          <ActivityIndicator color={colors.primary[500]} style={{ paddingVertical: spacing.md }} />
+        ) : priceBreakdown?.totalPayable != null ? (
+          <PriceDetails breakdown={priceBreakdown} />
+        ) : (
+          <View style={styles.priceSimple}>
+            <Text style={[styles.priceSimpleLabel, { color: themeColors.textSecondary }]}>Estimated total</Text>
+            <Text style={styles.priceSimpleValue}>{formatCurrency(totalPrice)}</Text>
+          </View>
+        )}
+      </Card>
+
+    </>
+  );
 
   // --------------- STEP 1: Date & Participants ---------------
   const renderStep1 = () => (
@@ -1170,7 +1434,25 @@ export default function BookingFlowScreen() {
           />
         )}
 
-        {!(isMultiDay && hasDepartures) && (
+        {!(isMultiDay && hasDepartures) && runDates.length > 0 && (
+          <>
+            <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Pick a date</Text>
+            <Text style={[styles.dateHint, { color: themeColors.textTertiary }]}>Runs every {allowedDaysLabel}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={runDateStyles.row}>
+              {runDates.map((d) => (
+                <RunDateCard
+                  key={d.toISOString()}
+                  activityId={String(activity._id || activityId)}
+                  date={d}
+                  selected={toLocalISODate(d) === toLocalISODate(selectedDate)}
+                  onPick={() => { setSelectedDate(d); setSelectedSlot(null); }}
+                />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
+        {!(isMultiDay && hasDepartures) && runDates.length === 0 && (
         <>
         <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Booking Date</Text>
 
@@ -1208,9 +1490,10 @@ export default function BookingFlowScreen() {
       {/* Participant counters */}
       <Card bordered style={{ backgroundColor: themeColors.card, borderColor: themeColors.border }}>
         <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Participants</Text>
+        {/* Treks price by age (GST ₹100 at 15+, ₹50 at 5–14). */}
         <Counter
           label="Adults"
-          sublabel="Age 18+"
+          sublabel={isTrekListing(activity) ? 'Age 15+' : 'Age 18+'}
           value={adults}
           min={1}
           max={maxGroupSize - children}
@@ -1218,7 +1501,7 @@ export default function BookingFlowScreen() {
         />
         <Counter
           label="Children"
-          sublabel="Under 18"
+          sublabel={`${isTrekListing(activity) ? 'Age 5–14' : 'Under 18'} · ${childPrice > 0 ? `${formatCurrency(childPrice)} each` : 'same price as adults'}`}
           value={children}
           min={0}
           max={maxGroupSize - adults}
@@ -1234,11 +1517,18 @@ export default function BookingFlowScreen() {
         </View>
       </Card>
 
+      {simpleOptions && (
+        <View style={{ marginTop: spacing.lg }}>
+          {renderBoarding()}
+          {renderPriceCard()}
+        </View>
+      )}
+
       <View style={styles.stepFooter}>
         <Button
           title="Continue"
           onPress={() => {
-            if (validateStep1()) goNext();
+            if (validateStep1() && (!simpleOptions || validateStep2())) goNext();
           }}
           size="lg"
           fullWidth
@@ -1351,93 +1641,8 @@ export default function BookingFlowScreen() {
         </View>
       ) : null /* nothing to choose: say nothing rather than "no variant needed" */}
 
-      {/* Boarding point — REQUIRED by the server when the listing has pickup
-          points ("Please choose a boarding point."). Mobile never collected
-          one, so bookings on treks with pickups were rejected outright. */}
-      {boardingPoints.length > 0 && (
-        <View style={{ marginBottom: spacing.xl }}>
-          <Text style={[styles.fieldLabel, { color: themeColors.text, marginBottom: spacing.sm }]}>
-            Boarding point
-          </Text>
-          {boardingPoints.map((bp: any) => (
-            <SelectableCard
-              key={bp._id}
-              selected={boardingPointId === bp._id}
-              onPress={() => setBoardingPointId(bp._id)}
-            >
-              <Text style={[styles.fieldLabel, { color: themeColors.text }]}>{bp.name}</Text>
-              {!!bp.address && (
-                <Text style={[styles.emptyText, { color: themeColors.textTertiary, textAlign: 'left', marginTop: 2 }]} numberOfLines={2}>
-                  {String(bp.address).trim()}
-                </Text>
-              )}
-              {!!bp.pickupTime && (
-                <Text style={[styles.emptyText, { color: colors.primary[500], textAlign: 'left', marginTop: 2 }]}>
-                  Pickup {formatTime(bp.pickupTime)}
-                </Text>
-              )}
-            </SelectableCard>
-          ))}
-        </View>
-      )}
-
-      {/* Price Preview */}
-      <Card bordered style={{ marginBottom: spacing.lg, backgroundColor: themeColors.card, borderColor: themeColors.border }}>
-        <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Price Estimate</Text>
-
-        {/* Coupon (web parity: CouponInput) */}
-        {appliedCoupon ? (
-          <View style={styles.couponApplied}>
-            <Ionicons name="pricetag" size={15} color="#059669" />
-            <Text style={styles.couponAppliedText}>{appliedCoupon} applied</Text>
-            <TouchableOpacity
-              onPress={() => { setAppliedCoupon(null); setCouponInput(''); setCouponError(''); }}
-              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-            >
-              <Text style={styles.couponRemove}>Remove</Text>
-            </TouchableOpacity>
-          </View>
-        ) : (
-          <View style={styles.couponRow}>
-            <TextInput
-              value={couponInput}
-              accessibilityLabel="Promo code"
-              returnKeyType="done"
-              onChangeText={(t) => { setCouponInput(t.toUpperCase()); setCouponError(''); }}
-              placeholder="Promo code"
-              placeholderTextColor={themeColors.textTertiary}
-              autoCapitalize="characters"
-              // This TextInput is the shared-ui wrapper, not RN's: it renders an
-              // outer container View around the real input, so `style` lands on
-              // the INNER element. Putting flex:1 there sized the input while
-              // its unsized wrapper stayed content-width — which is why the
-              // field rendered as a sliver with Apply overlapping it. The width
-              // has to go on containerStyle.
-              containerStyle={styles.couponInputWrap}
-              style={{ color: themeColors.text }}
-            />
-            <TouchableOpacity
-              onPress={() => couponInput.trim() && setAppliedCoupon(couponInput.trim())}
-              disabled={!couponInput.trim()}
-              style={[styles.couponApply, { opacity: couponInput.trim() ? 1 : 0.5 }]}
-            >
-              <Text style={styles.couponApplyText}>Apply</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-        {!!couponError && <Text style={styles.couponErrorText}>{couponError}</Text>}
-
-        {priceLoading ? (
-          <ActivityIndicator color={colors.primary[500]} style={{ paddingVertical: spacing.md }} />
-        ) : priceBreakdown?.totalPayable != null ? (
-          <PriceDetails breakdown={priceBreakdown} />
-        ) : (
-          <View style={styles.priceSimple}>
-            <Text style={[styles.priceSimpleLabel, { color: themeColors.textSecondary }]}>Estimated total</Text>
-            <Text style={styles.priceSimpleValue}>{formatCurrency(totalPrice)}</Text>
-          </View>
-        )}
-      </Card>
+      {renderBoarding()}
+      {renderPriceCard()}
 
       <View style={styles.stepFooter}>
         <Button
@@ -1453,14 +1658,19 @@ export default function BookingFlowScreen() {
   );
 
   // --------------- STEP 3: Contact Details ---------------
+  // A plain View: a KeyboardAvoidingView with flex:1 INSIDE the ScrollView was
+  // capped at the screen's height on Android, so once the traveller cards made
+  // the step taller, "Continue to payment" sat below the fold and could not be
+  // scrolled to. The keyboard is handled around the whole ScrollView instead.
   const renderStep3 = () => (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1 }}
-      keyboardVerticalOffset={100}
-    >
+    <View>
       <View style={styles.stepContent}>
         <Text style={[styles.stepTitle, { color: themeColors.text }]}>Contact Details</Text>
+        {otherSlots.length > 0 && (
+          <Text style={[styles.dateHint, { color: themeColors.textTertiary, marginTop: -6, marginBottom: 12 }]}>
+            Traveller 1 · you. We send tickets and updates here.
+          </Text>
+        )}
 
         <TextInput
           label="Full Name"
@@ -1489,6 +1699,35 @@ export default function BookingFlowScreen() {
           keyboardType="phone-pad"
           leftIcon={<Ionicons name="call-outline" size={18} color={themeColors.textTertiary} />}
         />
+
+        {/* Everyone else: a name and an age each */}
+        {otherSlots.map((kind, i) => (
+          <View key={`t-${i}`} style={[styles.travellerCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
+            <Text style={[styles.travellerTitle, { color: themeColors.text }]}>
+              Traveller {i + 2} <Text style={{ color: themeColors.textTertiary, fontWeight: '600' }}>· {kind === 'adult' ? `Adult${trekAges ? ' (15+)' : ''}` : `Child${trekAges ? ' (5–14)' : ''}`}</Text>
+            </Text>
+            <View style={styles.travellerRow}>
+              <View style={{ flex: 1 }}>
+                <TextInput
+                  label="Full name"
+                  placeholder="As on their ID"
+                  value={others[i]?.name || ''}
+                  onChangeText={(v: string) => setOther(i, { name: v })}
+                  autoCapitalize="words"
+                />
+              </View>
+              <View style={{ width: 84 }}>
+                <TextInput
+                  label="Age"
+                  placeholder={kind === 'adult' ? '25' : '10'}
+                  value={others[i]?.age || ''}
+                  onChangeText={(v: string) => setOther(i, { age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
+                  keyboardType="number-pad"
+                />
+              </View>
+            </View>
+          </View>
+        ))}
 
         <TextInput
           label="Special Requests (optional)"
@@ -1561,9 +1800,14 @@ export default function BookingFlowScreen() {
             size="lg"
             fullWidth
           />
+          {!bookingLoading && !isAcceptanceComplete(acceptedLegalDocs, 'activity', {
+            waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
+          }) && (
+            <Text style={[styles.termsHint, { color: themeColors.textTertiary }]}>Tick the terms above to continue</Text>
+          )}
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 
   // --------------- STEP 4: Payment & Confirmation ---------------
@@ -1724,7 +1968,7 @@ export default function BookingFlowScreen() {
       {!bookingComplete && (
         <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
           <TouchableOpacity
-            onPress={goBack}
+            onPress={backOneStep}
             style={styles.headerBack}
             activeOpacity={0.7}
           >
@@ -1738,17 +1982,46 @@ export default function BookingFlowScreen() {
       )}
 
       {/* Step indicator */}
-      {!bookingComplete && <Stepper steps={STEP_LABELS} currentStep={step} />}
+      {!bookingComplete && (
+        <Stepper
+          steps={simpleOptions ? ['Trip', 'Travellers', 'Payment'] : ['Date', 'Options', 'Travellers', 'Payment']}
+          currentStep={simpleOptions ? (step === 0 ? 0 : step - 1) : step}
+        />
+      )}
 
-      {/* Step content */}
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 100 }}
+      {/* Step content. The keyboard is handled here, around the scroller: iOS
+          pads it; Android resizes the window itself (adjustResize). */}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
       >
-        {stepRenderers[step]()}
-      </ScrollView>
+        <ScrollView
+          ref={scrollRef}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 100 }}
+        >
+          {stepRenderers[step]()}
+        </ScrollView>
+
+        {/* The live total, on every step before payment */}
+        {!bookingComplete && step <= 2 && (
+          <View style={[styles.totalBar, { backgroundColor: themeColors.card, borderTopColor: themeColors.border }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.totalBarPeople, { color: themeColors.textSecondary }]} numberOfLines={1}>{peopleLine}</Text>
+              <Text style={[styles.totalBarHint, { color: themeColors.textTertiary }]}>
+                {priceBreakdown?.totalPayable != null ? 'incl. GST & fees' : 'estimate'}
+              </Text>
+            </View>
+            {priceLoading && priceBreakdown == null ? (
+              <ActivityIndicator color={colors.primary[500]} />
+            ) : (
+              <Text style={styles.totalBarAmount}>{formatCurrency(totalPrice)}</Text>
+            )}
+          </View>
+        )}
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -1758,6 +2031,15 @@ export default function BookingFlowScreen() {
 // ===========================================================================
 
 const styles = StyleSheet.create({
+  dateHint: { fontSize: 12.5, marginTop: -4, marginBottom: 10 },
+  termsHint: { fontSize: 12.5, textAlign: 'center', marginTop: 8 },
+  totalBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.xl, paddingVertical: 12, borderTopWidth: 1 },
+  totalBarPeople: { fontSize: 13, fontWeight: '600' },
+  totalBarHint: { fontSize: 11.5, marginTop: 1 },
+  totalBarAmount: { fontSize: 20, fontWeight: '800', color: '#EA580C' },
+  travellerCard: { borderWidth: 1, borderRadius: 16, padding: 14, paddingBottom: 2, marginBottom: 14 },
+  travellerTitle: { fontSize: 15, fontWeight: '800', marginBottom: 8 },
+  travellerRow: { flexDirection: 'row', gap: 10 },
   screen: {
     flex: 1,
     backgroundColor: colors.background,

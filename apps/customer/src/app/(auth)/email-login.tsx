@@ -20,6 +20,7 @@ import { signInWithCustomToken } from 'firebase/auth';
 import { auth } from '@prayana/shared-services/src/firebase';
 import { sendEmailOtp, verifyEmailOtp } from '@prayana/shared-services';
 import { isPlaceholderName } from '../../lib/userName';
+import { goBack } from '../../lib/goBack';
 
 const RESEND_TIMER_SECONDS = 60;
 const OTP_LENGTH = 6;
@@ -242,7 +243,7 @@ export default function EmailLoginScreen() {
       if (timerRef.current) clearInterval(timerRef.current);
       setResendTimer(0);
     } else {
-      router.back();
+      goBack();
     }
   };
 

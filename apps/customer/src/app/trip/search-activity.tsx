@@ -39,6 +39,7 @@ import { HeroCarousel } from '../../components/destination/HeroCarousel';
 import { ExperienceTagFilters } from '../../components/destination/ExperienceTagFilters';
 import { HeritageCircuits } from '../../components/destination/HeritageCircuits';
 import { HiddenGems } from '../../components/destination/HiddenGems';
+import { goBack } from '../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = (SCREEN_WIDTH - spacing.xl * 2 - spacing.md) / 2;
@@ -330,7 +331,7 @@ export default function SearchActivityScreen() {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
         <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+          <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
             <Ionicons name="arrow-back" size={24} color={themeColors.text} />
           </TouchableOpacity>
           <View style={styles.headerCenter}>
@@ -377,7 +378,7 @@ export default function SearchActivityScreen() {
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
       {/* Header */}
       <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
+        <TouchableOpacity onPress={() => goBack()} style={styles.backBtn}>
           <Ionicons name="arrow-back" size={24} color={themeColors.text} />
         </TouchableOpacity>
         <View style={styles.headerCenter}>

@@ -23,6 +23,7 @@ import {
   useTheme,
 } from '@prayana/shared-ui';
 import { getInterestData, type InterestPlace, type InterestSection } from '../../data/interestData';
+import { goBack } from '../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const CARD_WIDTH = 180;
@@ -44,7 +45,7 @@ export default function InterestBrowseScreen() {
         <View style={styles.errorContainer}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.gray[400]} />
           <Text style={[styles.errorText, { color: themeColors.text }]}>Collection not found</Text>
-          <TouchableOpacity onPress={() => router.back()} style={styles.errorBtn}>
+          <TouchableOpacity onPress={() => goBack()} style={styles.errorBtn}>
             <Text style={styles.errorBtnText}>Go Back</Text>
           </TouchableOpacity>
         </View>
@@ -68,7 +69,7 @@ export default function InterestBrowseScreen() {
   // ============================================================
   const renderHeader = () => (
     <View style={[styles.headerBar, { backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
-      <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+      <TouchableOpacity onPress={() => goBack()} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
         <Ionicons name="chevron-back" size={24} color={themeColors.text} />
       </TouchableOpacity>
       <View style={styles.headerCenter}>

@@ -38,6 +38,7 @@ import { normalizeImageUrl } from '../../lib/imageUrl';
 import { GroupDeparturesTab } from '../../components/packages/GroupDeparturesTab';
 import { HolidayCard, DealPoster, DealTile, ThemeTiles, THEMES, pkgPrice } from '../../components/packages/HolidayCards';
 import { FULL_W, RAIL_GAP, RAIL_PAD, TWO_UP_SNAP, usePairSnap } from '../../lib/railLayout';
+import { goBack } from '../../lib/goBack';
 
 // Packages use the theme's blue accent rather than the app-wide orange, so the
 // holiday-package flow reads as its own product. Aliased once here: every
@@ -294,7 +295,7 @@ export default function PackagesScreen() {
         <Image source={{ uri: HERO_IMAGE }} style={StyleSheet.absoluteFillObject} contentFit="cover" transition={200} cachePolicy="memory-disk" />
         <LinearGradient colors={['rgba(5,20,40,0.45)', 'rgba(5,20,40,0.2)', 'rgba(5,20,40,0.75)']} style={StyleSheet.absoluteFill} />
         <View style={styles.heroTop}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.heroBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+          <TouchableOpacity onPress={() => goBack()} style={styles.heroBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Ionicons name="chevron-back" size={22} color="#fff" />
           </TouchableOpacity>
           <View style={styles.heroBadge}>

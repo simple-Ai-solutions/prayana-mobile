@@ -12,6 +12,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { PressableScale } from '../ui/PressableScale';
 import { Ionicons } from '@expo/vector-icons';
 import { HeartButton } from '../ui/HeartButton';
+import { TicketTear } from '../ui/TicketTear';
 import { seatsBadge, useSeats } from '../../lib/seats';
 import { handOffPhoto } from '../../lib/photoHandoff';
 import { Image } from 'expo-image';
@@ -20,8 +21,9 @@ import {
   ArrowRight, Bus, CalendarDays, Camera, Coffee, FileCheck2, HeartPulse, MapPin, Tent,
   UserRound, UtensilsCrossed,
 } from 'lucide-react-native';
-import { useTheme } from '@prayana/shared-ui';
-import { trekArtFor } from '../../lib/trekArt';
+import { useTheme, fonts } from '@prayana/shared-ui';
+import { trekArtFor, trekLocalArt } from '../../lib/trekArt';
+import { coverPhotoFor } from '../../lib/coverPhotos';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { Dimensions } from 'react-native';
 import { RAIL_GAP, RAIL_PAD, TWO_UP_W } from '../../lib/railLayout';
@@ -69,11 +71,13 @@ export function TrekPosterCard({ activity, video, onPress, width = POSTER_CARD_W
   /** Card width; the poster keeps its 4:5 shape. Defaults to the two-up size. */
   width?: number;
 }) {
-  const { isDarkMode } = useTheme();
+  const { isDarkMode, themeColors } = useTheme();
   const trek = isTrekking(activity);
   const seed = hashOf(String(activity._id || activity.title || ''));
   const art = trek ? trekArtFor(activity) : null;
-  const imageUrl = art?.poster || primaryImage(activity.images);
+  const imageUrl = art?.poster || coverPhotoFor(activity) || primaryImage(activity.images);
+  // A bundled rich still, for treks without commissioned art.
+  const localArt = trek && !art?.poster ? trekLocalArt(activity) : null;
 
   const price = activity.platformSellingPrice || activity.pricing?.basePrice || 0;
   const hasDiscount = activity.platformDiscountPercent > 0 && activity.platformMRP > price;
@@ -109,9 +113,9 @@ export function TrekPosterCard({ activity, video, onPress, width = POSTER_CARD_W
     >
       {/* ── The poster ─────────────────────────────────────────────── */}
       <View style={[styles.poster, { height: width /* square: about a fifth shorter than the old 5:4 */ }]}>
-        {imageUrl ? (
+        {localArt || imageUrl ? (
           <Image
-            source={{ uri: sizedImageUrl(imageUrl, width) }}
+            source={localArt ?? { uri: sizedImageUrl(imageUrl!, width) }}
             style={StyleSheet.absoluteFillObject}
             contentFit="cover"
             transition={250}
@@ -174,7 +178,8 @@ export function TrekPosterCard({ activity, video, onPress, width = POSTER_CARD_W
         )}
       </View>
 
-      {/* ── The facts ──────────────────────────────────────────────── */}
+      {/* ── Boarding pass: the torn edge, then the stub ──────────────── */}
+      <TicketTear pageColor={themeColors.background} lineColor={isDarkMode ? 'rgba(255,255,255,0.18)' : undefined} />
       <View style={styles.facts}>
         {!!when && (
           <View style={styles.whenRow}>
@@ -204,9 +209,8 @@ export function TrekPosterCard({ activity, video, onPress, width = POSTER_CARD_W
                 <Text style={[styles.price, isDarkMode && { color: '#fff' }]}>₹{inr(price)}</Text>
               </Text>
             </View>
-            <View style={styles.view}>
-              <Text style={styles.viewText}>View</Text>
-              <ArrowRight size={14} color="#fff" />
+            <View style={styles.view} accessibilityElementsHidden>
+              <ArrowRight size={16} color="#fff" strokeWidth={2.4} />
             </View>
           </View>
         )}
@@ -245,8 +249,9 @@ const styles = StyleSheet.create({
     textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 4, textShadowOffset: { width: 0, height: 1 },
   },
   name: {
-    marginTop: 4, color: '#FFE135', fontWeight: '900', letterSpacing: -0.5, textAlign: 'center',
-    transform: [{ scaleY: 1.25 }],
+    // Anton is a tall condensed poster face, so the name no longer needs the
+    // stretched heavy system font it used to fake that look.
+    marginTop: 4, color: '#FFE135', fontFamily: fonts.display, letterSpacing: 0.4, textAlign: 'center',
     textShadowColor: 'rgba(0,0,0,0.55)', textShadowRadius: 1, textShadowOffset: { width: 0, height: 3 },
   },
   strapPill: { marginTop: 10, maxWidth: '100%', borderRadius: 6, backgroundColor: 'rgba(0,0,0,0.7)', paddingHorizontal: 10, paddingVertical: 4 },
@@ -258,7 +263,7 @@ const styles = StyleSheet.create({
   perkDivider: { borderLeftWidth: 1, borderLeftColor: 'rgba(255,255,255,0.3)' },
   perkText: { color: '#fff', fontSize: 9, fontWeight: '600' },
 
-  facts: { paddingHorizontal: 11, paddingTop: 10, paddingBottom: 12 },
+  facts: { paddingHorizontal: 12, paddingTop: 4, paddingBottom: 12 },
   whenRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   when: { flexShrink: 1, color: ORANGE, fontSize: 9.5, fontWeight: '700', letterSpacing: 0.5 },
   title: { ...CARD_TITLE, marginTop: 4, color: '#111827' },
@@ -271,8 +276,8 @@ const styles = StyleSheet.create({
   price: { color: '#111827', fontSize: 16, fontWeight: '800', letterSpacing: -0.4 },
   per: { color: '#6B7280', fontSize: 11 },
   view: {
-    flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999,
-    backgroundColor: '#f97316', paddingHorizontal: 10, paddingVertical: 6,
+    width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center',
+    backgroundColor: '#f97316',
   },
   viewText: { color: '#fff', fontSize: 11.5, fontWeight: '600' },
 });

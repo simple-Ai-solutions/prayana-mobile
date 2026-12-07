@@ -28,6 +28,7 @@ import { StructuredTimelineView } from '../../components/trip/StructuredTimeline
 import { TripEssentials } from '../../components/trip/TripEssentials';
 import { downloadItineraryPdf } from '../../utils/itineraryPdf';
 import { addRecentItinerary } from '../../utils/recentItineraries';
+import { goBack } from '../../lib/goBack';
 
 type TabType = 'guide' | 'timeline' | 'essentials';
 
@@ -302,7 +303,7 @@ export default function ItineraryScreen() {
       {/* Header */}
       <View style={[styles.header, shadow.sm, { backgroundColor: themeColors.surface }]}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBack()}
           style={styles.headerButton}
           activeOpacity={0.7}
         >

@@ -37,6 +37,8 @@ import {
 } from '@prayana/shared-ui';
 import { bookingAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { goBack } from '../../lib/goBack';
+import { BookingTripPass, isUpcomingTrip } from '../../components/bookings/BookingTripPass';
 
 // ===== Types =====
 
@@ -471,7 +473,7 @@ export default function BookingDetailScreen() {
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
         <View style={[styles.header, { backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() => goBack('/bookings')}
             style={[styles.backButton, { backgroundColor: themeColors.surface }]}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
@@ -495,7 +497,7 @@ export default function BookingDetailScreen() {
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
         <View style={[styles.header, { backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
           <TouchableOpacity
-            onPress={() => router.back()}
+            onPress={() => goBack('/bookings')}
             style={[styles.backButton, { backgroundColor: themeColors.surface }]}
             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
           >
@@ -509,7 +511,7 @@ export default function BookingDetailScreen() {
           <Text style={[styles.errorText, { color: themeColors.textSecondary }]}>Booking not found</Text>
           <Button
             title="Go Back"
-            onPress={() => router.back()}
+            onPress={() => goBack('/bookings')}
             variant="outline"
             size="md"
             style={{ marginTop: spacing.lg }}
@@ -576,7 +578,7 @@ export default function BookingDetailScreen() {
       {/* Header */}
       <View style={[styles.header, { backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBack('/bookings')}
           style={[styles.backButton, { backgroundColor: themeColors.surface }]}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >
@@ -620,6 +622,9 @@ export default function BookingDetailScreen() {
           )}
           <PartnerPointBadge bookedVia={booking.bookedVia} style={{ marginTop: spacing.sm }} />
         </View>
+
+        {/* Trip pass: pickup, countdown, packing list, help, reminders (upcoming trips only) */}
+        {isUpcomingTrip(booking) && <BookingTripPass booking={booking} pageColor={themeColors.background} />}
 
         {/* Activity Info Card */}
         <Card style={[styles.sectionCard, { backgroundColor: themeColors.card }]} padding="sm">

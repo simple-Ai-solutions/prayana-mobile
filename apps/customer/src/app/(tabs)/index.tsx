@@ -31,6 +31,7 @@ import { canGuestUse, incrementGuestUsage, GUEST_LIMITS } from '@prayana/shared-
 import { FloatingChatFAB } from '../../components/chat/FloatingChatFAB';
 import { QuickItineraryModal } from '../../components/trip/QuickItineraryModal';
 import { RecentItineraries } from '../../components/home/RecentItineraries';
+import { ReviewPrompt } from '../../components/home/ReviewPrompt';
 import DynamicHomeContent from '../../components/home/DynamicHomeContent';
 import { SectionHeader } from '../../components/home/SectionHeader';
 import { PressableScale } from '../../components/ui/PressableScale';
@@ -38,7 +39,10 @@ import { PlacesStrip } from '../../components/home/PlacesStrip';
 import { HomeGreeting } from '../../components/home/HomeGreeting';
 import { RecentlyViewedRail } from '../../components/home/RecentlyViewedRail';
 import { AllCategoriesSheet } from '../../components/experiences/AllCategoriesSheet';
-import { TrekkingRail, ValueDealsRail } from '../../components/home/HomeRails';
+import { ValueDealsRail } from '../../components/home/HomeRails';
+import { SpotlightRail } from '../../components/home/SpotlightRail';
+import { CategoryGrid } from '../../components/home/CategoryGrid';
+import { HomeSearchBar } from '../../components/home/HomeSearchBar';
 import { TopIndiaRail } from '../../components/home/TopIndiaRail';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -127,22 +131,7 @@ const HERO_SCENERY = require('../../../assets/hero-scenery.jpg');
 
 // Typewriter destinations inside the H1 ("perfect escape to <city>") — web parity.
 
-// "More ways to explore" — pastel cards with NEW/SOON badges (web parity).
-// Icons use the transparent cutouts — the originals have an opaque white plate
-// that reads as a white box on the pastel cards.
-// Web parity (components/common/MoreWaysToExplore.jsx): exactly four cards —
-// Travel eSIM (New), Things to Do (New), Holiday Deals (Soon), Divya Darshana
-// (Soon). "Soon" cards open a coming-soon alert instead of navigating, matching
-// the web's ComingSoonModal. (The old mobile-only "Explore World" card is
-// dropped — it has no web equivalent.)
-const MORE_WAYS = [
-  { id: 'esim', label: 'Travel eSIM', tag: 'NEW', tagColor: '#E61417', bg: '#FDECE4', darkBg: '#2A1612', icon: require('../../../assets/hero-icons/cutout/esim.png'), route: '/esim' },
-  { id: 'things', label: 'Things to Do', tag: 'NEW', tagColor: '#E11D48', bg: '#FDE6EA', darkBg: '#2A1219', icon: require('../../../assets/hero-icons/cutout/activities.png'), route: '/activities' },
-  // Holiday Deals = the "Last-minute deals" section of the packages catalogue
-  // (no separate feature on web), so it routes into /packages.
-  { id: 'deals', label: 'Holiday Deals', tag: 'DEALS', tagColor: '#F59E0B', bg: '#FDF3D8', darkBg: '#2A2110', icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'), route: '/packages' },
-  { id: 'divya', label: 'Divya Darshana', tag: 'NEW', tagColor: '#E38B29', bg: '#FBEFD8', darkBg: '#291D0F', icon: require('../../../assets/hero-icons/cutout/divya-darshana.png'), route: '/divya-darshana' },
-] as const;
+// The four pastel "More ways" cards were replaced by the CategoryGrid.
 
 // ============================================================
 // SECTION 2: DISCOVER BY INTEREST (matching web DiscoverByInterest)
@@ -426,6 +415,9 @@ export default function HomeScreen() {
         scrollEventThrottle={16}
         onScroll={onPageScroll}
         onContentSizeChange={(_w: number, h: number) => { contentH.current = h; revealMore(lastY.current); }}
+        // The search bar (second child) pins under the header once the hero
+        // has scrolled away.
+        stickyHeaderIndices={[1]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -517,57 +509,17 @@ export default function HomeScreen() {
             </PressableScale>
           </View>
 
-          {/* Search — white pill with teal ring */}
-          <PressableScale
-            style={styles.searchBar}
-            onPress={() => router.push('/search')}
-            haptic={false}
-            accessibilityRole="search"
-          >
-            <Ionicons name="search-outline" size={20} color="#71717A" />
-            <Text style={styles.searchPlaceholder} numberOfLines={1}>Search treks, places, deals</Text>
-            <View style={styles.searchSparkle}>
-              <Ionicons name="sparkles" size={16} color="#71717A" />
-            </View>
-          </PressableScale>
         </View>
 
-        {/* ============================================================ */}
-        {/* MORE WAYS TO EXPLORE — pastel cards with NEW/SOON badges      */}
-        {/* ============================================================ */}
-        <View style={styles.moreWays}>
-          {/* Quick actions: four round icons, no heading. They say what the
-              app does in half the height the old cards took. */}
-          <View style={styles.moreWaysGrid}>
-            {MORE_WAYS.map((m) => (
-              <PressableScale
-                key={m.id}
-                scaleTo={0.92}
-                style={styles.wayItem}
-                onPress={() =>
-                  m.id === 'things'
-                    ? setCategoriesOpen(true) // open the "All categories" sheet (web parity)
-                    : router.push((m as { route: string }).route as any)
-                }
-                accessibilityRole="button"
-                accessibilityLabel={m.label}
-              >
-                {/* Rounded-square tiles with the label inside: the row of pale
-                    circles sat over the Hotspots circles and nothing stood out. */}
-                <View style={[styles.wayCircle, { backgroundColor: isDarkMode ? m.darkBg : m.bg, borderColor: `${m.tagColor}${isDarkMode ? '55' : '33'}` }]}>
-                  <Image source={m.icon} style={styles.wayIcon} resizeMode="contain" />
-                  <Text style={[styles.wayLabel, { color: themeColors.text }]} numberOfLines={2}>{m.label}</Text>
-                  {/* One badge in the row: four (NEW, NEW, DEALS, NEW) read as noise. */}
-                  {m.tag === 'DEALS' ? (
-                    <View style={[styles.wayTag, { backgroundColor: m.tagColor, borderColor: themeColors.background }]}>
-                      <Text style={styles.wayTagText}>{m.tag}</Text>
-                    </View>
-                  ) : null}
-                </View>
-              </PressableScale>
-            ))}
-          </View>
-        </View>
+        {/* Search: pinned to the top once the hero scrolls away (see
+            stickyHeaderIndices). Must stay the ScrollView's second child. */}
+        <HomeSearchBar still={reduceMotion} />
+
+        {/* Everything we sell, two rows of four. */}
+        <CategoryGrid />
+
+        {/* "How was it?" for a recent completed booking with no review yet. */}
+        <ReviewPrompt />
 
         {/* Recent AI-generated itineraries (Plan-a-Trip + Quick Itinerary) */}
         <View key={`sections-${refreshKey}`}>
@@ -590,9 +542,11 @@ export default function HomeScreen() {
         {/* First screen: quick actions, hotspots as round photos, then the
             big trek cards and the bookable island deals. */}
         <PlacesStrip />
-        {/* Hidden until this phone has opened an activity. */}
+        {/* One pick from each line we sell: trek, bungee, holiday, yatra, eSIM. */}
+        <SpotlightRail />
+        {/* Pick up where you left off, right under Trending now. Hidden
+            until this phone has opened an activity. */}
         <RecentlyViewedRail />
-        <TrekkingRail />
         <ValueDealsRail />
 
         {/* Top 20: the one destination rail kept on home. Pilgrimages,
@@ -818,8 +772,10 @@ const styles = StyleSheet.create({
 
   // ---- HERO SECTION ----
   hero: {
-    paddingTop: 28,
-    paddingBottom: 22,
+    // Compact: the search moved out to its own pinned bar, so the hero is
+    // just greeting, headline and the AI button, and content starts sooner.
+    paddingTop: 20,
+    paddingBottom: 18,
     paddingHorizontal: 20,
     position: 'relative',
     overflow: 'hidden',
@@ -1012,8 +968,8 @@ const styles = StyleSheet.create({
   // Primary CTA — red→orange logo gradient pill, with a pulsing gradient halo
   ctaWrap: {
     alignSelf: 'center',
-    marginTop: 18,
-    marginBottom: 16,
+    marginTop: 16,
+    marginBottom: 10,
     position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',

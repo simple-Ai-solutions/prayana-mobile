@@ -22,8 +22,18 @@ const ART: (TrekArt & { test: RegExp })[] = [
   { test: /mullayanagiri/i, poster: null, video: `${TREK_CDN}/chikmagalur-reel.mp4` },
 ];
 
-/** Commissioned art for this trek, or null when it uses its own photos. */
+/**
+ * The trek's clip, if it has one. `poster` is always null now: the posters
+ * above are AI-generated, and cards must show real photos (Prayana,
+ * 2026-12-07), so every card uses the listing's own photo instead.
+ */
 export function trekArtFor(activity: { title?: string } = {}): TrekArt | null {
   const hit = ART.find((a) => a.test.test(activity.title || ''));
-  return hit ? { poster: hit.poster, video: hit.video } : null;
+  return hit ? { poster: null, video: hit.video } : null;
 }
+
+/** Bundled AI stills were removed (real photos only); kept so callers compile. */
+export function trekLocalArt(_activity: { title?: string } = {}): number | null {
+  return null;
+}
+

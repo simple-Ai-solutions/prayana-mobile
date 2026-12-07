@@ -1,5 +1,7 @@
 // Design tokens for Prayana AI mobile apps
-// Brand: Klook-style orange (#f97316) — synced with web (Phase 7 Teal removal)
+// Brand: one deep orange (#ea580c) for every action, price and active state.
+// It was #f97316, with cards using #ea580c on their own; the deeper tone reads
+// better on both the near-black dark theme and white, so it is now the one.
 // Single source of truth: change tokens here, all 411 component refs auto-update.
 
 export const colors = {
@@ -9,12 +11,12 @@ export const colors = {
     100: '#ffedd5',
     200: '#fed7aa',
     300: '#fdba74',
-    400: '#fb923c',
-    500: '#f97316', // Main brand color (Tailwind orange-500)
-    600: '#ea580c',
-    700: '#c2410c',
-    800: '#9a3412',
-    900: '#7c2d12',
+    400: '#f97316',
+    500: '#ea580c', // Main brand color
+    600: '#c2410c',
+    700: '#9a3412',
+    800: '#7c2d12',
+    900: '#431407',
   },
 
   // Accent - keep a complementary blue for info / CTAs that aren't primary
@@ -69,7 +71,7 @@ export const colors = {
 
   // Border
   border: '#e5e5e5',
-  borderFocused: '#f97316',
+  borderFocused: '#ea580c',
 
   // Overlay
   overlay: 'rgba(0, 0, 0, 0.5)',
@@ -117,6 +119,24 @@ export const fontSize = {
   '2xl': 24,
   '3xl': 30,
   '4xl': 36,
+} as const;
+
+/**
+ * Brand typefaces, loaded by the customer app at launch (see its root layout).
+ * Plus Jakarta Sans carries titles and headings; Anton is only for big poster
+ * names. Body text stays on the phone's own font, which reads best and costs
+ * nothing to load.
+ *
+ * A custom font needs one file per weight, so set the family for the weight
+ * you want and leave fontWeight out: on Android a fontWeight on top of a
+ * custom family makes it fake a bolder weight.
+ */
+export const fonts = {
+  display: 'Anton_400Regular',
+  extrabold: 'PlusJakartaSans_800ExtraBold',
+  bold: 'PlusJakartaSans_700Bold',
+  semibold: 'PlusJakartaSans_600SemiBold',
+  medium: 'PlusJakartaSans_500Medium',
 } as const;
 
 export const fontWeight = {

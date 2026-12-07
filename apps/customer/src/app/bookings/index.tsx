@@ -45,6 +45,7 @@ import { CompleteYourTrip } from '../../components/bookings/CompleteYourTrip';
 import { CountryFlag } from '../../components/esim/CountryFlag';
 import { countryImage } from '../../lib/countryAssets';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
+import { goBack } from '../../lib/goBack';
 
 // ===== Types =====
 
@@ -384,7 +385,7 @@ function SkeletonCard() {
 
 export default function MyBookingsScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ reviewBookingId?: string; category?: string; tab?: string }>();
+  const params = useLocalSearchParams<{ reviewBookingId?: string; reviewRating?: string; category?: string; tab?: string }>();
   const { user } = useAuth();
   const { themeColors, isDarkMode } = useTheme();
 
@@ -513,7 +514,9 @@ export default function MyBookingsScreen() {
   useEffect(() => {
     if (params.reviewBookingId) {
       setReviewBookingId(params.reviewBookingId);
-      setReviewRating(0);
+      // The home screen's review prompt passes the star that was tapped.
+      const r = Number(params.reviewRating);
+      setReviewRating(r >= 1 && r <= 5 ? r : 0);
       setReviewTitle('');
       setReviewBody('');
       setReviewModalVisible(true);
@@ -1265,7 +1268,7 @@ export default function MyBookingsScreen() {
       {/* Header */}
       <View style={[styles.header, { backgroundColor: themeColors.surface, borderBottomColor: themeColors.border }]}>
         <TouchableOpacity
-          onPress={() => router.back()}
+          onPress={() => goBack()}
           style={[styles.backButton, { backgroundColor: themeColors.surfaceElevated }]}
           hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
         >

@@ -3,7 +3,8 @@ import { Animated, Platform, StyleSheet, View } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Tabs } from 'expo-router';
 import Svg, { Path, Circle } from 'react-native-svg';
-import { colors, useTheme } from '@prayana/shared-ui';
+import { colors } from '@prayana/shared-ui';
+import { FloatingTabBar } from '../../components/navigation/FloatingTabBar';
 
 // Tab icons using react-native-svg (matching web BottomNavigation)
 function HomeIcon({ color, size, fill = 'none' }: { color: string; size: number; fill?: string }) {
@@ -86,10 +87,9 @@ const tabStyles = StyleSheet.create({
 });
 
 export default function TabLayout() {
-  const { themeColors } = useTheme();
-
   return (
     <Tabs
+      tabBar={(props) => <FloatingTabBar {...props} />}
       // A light tap on every tab press, like the system tab bars.
       screenListeners={{
         tabPress: () => {
@@ -99,19 +99,6 @@ export default function TabLayout() {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary[500],
-        tabBarInactiveTintColor: colors.gray[400],
-        tabBarStyle: {
-          backgroundColor: themeColors.tabBar,
-          borderTopColor: themeColors.tabBarBorder,
-          borderTopWidth: 1,
-          height: 85,
-          paddingBottom: 30,
-          paddingTop: 8,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: '600',
-        },
       }}
     >
       <Tabs.Screen
@@ -131,21 +118,21 @@ export default function TabLayout() {
       <Tabs.Screen
         name="create-trip"
         options={{
-          title: 'Planner',
+          title: 'Plan',
           tabBarIcon: ({ color, focused }) => <TabIcon Icon={PlusIcon} color={color} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="trips"
         options={{
-          title: 'My Trips',
+          title: 'Trips',
           tabBarIcon: ({ color, focused }) => <TabIcon Icon={TripsIcon} color={color} focused={focused} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
-          title: 'Profile',
+          title: 'Me',
           tabBarIcon: ({ color, focused }) => <TabIcon Icon={ProfileIcon} color={color} focused={focused} />,
         }}
       />

@@ -14,6 +14,7 @@ import { useTheme, spacing, fontSize, fontWeight, borderRadius } from '@prayana/
 import { membershipAPI, openCheckout } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { ENV } from '../../config/env';
+import { goBack } from '../../lib/goBack';
 
 const VIP_PRICE = 999;
 const VIOLET = '#8B5CF6';
@@ -133,7 +134,7 @@ export default function VipScreen() {
 
       {/* Header */}
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => router.back()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity onPress={() => goBack()} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name="chevron-back" size={24} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.topBarTitle, { color: themeColors.text }]}>Prayana VIP</Text>

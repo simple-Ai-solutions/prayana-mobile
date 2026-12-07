@@ -17,6 +17,7 @@ import { ondcAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import DateField from '../../components/common/DateField';
 import { phoneChange } from '../../lib/phoneInput';
+import { goBack } from '../../lib/goBack';
 
 const SAFFRON = '#E38B29';
 
@@ -61,7 +62,7 @@ export default function MonumentBookScreen() {
   useEffect(() => {
     if (!transactionId || !providerId || !itemId) {
       Alert.alert('Session expired', 'Please search and pick a ticket again.', [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => goBack() },
       ]);
     }
   }, [transactionId, providerId, itemId]);
@@ -163,7 +164,7 @@ export default function MonumentBookScreen() {
       <Stack.Screen options={{ headerShown: false }} />
 
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => (step === 'done' ? router.replace('/monuments' as any) : router.back())} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+        <TouchableOpacity onPress={() => (step === 'done' ? router.replace('/monuments' as any) : goBack())} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
           <Ionicons name={step === 'done' ? 'close' : 'chevron-back'} size={24} color={themeColors.text} />
         </TouchableOpacity>
         <Text style={[styles.topBarTitle, { color: themeColors.text }]} numberOfLines={1}>{name}</Text>

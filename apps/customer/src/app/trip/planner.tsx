@@ -44,6 +44,7 @@ import InviteSheet from '../../components/trip/InviteSheet';
 import TripChatSheet from '../../components/trip/TripChatSheet';
 import PollsSheet from '../../components/trip/PollsSheet';
 import { useAutoPlanOnArrival } from '../../lib/useAutoPlanOnArrival';
+import { goBack } from '../../lib/goBack';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -680,7 +681,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
 
   const handleBack = useCallback(() => {
     setCurrentStep(2);
-    router.back();
+    goBack();
   }, [setCurrentStep, router]);
 
   // ─── Day Tab Selection ───
@@ -1098,7 +1099,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                   if (item.route && item.step !== 3) {
                     setCurrentStep(item.step);
                     if (item.step < 3) {
-                      router.back();
+                      goBack();
                     } else {
                       router.push(item.route as any);
                     }

@@ -27,6 +27,7 @@ import { makeAPICall } from '@prayana/shared-services';
 import { TOP_INDIA } from '../../lib/topIndia';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { resolveImageUrl } from '@prayana/shared-utils';
+import { goBack } from '../../lib/goBack';
 
 // ============================================================
 // CONFIG (matching web SEARCH_CONFIG)
@@ -294,7 +295,7 @@ export default function SearchScreen() {
   const navigateFromSearch = useCallback((href: any) => {
     // Pop search screen first, then push destination from the root stack
     // Using setTimeout to ensure the search screen is fully removed before pushing
-    router.back();
+    goBack();
     setTimeout(() => {
       if (typeof href === 'string') {
         router.push(href as any);
@@ -518,7 +519,7 @@ export default function SearchScreen() {
             </TouchableOpacity>
           )}
         </View>
-        <TouchableOpacity onPress={() => { Keyboard.dismiss(); router.back(); }} style={styles.cancelBtn}>
+        <TouchableOpacity onPress={() => { Keyboard.dismiss(); goBack(); }} style={styles.cancelBtn}>
           <Text style={[styles.cancelText, { color: colors.primary[500] }]}>Cancel</Text>
         </TouchableOpacity>
       </View>

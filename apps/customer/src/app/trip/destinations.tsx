@@ -27,6 +27,7 @@ import { useDebounce, useCollaboration } from '@prayana/shared-hooks';
 import type { BottomModalRef } from '../../components/common/BottomModal';
 import CollaboratorAvatars from '../../components/trip/CollaboratorAvatars';
 import InviteSheet from '../../components/trip/InviteSheet';
+import { goBack } from '../../lib/goBack';
 
 // ─── Cyan/sky-blue accent palette (PWA theme) ────────────────────────────────
 const P = {
@@ -399,7 +400,7 @@ export default function DestinationsScreen() {
 
   const handleBack = useCallback(() => {
     setCurrentStep(1);
-    router.back();
+    goBack();
   }, [setCurrentStep, router]);
 
   // ─── Render Search Result Item ───
@@ -484,7 +485,7 @@ export default function DestinationsScreen() {
                     if (item.route && item.step !== 2) {
                       setCurrentStep(item.step);
                       if (item.step < 2) {
-                        router.back();
+                        goBack();
                       } else {
                         router.push(item.route as any);
                       }

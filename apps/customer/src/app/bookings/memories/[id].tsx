@@ -18,6 +18,7 @@ import Toast from 'react-native-toast-message';
 import { useTheme } from '@prayana/shared-ui';
 import { holidayPackagesAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { goBack } from '../../../lib/goBack';
 
 const MAX_PER_BATCH = 10; // the server's multer limit per request
 const MAX_PHOTO_MB = 10;
@@ -170,7 +171,7 @@ export default function ShareMemoriesScreen() {
 
   const topBar = (
     <View style={styles.topBar}>
-      <Pressable onPress={() => router.back()} hitSlop={10} style={[styles.back, { backgroundColor: themeColors.surface }]} accessibilityLabel="Back">
+      <Pressable onPress={() => goBack('/bookings')} hitSlop={10} style={[styles.back, { backgroundColor: themeColors.surface }]} accessibilityLabel="Back">
         <Ionicons name="chevron-back" size={22} color={themeColors.text} />
       </Pressable>
       <Text style={[styles.topTitle, { color: themeColors.text }]}>Share memories</Text>

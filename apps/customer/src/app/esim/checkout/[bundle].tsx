@@ -41,6 +41,7 @@ import { EsimBundle, capabilityFor, coverageLabel, dataLabelFor } from '../../..
 import { DateField } from '../../../components/common/DateField';
 import { EsimCouponBox, type AppliedCoupon } from '../../../components/esim/EsimCouponBox';
 import { phoneChange } from '../../../lib/phoneInput';
+import { goBack } from '../../../lib/goBack';
 
 /** "Data only" / "Data + calls" etc. — the plan's real capability. */
 function capabilityLabel(b: EsimBundle): string {
@@ -374,7 +375,7 @@ export default function ESimCheckoutScreen() {
     if (step === 'contact') return setStep('review');
     if (step === 'travel') return setStep('contact');
     if (step === 'pay') return setStep(requiresMatrixKyc ? 'travel' : 'contact');
-    router.back();
+    goBack();
   };
 
   const handlePay = async () => {

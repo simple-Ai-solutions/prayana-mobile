@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Pressable, AccessibilityInfo, useWindowDimensions,
-  Animated, type StyleProp, type ViewStyle,
+  Animated, Platform, type StyleProp, type ViewStyle,
 } from 'react-native';
 import { retryOnce } from '../../lib/retryOnce';
 import { Image } from 'expo-image';
@@ -25,9 +25,11 @@ import { TrekPosterCard } from './TrekPosterCard';
 import { SectionHeader } from './SectionHeader';
 import { SpotlightCarousel } from './SpotlightCarousel';
 import { TWO_UP_W, RAIL_GAP, SPOTLIGHT_W, usePairSnap } from '../../lib/railLayout';
+import { dealPhoto } from '../../lib/dealPhotos';
 import { assignDealClips } from '../../lib/dealClips';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { Skeleton } from '../ui/Skeleton';
+import { TicketTear } from '../ui/TicketTear';
 
 /**
  * Holds a rail's space while its data loads. Rails used to render nothing
@@ -123,33 +125,39 @@ export function CardVideo({ uri }: { uri: string }) {
   );
 }
 
-/** Shared photo card: image, scrim, and whatever overlay the rail supplies. */
+/**
+ * Boarding-pass deal card: the photo on top (with its badges), a torn ticket
+ * edge, and the stub the rail supplies underneath.
+ */
 function OverlayCard({
   image, video, onPress, children, topLeft, topRight,
 }: {
-  image?: string;
+  /** A web address, or a photo bundled with the app (a `require()` number). */
+  image?: string | number;
   video?: string | null;
   onPress: () => void;
   children: React.ReactNode;
   topLeft?: React.ReactNode;
   topRight?: React.ReactNode;
 }) {
+  const { isDarkMode, themeColors } = useTheme();
   return (
-    <Pressable style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]} onPress={onPress}>
-      {image ? (
-        <Image source={{ uri: sizedImageUrl(image, CARD_W) }} style={StyleSheet.absoluteFillObject} contentFit="cover"
-          transition={200} cachePolicy="memory-disk" />
-      ) : (
-        <View style={[StyleSheet.absoluteFill, styles.cardPh]} />
-      )}
-      {!!video && <CardVideo uri={video} />}
-      {/* Scrim over the bottom 62%, matching the web gradient stops. */}
-      <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.85)']}
-        style={styles.scrim}
-      />
-      {topLeft}
-      {topRight}
+    <Pressable
+      style={({ pressed }) => [styles.card, isDarkMode && styles.cardDark, pressed && { opacity: 0.9 }]}
+      onPress={onPress}
+    >
+      <View style={styles.cardPhoto}>
+        {image ? (
+          <Image source={typeof image === 'number' ? image : { uri: sizedImageUrl(image, CARD_W) }} style={StyleSheet.absoluteFillObject} contentFit="cover"
+            transition={200} cachePolicy="memory-disk" />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.cardPh]} />
+        )}
+        {!!video && <CardVideo uri={video} />}
+        {topLeft}
+        {topRight}
+      </View>
+      <TicketTear pageColor={themeColors.background} lineColor={isDarkMode ? 'rgba(255,255,255,0.18)' : undefined} />
       <View style={styles.cardBody}>{children}</View>
     </Pressable>
   );
@@ -229,6 +237,7 @@ export function useRailPlayback(cardW = CARD_W, gap = RAIL_GAP, { video = false 
     ref,
     onScroll: (e: any) => { if (tracks) setScrollX(e.nativeEvent.contentOffset.x); },
     scrollEventThrottle: 100,
+    snapStep: snap.step,
     ...snap.props,
   };
   return { canPlay, scrollProps, inView };
@@ -257,7 +266,18 @@ export function Rail({
   /** Draw a section's own progress indicator in place of the standard bar. */
   renderProgress?: (p: RailProgressProps) => React.ReactNode;
 }) {
-  const { ref, onScroll: report, scrollEventThrottle: _t, ...snapProps } = scrollProps;
+  const { ref, onScroll: report, scrollEventThrottle: _t, snapStep, ...jsSnapProps } = scrollProps;
+  // iOS snaps natively: the phone glides straight onto the next pair, with no
+  // JavaScript between the finger and the rail. The hand-rolled snap let the
+  // glide start, then stopped it from JS and animated again, which felt like
+  // the rail hanging after every swipe (worst in Expo Go's dev mode). Android
+  // keeps the JS snap (native snapToInterval made the page jump vertically
+  // there, see usePairSnap) but with a short glide, so there is little to undo.
+  // A gentle swipe moves one pair; a fling glides on through several and lands
+  // on a pair (no disableIntervalMomentum, and the JS snap lets flings run).
+  const snapProps = Platform.OS === 'ios'
+    ? { snapToInterval: snapStep, snapToAlignment: 'start' as const, decelerationRate: 'fast' as const }
+    : { ...jsSnapProps, decelerationRate: 'fast' as const };
   const scrollX = useRef(new Animated.Value(0)).current;
   const lastReport = useRef(0);
   // The hook hands us a fresh callback each render; read it through a ref so
@@ -451,13 +471,56 @@ export function TrekkingRail() {
 }
 
 // ── Sea, sand, savings (last-minute deals) ──────────────────────────────
+
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The first day this package can start: today plus its booking notice, and
+ *  not before the season opens. Null once the season has closed. */
+function earliestStart(p: any): Date | null {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + (Number(p?.availability?.advanceBookingDays) || 0));
+  const from = p?.availability?.availableFrom ? new Date(p.availability.availableFrom) : null;
+  const to = p?.availability?.availableTo ? new Date(p.availability.availableTo) : null;
+  const start = from && from > d ? from : d;
+  return to && start > to ? null : start;
+}
+
+/** "Andaman & Nicobar Islands" -> "Andaman": short enough for a card. */
+const shortDest = (d = '') => String(d).split(/\s*&\s*|\s+and\s+/i)[0].replace(/\s+Islands?$/i, '').trim();
+
+/** A package title as a card name: "Andaman 3N/4D — Port Blair (3N PB ONLY)"
+ *  -> "Port Blair"; "Beaches of Bali — 4N/5D (4N Kuta)" -> "Beaches of Bali".
+ *  Nights and the destination already show on the line above. */
+function dealName(title = '', dest = ''): string {
+  const parts = String(title).split(/\s+[—–-]\s+/)
+    .map((x) => x.replace(/\([^)]*\)/g, '').replace(/\b\d+\s*N\s*\/\s*\d+\s*D\b/gi, '').replace(/\s{2,}/g, ' ').trim())
+    .filter((x) => x && x.toLowerCase() !== shortDest(dest).toLowerCase() && x.toLowerCase() !== String(dest).toLowerCase());
+  return parts[parts.length > 1 ? 1 : 0] || String(title);
+}
+
+/** Alternate destinations (Andaman, Thailand, Bali, Andaman...) so the first
+ *  cards are not three of the same island. Cheapest first within each. */
+function mixByDestination(list: any[]): any[] {
+  const groups = new Map<string, any[]>();
+  list.forEach((p) => {
+    const k = shortDest(p.dealDestination || '');
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(p);
+  });
+  const out: any[] = [];
+  const queues = [...groups.values()];
+  while (queues.some((q) => q.length)) queues.forEach((q) => { const x = q.shift(); if (x) out.push(x); });
+  return out;
+}
 export function ValueDealsRail() {
+  const { isDarkMode } = useTheme();
+  const ink = isDarkMode ? '#F9FAFB' : '#111827';
   const [deals, setDeals] = useState<any[] | null>(null);
 
   useEffect(() => {
     let alive = true;
     retryOnce(() => holidayPackagesAPI.getValueDeals({ maxPrice: 25000, limit: 12, only: 'Thailand,Indonesia,Andaman & Nicobar Islands' }))
-      .then((res: any) => alive && setDeals(res?.data || []))
+      .then((res: any) => alive && setDeals(mixByDestination(res?.data || [])))
       .catch(() => alive && setDeals([]));
     return () => { alive = false; };
   }, []);
@@ -486,7 +549,7 @@ export function ValueDealsRail() {
           const pct = p.platformDiscountPercent || 0;
           // Only strike through when there is a genuine markup to discount from.
           const hasDiscount = pct > 0 && mrp > sell;
-          const notice = p.availability?.advanceBookingDays || 0;
+          const start = earliestStart(p);
 
           return (
             <OverlayCard
@@ -494,35 +557,43 @@ export function ValueDealsRail() {
               // The clip's own first frame is the poster, so on mobile data
               // the card still shows the sea-and-sand shot, and on Wi-Fi the
               // clip takes over from it without a visible change.
-              image={clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images)}
+              image={dealPhoto(p.dealDestination, deals.slice(0, i).filter((x) => x.dealDestination === p.dealDestination).length)
+                || (clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images))}
               video={canPlay(i) ? clips[p._id] || null : null}
               // Deals route by slug; the trek cards route by _id.
               onPress={() => router.push(`/packages/${encodeURIComponent(p._id)}` as any)}
-              topLeft={notice > 0 ? (
-                <View style={styles.badge}>
-                  <Ionicons name="time-outline" size={8} color="#fff" />
-                  <Text style={styles.badgeText}>Book {notice}d ahead</Text>
-                </View>
-              ) : null}
-              topRight={hasDiscount ? (
-                <View style={styles.discountPill}>
+              // One tag on the photo, so nothing collides on a narrow card;
+              // the booking notice moves down beside the price.
+              topLeft={hasDiscount ? (
+                <View style={[styles.badge, styles.discountBadge]}>
                   <Text style={styles.discountText}>{pct}% OFF</Text>
                 </View>
               ) : null}
             >
-              {!!p.dealDestination && (
-                <Text style={styles.place} numberOfLines={1}>{p.dealDestination}</Text>
-              )}
-              <Text style={styles.title} numberOfLines={2}>{p.title}</Text>
-              {p.duration?.nights ? (
-                <Text style={styles.meta}>{p.duration.nights}N / {p.duration.days}D</Text>
-              ) : null}
-              <View style={styles.priceRow}>
-                <View>
-                  {hasDiscount && <Text style={styles.strike}>₹{inr(mrp)}</Text>}
-                  <Text style={[styles.price, hasDiscount && { color: '#86EFAC' }]}>
-                    ₹{inr(sell)}<Text style={styles.per}>/person</Text>
+              {/* The stub: where and how long, then the price and a go arrow. */}
+              <Text style={styles.place} numberOfLines={1}>
+                {[shortDest(p.dealDestination), p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null]
+                  .filter(Boolean).join(' · ').toUpperCase()}
+              </Text>
+              <Text style={[styles.title, { color: ink }]} numberOfLines={2}>{dealName(p.title, p.dealDestination)}</Text>
+              {/* Always takes its line, so cards in the rail stay one height. */}
+              <View style={styles.notice}>
+                {start && <Ionicons name="calendar-outline" size={11} color="#0D9488" />}
+                {start && (
+                  <Text style={styles.noticeText} numberOfLines={1}>
+                    Go from <Text style={styles.noticeStrong}>{start.getDate()} {MON3[start.getMonth()]}</Text>
                   </Text>
+                )}
+              </View>
+              <View style={styles.priceRow}>
+                <View style={{ flexShrink: 1 }}>
+                  {hasDiscount && <Text style={styles.strike}>₹{inr(mrp)}</Text>}
+                  <Text style={[styles.price, { color: ink }]} numberOfLines={1}>
+                    ₹{inr(sell)}<Text style={styles.per}> /person</Text>
+                  </Text>
+                </View>
+                <View style={styles.goArrow}>
+                  <Ionicons name="arrow-forward" size={15} color="#fff" />
                 </View>
               </View>
             </OverlayCard>
@@ -537,15 +608,20 @@ const styles = StyleSheet.create({
   progressTrack: {
     alignSelf: 'center', width: TRACK_W, height: 4, borderRadius: 2, marginTop: 8, overflow: 'hidden',
   },
-  progressThumb: { height: 4, borderRadius: 2, backgroundColor: '#2EC4B6' },
+  progressThumb: { height: 4, borderRadius: 2, backgroundColor: '#EA580C' },
   progressSpacer: { height: 12 },
   section: { paddingTop: 36, paddingBottom: 4 },
   rail: { gap: RAIL_GAP, paddingHorizontal: spacing.lg },
 
-  card: { width: CARD_W, height: CARD_H, borderRadius: 16, overflow: 'hidden', backgroundColor: '#e5e7eb' },
+  card: {
+    width: CARD_W, borderRadius: 20, overflow: 'hidden', backgroundColor: '#fff',
+    borderWidth: 1, borderColor: 'rgba(229,231,235,0.8)',
+    shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3,
+  },
+  cardDark: { backgroundColor: '#111827', borderColor: '#1F2937' },
+  cardPhoto: { height: Math.round(CARD_W * 1.05), overflow: 'hidden', backgroundColor: '#e5e7eb' },
   cardPh: { backgroundColor: '#e5e7eb' },
-  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '62%' },
-  cardBody: { position: 'absolute', left: 10, right: 10, bottom: 10 },
+  cardBody: { paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12 },
 
   badge: {
     position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 4,
@@ -553,19 +629,20 @@ const styles = StyleSheet.create({
   },
   badgeText: { color: '#fff', fontSize: 9, fontWeight: fontWeight.semibold, letterSpacing: 0.5 },
   discountPill: {
-    position: 'absolute', top: 10, right: 10, backgroundColor: '#22C55E',
-    borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3,
+    position: 'absolute', top: 10, right: 10, backgroundColor: '#EF4444',
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3,
   },
-  discountText: { color: '#fff', fontSize: 9, fontWeight: fontWeight.bold },
+  discountText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  discountBadge: { backgroundColor: '#EF4444' },
+  notice: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, height: 15 },
+  noticeText: { color: '#6B7280', fontSize: 11 },
+  noticeStrong: { color: '#0D9488', fontWeight: '700' },
 
-  place: { color: 'rgba(255,255,255,0.8)', fontSize: 10, marginBottom: 1 },
-  title: { color: '#fff', fontSize: 12.5, fontWeight: fontWeight.bold, lineHeight: 16, marginBottom: 3 },
-  meta: { color: 'rgba(255,255,255,0.8)', fontSize: 10 },
-  priceRow: {
-    flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between',
-    marginTop: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.15)',
-  },
-  strike: { color: 'rgba(255,255,255,0.6)', fontSize: 9, textDecorationLine: 'line-through', marginBottom: 1 },
-  price: { color: '#fff', fontSize: 14, fontWeight: fontWeight.bold },
-  per: { color: 'rgba(255,255,255,0.7)', fontSize: 9, fontWeight: fontWeight.normal },
+  place: { color: '#EA580C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
+  title: { fontSize: 13.5, fontWeight: fontWeight.bold, lineHeight: 18, minHeight: 36 },
+  priceRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8, marginTop: 10 },
+  strike: { color: '#9CA3AF', fontSize: 10.5, textDecorationLine: 'line-through', marginBottom: 1 },
+  price: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
+  per: { color: '#6B7280', fontSize: 10, fontWeight: fontWeight.normal },
+  goArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center' },
 });

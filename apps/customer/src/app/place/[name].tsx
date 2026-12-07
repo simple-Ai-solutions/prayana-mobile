@@ -1,6 +1,7 @@
 // Redirect: flat /place/[name] → /destination/[location]/[place]
 import { useEffect } from 'react';
 import { useRouter, useLocalSearchParams } from 'expo-router';
+import { goBack } from '../../lib/goBack';
 
 export default function PlaceRedirect() {
   const router = useRouter();
@@ -16,7 +17,7 @@ export default function PlaceRedirect() {
         params: { location: loc, place: name },
       } as any);
     } else {
-      router.back();
+      goBack();
     }
   }, [name, location, router]);
 
