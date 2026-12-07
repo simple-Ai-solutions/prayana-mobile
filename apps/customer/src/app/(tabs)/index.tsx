@@ -31,6 +31,7 @@ import { canGuestUse, incrementGuestUsage, GUEST_LIMITS } from '@prayana/shared-
 import { FloatingChatFAB } from '../../components/chat/FloatingChatFAB';
 import { QuickItineraryModal } from '../../components/trip/QuickItineraryModal';
 import { RecentItineraries } from '../../components/home/RecentItineraries';
+import { ReviewPrompt } from '../../components/home/ReviewPrompt';
 import DynamicHomeContent from '../../components/home/DynamicHomeContent';
 import { SectionHeader } from '../../components/home/SectionHeader';
 import { PressableScale } from '../../components/ui/PressableScale';
@@ -516,6 +517,9 @@ export default function HomeScreen() {
 
         {/* Everything we sell, two rows of four. */}
         <CategoryGrid />
+
+        {/* "How was it?" for a recent completed booking with no review yet. */}
+        <ReviewPrompt />
 
         {/* Recent AI-generated itineraries (Plan-a-Trip + Quick Itinerary) */}
         <View key={`sections-${refreshKey}`}>

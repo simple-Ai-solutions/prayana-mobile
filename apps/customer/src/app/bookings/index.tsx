@@ -385,7 +385,7 @@ function SkeletonCard() {
 
 export default function MyBookingsScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ reviewBookingId?: string; category?: string; tab?: string }>();
+  const params = useLocalSearchParams<{ reviewBookingId?: string; reviewRating?: string; category?: string; tab?: string }>();
   const { user } = useAuth();
   const { themeColors, isDarkMode } = useTheme();
 
@@ -514,7 +514,9 @@ export default function MyBookingsScreen() {
   useEffect(() => {
     if (params.reviewBookingId) {
       setReviewBookingId(params.reviewBookingId);
-      setReviewRating(0);
+      // The home screen's review prompt passes the star that was tapped.
+      const r = Number(params.reviewRating);
+      setReviewRating(r >= 1 && r <= 5 ? r : 0);
       setReviewTitle('');
       setReviewBody('');
       setReviewModalVisible(true);
