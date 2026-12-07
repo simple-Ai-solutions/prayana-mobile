@@ -48,6 +48,7 @@ import { goBack } from '../../lib/goBack';
 import { trekArtFor } from '../../lib/trekArt';
 import { CardVideo } from '../../components/home/HomeRails';
 import { useHeroVideoAllowed } from '../../lib/videoPolicy';
+import { useSeats } from '../../lib/seats';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 // A tall, poster-like photo: the place sells the trip. The content sheet
@@ -361,6 +362,59 @@ const reviewStyles = StyleSheet.create({
     lineHeight: 20,
   },
 });
+
+// ---------------------------------------------------------------------------
+// Departures with live seats
+// ---------------------------------------------------------------------------
+
+/** Below this many seats a date says how many are left. */
+const FEW_SEATS = 10;
+
+/** One departure date card; reads its own seat count. Full dates can't be picked. */
+function DepartureChip({ activityId, date, iso, selected, onPick, cardStyle }: {
+  activityId: string; date: Date; iso: string; selected: boolean; onPick: () => void; cardStyle: any;
+}) {
+  const { themeColors } = useTheme();
+  const seats = useSeats(activityId, iso);
+  const full = !!seats && seats.available <= 0;
+  const few = !!seats && !full && seats.available <= FEW_SEATS;
+  return (
+    <TouchableOpacity
+      onPress={onPick}
+      disabled={full}
+      activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityState={{ selected, disabled: full }}
+      accessibilityLabel={`${DAY_SHORT[date.getDay()]} ${date.getDate()} ${MONTH_SHORT[date.getMonth()]}${full ? ', full' : few ? `, ${seats!.available} seats left` : ''}`}
+      style={[
+        styles.dateChip,
+        cardStyle,
+        selected && { borderColor: '#2EC4B6', borderWidth: 2, backgroundColor: 'rgba(46,196,182,0.14)' },
+        full && { opacity: 0.45 },
+      ]}
+    >
+      <Text style={[styles.dateDow, { color: themeColors.textSecondary }]}>{DAY_SHORT[date.getDay()]}</Text>
+      <Text style={[styles.dateDay, { color: themeColors.text }, full && { textDecorationLine: 'line-through' }]}>{date.getDate()}</Text>
+      <Text style={[styles.dateMonth, { color: themeColors.text }]}>{MONTH_SHORT[date.getMonth()]}</Text>
+      {full ? (
+        <Text style={[styles.dateSeats, { color: '#DC2626' }]}>Full</Text>
+      ) : few ? (
+        <Text style={[styles.dateSeats, { color: '#C2410C' }]}>{seats!.available} left</Text>
+      ) : null}
+    </TouchableOpacity>
+  );
+}
+
+/** "· 4 seats left" for the picked date in the book bar, when seats are low. */
+function PickedSeats({ activityId, iso }: { activityId: string; iso: string | null }) {
+  const seats = useSeats(activityId, iso);
+  if (!seats || seats.available > FEW_SEATS) return null;
+  return (
+    <Text style={styles.bottomSeats} numberOfLines={1}>
+      {seats.available <= 0 ? 'This date is full' : `Only ${seats.available} seat${seats.available === 1 ? '' : 's'} left`}
+    </Text>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Section wrapper
@@ -975,27 +1029,17 @@ export default function ActivityDetailScreen() {
                 <Text style={[styles.blockSub, styles.padX, { color: themeColors.textSecondary }]}>{runs}</Text>
               )}
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateRow}>
-                {departures.map((d, i) => {
-                  const on = d === picked;
-                  return (
-                    <TouchableOpacity
-                      key={d.toISOString()}
-                      onPress={() => setPickedDeparture(i)}
-                      activeOpacity={0.8}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                      style={[
-                        styles.dateChip,
-                        cardStyle,
-                        on && { borderColor: '#2EC4B6', borderWidth: 2, backgroundColor: 'rgba(46,196,182,0.14)' },
-                      ]}
-                    >
-                      <Text style={[styles.dateDow, { color: themeColors.textSecondary }]}>{DAY_SHORT[d.getDay()]}</Text>
-                      <Text style={[styles.dateDay, { color: themeColors.text }]}>{d.getDate()}</Text>
-                      <Text style={[styles.dateMonth, { color: themeColors.text }]}>{MONTH_SHORT[d.getMonth()]}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                {departures.map((d, i) => (
+                  <DepartureChip
+                    key={d.toISOString()}
+                    activityId={String(activity._id)}
+                    date={d}
+                    iso={toLocalISODate(d)}
+                    selected={d === picked}
+                    onPick={() => setPickedDeparture(i)}
+                    cardStyle={cardStyle}
+                  />
+                ))}
               </ScrollView>
             </View>
           )}
@@ -1348,6 +1392,7 @@ export default function ActivityDetailScreen() {
             ) : (
               <Text style={[styles.bottomPriceLabel, { color: themeColors.textTertiary }]}>Starting price</Text>
             )}
+            {!!picked && <PickedSeats activityId={String(activity._id)} iso={departureISO.current} />}
           </View>
           <TouchableOpacity
             onPress={handleBookNow}
@@ -1535,6 +1580,8 @@ const styles = StyleSheet.create({
   dateDow: { fontSize: 12, fontFamily: fonts.semibold },
   dateDay: { fontSize: 24, lineHeight: 30, fontFamily: fonts.extrabold },
   dateMonth: { fontSize: 12, fontFamily: fonts.semibold },
+  dateSeats: { fontSize: 10.5, fontFamily: fonts.bold, marginTop: 2 },
+  bottomSeats: { fontSize: 11.5, fontFamily: fonts.bold, color: '#DC2626', marginTop: 1 },
 
   // Highlights as tiles
   hlGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
