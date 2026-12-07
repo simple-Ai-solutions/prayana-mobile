@@ -50,6 +50,7 @@ import { AcceptedLegalDoc } from '../../../lib/legalRegistry';
 import { isPlaceholderName } from '../../../lib/userName';
 import { ENV } from '../../../config/env';
 import { DeparturePicker } from '../../../components/experiences/DeparturePicker';
+import { useSeats } from '../../../lib/seats';
 import { phoneChange } from '../../../lib/phoneInput';
 import { goBack } from '../../../lib/goBack';
 
@@ -153,6 +154,51 @@ function tomorrowDate(): Date {
 }
 
 // ---------------------------------------------------------------------------
+const DOW3 = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const MON3 = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+
+/** One date card in checkout: the day, and its seats once known. Full dates can't be picked. */
+function RunDateCard({ activityId, date, selected, onPick }: {
+  activityId: string; date: Date; selected: boolean; onPick: () => void;
+}) {
+  const { themeColors } = useTheme();
+  const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  const seats = useSeats(activityId, iso);
+  const full = !!seats && seats.available <= 0;
+  const few = !!seats && !full && seats.available <= 10;
+  return (
+    <TouchableOpacity
+      onPress={onPick}
+      disabled={full}
+      activeOpacity={0.8}
+      accessibilityRole="button"
+      accessibilityState={{ selected, disabled: full }}
+      style={[
+        runDateStyles.card,
+        { borderColor: themeColors.border, backgroundColor: themeColors.card },
+        selected && { borderColor: '#F97316', borderWidth: 2, backgroundColor: 'rgba(249,115,22,0.08)' },
+        full && { opacity: 0.45 },
+      ]}
+    >
+      <Text style={[runDateStyles.dow, { color: selected ? '#C2410C' : themeColors.textSecondary }]}>{DOW3[date.getDay()]}</Text>
+      <Text style={[runDateStyles.day, { color: themeColors.text }, full && { textDecorationLine: 'line-through' }]}>{date.getDate()}</Text>
+      <Text style={[runDateStyles.mon, { color: themeColors.text }]}>{MON3[date.getMonth()]}</Text>
+      <Text style={[runDateStyles.seats, { color: full ? '#DC2626' : few ? '#C2410C' : themeColors.textTertiary }]}>
+        {full ? 'Full' : few ? `${seats!.available} left` : seats ? 'Available' : ' '}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+const runDateStyles = StyleSheet.create({
+  row: { gap: 10, paddingVertical: 4, paddingRight: 4 },
+  card: { width: 78, paddingVertical: 12, borderRadius: 16, borderWidth: 1, alignItems: 'center', gap: 1 },
+  dow: { fontSize: 12, fontWeight: '800', letterSpacing: 0.6 },
+  day: { fontSize: 24, lineHeight: 30, fontWeight: '800' },
+  mon: { fontSize: 12, fontWeight: '700' },
+  seats: { fontSize: 10.5, fontWeight: '700', marginTop: 3 },
+});
+
 // Treks by CATEGORY, the same rule the server prices by (pricingCalculator
 // isTrekListing): age-based GST. Not by title, so a "camel
 // trekking" safari is not a trek here either.
@@ -612,6 +658,9 @@ export default function BookingFlowScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  // The other travellers (everyone but the lead): name and age each. Treks
+  // need everyone's name for permits and headcount; age decides adult/child.
+  const [others, setOthers] = useState<{ name: string; age: string }[]>([]);
   const [bookingLoading, setBookingLoading] = useState(false);
 
   // Step 4: Payment & Confirmation
@@ -863,7 +912,43 @@ export default function BookingFlowScreen() {
   // Step 3: Create booking
   // -------------------------------------------------------------------------
 
+  // One row per traveller after the lead: adults first, then children.
+  const otherSlots = useMemo(
+    () => [
+      ...Array.from({ length: Math.max(0, adults - 1) }, () => 'adult' as const),
+      ...Array.from({ length: children }, () => 'child' as const),
+    ],
+    [adults, children],
+  );
+  const trekAges = isTrekListing(activity);
+  const ageOk = (kind: 'adult' | 'child', age: number) =>
+    kind === 'adult' ? age >= (trekAges ? 15 : 13) && age <= 100 : age >= (trekAges ? 5 : 0) && age <= (trekAges ? 14 : 17);
+  const setOther = (i: number, patch: Partial<{ name: string; age: string }>) =>
+    setOthers((prev) => {
+      const next = [...prev];
+      next[i] = { ...(next[i] || { name: '', age: '' }), ...patch };
+      return next;
+    });
+
   const validateStep3 = (): boolean => {
+    for (let i = 0; i < otherSlots.length; i++) {
+      const o = others[i] || { name: '', age: '' };
+      const kind = otherSlots[i];
+      const label = `Traveller ${i + 2}`;
+      if (!o.name.trim()) {
+        Toast.show({ type: 'error', text1: `${label}: name needed`, text2: 'Everyone on the trip needs a name for the operator.' });
+        return false;
+      }
+      const age = Number(o.age);
+      if (!o.age || !Number.isFinite(age) || !ageOk(kind, age)) {
+        Toast.show({
+          type: 'error',
+          text1: `${label}: check the age`,
+          text2: kind === 'adult' ? `Adults are ${trekAges ? '15' : '13'} or older.` : `Children are ${trekAges ? '5 to 14' : 'under 18'}.`,
+        });
+        return false;
+      }
+    }
     if (!name.trim()) {
       Toast.show({ type: 'error', text1: 'Name required', text2: 'Please enter your full name.' });
       return false;
@@ -898,6 +983,25 @@ export default function BookingFlowScreen() {
           selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate(), 12, 0, 0,
         ).toISOString(),
         participants: { adults, children },
+        // Lead first (with the contact details), then everyone else: name + age.
+        participantDetails: (() => {
+          const split = (full: string) => {
+            const parts = full.trim().split(/\s+/);
+            return { firstName: parts[0] || '', lastName: parts.slice(1).join(' ') };
+          };
+          const rows = otherSlots.map((kind, i) => ({
+            kind,
+            ...split(others[i]?.name || ''),
+            age: Number(others[i]?.age) || undefined,
+          }));
+          return {
+            adults: [
+              { ...split(name), email: email.trim(), phone: phone.trim() },
+              ...rows.filter((r) => r.kind === 'adult').map(({ kind, ...r }) => r),
+            ],
+            children: rows.filter((r) => r.kind === 'child').map(({ kind, ...r }) => r),
+          };
+        })(),
         timeSlot: selectedSlot
           ? {
               timeSlotId: selectedSlot._id,
@@ -1080,6 +1184,20 @@ export default function BookingFlowScreen() {
   );
 
   const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  // The next dates it actually runs, shown as cards instead of a calendar
+  // (an Android calendar cannot grey out the other days, so it offered all).
+  const runDates = useMemo(() => {
+    if (!allowedDays) return [] as Date[];
+    const notice = Number(activity?.advanceBookingDays) || 1;
+    const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + notice);
+    const out: Date[] = [];
+    for (let i = 0; i < 120 && out.length < 8; i++) {
+      if (allowedDays.includes(d.getDay())) out.push(new Date(d));
+      d.setDate(d.getDate() + 1);
+    }
+    return out;
+  }, [allowedDays, activity]);
+
   const allowedDaysLabel = allowedDays
     ? allowedDays.slice().sort().map((d) => DAY_NAMES[d]).join(', ')
     : '';
@@ -1189,7 +1307,25 @@ export default function BookingFlowScreen() {
           />
         )}
 
-        {!(isMultiDay && hasDepartures) && (
+        {!(isMultiDay && hasDepartures) && runDates.length > 0 && (
+          <>
+            <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Pick a date</Text>
+            <Text style={[styles.dateHint, { color: themeColors.textTertiary }]}>Runs every {allowedDaysLabel}</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={runDateStyles.row}>
+              {runDates.map((d) => (
+                <RunDateCard
+                  key={d.toISOString()}
+                  activityId={String(activity._id || activityId)}
+                  date={d}
+                  selected={toLocalISODate(d) === toLocalISODate(selectedDate)}
+                  onPick={() => { setSelectedDate(d); setSelectedSlot(null); }}
+                />
+              ))}
+            </ScrollView>
+          </>
+        )}
+
+        {!(isMultiDay && hasDepartures) && runDates.length === 0 && (
         <>
         <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Booking Date</Text>
 
@@ -1481,6 +1617,11 @@ export default function BookingFlowScreen() {
     >
       <View style={styles.stepContent}>
         <Text style={[styles.stepTitle, { color: themeColors.text }]}>Contact Details</Text>
+        {otherSlots.length > 0 && (
+          <Text style={[styles.dateHint, { color: themeColors.textTertiary, marginTop: -6, marginBottom: 12 }]}>
+            Traveller 1 · you. We send tickets and updates here.
+          </Text>
+        )}
 
         <TextInput
           label="Full Name"
@@ -1509,6 +1650,35 @@ export default function BookingFlowScreen() {
           keyboardType="phone-pad"
           leftIcon={<Ionicons name="call-outline" size={18} color={themeColors.textTertiary} />}
         />
+
+        {/* Everyone else: a name and an age each */}
+        {otherSlots.map((kind, i) => (
+          <View key={`t-${i}`} style={[styles.travellerCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
+            <Text style={[styles.travellerTitle, { color: themeColors.text }]}>
+              Traveller {i + 2} <Text style={{ color: themeColors.textTertiary, fontWeight: '600' }}>· {kind === 'adult' ? `Adult${trekAges ? ' (15+)' : ''}` : `Child${trekAges ? ' (5–14)' : ''}`}</Text>
+            </Text>
+            <View style={styles.travellerRow}>
+              <View style={{ flex: 1 }}>
+                <TextInput
+                  label="Full name"
+                  placeholder="As on their ID"
+                  value={others[i]?.name || ''}
+                  onChangeText={(v: string) => setOther(i, { name: v })}
+                  autoCapitalize="words"
+                />
+              </View>
+              <View style={{ width: 84 }}>
+                <TextInput
+                  label="Age"
+                  placeholder={kind === 'adult' ? '25' : '10'}
+                  value={others[i]?.age || ''}
+                  onChangeText={(v: string) => setOther(i, { age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
+                  keyboardType="number-pad"
+                />
+              </View>
+            </View>
+          </View>
+        ))}
 
         <TextInput
           label="Special Requests (optional)"
@@ -1778,6 +1948,10 @@ export default function BookingFlowScreen() {
 // ===========================================================================
 
 const styles = StyleSheet.create({
+  dateHint: { fontSize: 12.5, marginTop: -4, marginBottom: 10 },
+  travellerCard: { borderWidth: 1, borderRadius: 16, padding: 14, paddingBottom: 2, marginBottom: 14 },
+  travellerTitle: { fontSize: 15, fontWeight: '800', marginBottom: 8 },
+  travellerRow: { flexDirection: 'row', gap: 10 },
   screen: {
     flex: 1,
     backgroundColor: colors.background,
