@@ -566,7 +566,7 @@ function nextLeave(a: any): string | null {
  * lend those fields to the listings by id. Without it no card can say when
  * a trek leaves.
  */
-function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; upcomingDates?: string[] }> {
+function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; upcomingDates?: string[]; includesWhat?: string[] }> {
   const [map, setMap] = useState<Record<string, any>>({});
   useEffect(() => {
     if (!enabled) return;
@@ -576,7 +576,8 @@ function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; 
       .then((r: any) => {
         const list: any[] = r?.data || r?.activities || [];
         const m: Record<string, any> = {};
-        list.forEach((a) => { if (a?._id) m[String(a._id)] = { weeklySchedule: a.weeklySchedule, upcomingDates: a.upcomingDates }; });
+        // Also what the price includes, for the cards' include chips.
+        list.forEach((a) => { if (a?._id) m[String(a._id)] = { weeklySchedule: a.weeklySchedule, upcomingDates: a.upcomingDates, includesWhat: a.pricing?.includesWhat }; });
         if (alive) setMap(m);
       })
       .catch(() => {});
@@ -988,7 +989,12 @@ export function ThemedCategoryView({
   const t = THEMES[theme];
   const trekDates = useTrekDates(t.card === 'poster');
   const dated = useMemo(
-    () => items.map((a) => (trekDates[String(a?._id)] ? { ...a, ...trekDates[String(a._id)] } : a)),
+    () => items.map((a) => {
+      const extra = trekDates[String(a?._id)];
+      if (!extra) return a;
+      const { includesWhat, ...dates } = extra;
+      return { ...a, ...dates, pricing: { ...(a.pricing || {}), ...(includesWhat ? { includesWhat } : {}) } };
+    }),
     [items, trekDates],
   );
   const [filter, setFilter] = useState<number | null>(null);
