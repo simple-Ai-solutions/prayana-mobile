@@ -14,7 +14,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
 import { spacing } from '@prayana/shared-ui';
-import { activityMarketplaceAPI, holidayPackagesAPI } from '@prayana/shared-services';
+import { activityMarketplaceAPI, holidayPackagesAPI, cabAPI, esimAPI } from '@prayana/shared-services';
 import { retryOnce } from '../../lib/retryOnce';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { coverPhotoFor } from '../../lib/coverPhotos';
@@ -56,8 +56,12 @@ type Spot = {
   line: string;
   price?: string;
   strike?: string;
-  /** A true reason to act now, else null (the tag then names the category). */
+  /** A true reason to act now (red tag), else null. */
   live: string | null;
+  /** A true, useful fact when there's nothing urgent (tag in the panel colour). */
+  fact?: string | null;
+  /** What the price is for: " + GST", " /person", " one way"... */
+  unit?: string;
   cta: string;
   href: string;
   /** The trek: check seats on its next departure (YYYY-MM-DD). */
@@ -100,9 +104,11 @@ async function trekSpot(): Promise<Spot | null> {
     accent: '#F97316',
     image: coverPhotoFor(a) || firstImage(a.images),
     name: nice(posterName(a.title || '', true).name || a.title),
-    line: [next ? `Leaves ${DAY3[next.getDay()]} ${next.getDate()} ${MON3[next.getMonth()]}` : null, a.duration?.label, regionOf(a, true)].filter(Boolean).join(' · '),
+    line: [a.duration?.label, regionOf(a, true)].filter(Boolean).join(' · '),
     price: `₹${inr(a.platformSellingPrice || a.pricing?.basePrice)}`,
     live: bookings >= 2 ? `Booked ${bookings} times` : null,
+    fact: next ? `Next trek ${DAY3[next.getDay()]} ${next.getDate()} ${MON3[next.getMonth()]}` : null,
+    unit: ' + GST',
     cta: 'Book trek',
     href: `/activity/${a._id}`,
     seats: iso ? { id: String(a._id), date: iso } : undefined,
@@ -132,27 +138,53 @@ async function holidaySpot(): Promise<Spot | null> {
   };
 }
 
+// Hand-picked real photos (Google Places photos we host) for the yatras we
+// feature, because a package's first photo is often a dull, grey one. Checked
+// by eye 2026-12-07. Matched on the title.
+const YATRA_PHOTOS: { test: RegExp; url: string }[] = [
+  { test: /kedar|do ?dham|char ?dham|badrinath/i, url: 'https://prayanaai.com/images/place-specific/ChIJtbCmiuA-CDkRAu4Clouuvds/img-1_google_places_ac225757.jpg' },
+  { test: /kashi|varanasi|banaras/i, url: 'https://prayanaai.com/images/places/varanasi/dashashwamedh-ghat/google_places_60181a2b.jpg' },
+];
+
+/** Kedarnath, Badrinath and the Char Dham shrines close for winter (roughly
+ *  November to April), so we only feature them May to October. */
+const himalayanOpen = () => { const m = new Date().getMonth(); return m >= 4 && m <= 9; };
+
+/** The next departure still open with seats, if the package runs fixed dates. */
+function nextDeparture(p: any): { date: Date; left: number } | null {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const open = (Array.isArray(p?.departures) ? p.departures : [])
+    .map((d: any) => ({ date: dayOf(d?.startDate), left: (Number(d?.availableSlots) || 0) - (Number(d?.bookedSlots) || 0), status: d?.status }))
+    .filter((d: any) => d.date && d.date >= today && d.left > 0 && (!d.status || d.status === 'open'))
+    .sort((a: any, b: any) => a.date - b.date);
+  return open[0] ? { date: open[0].date, left: open[0].left } : null;
+}
+
 async function yatraSpot(): Promise<Spot | null> {
-  const res = await retryOnce(() => holidayPackagesAPI.search({ category: 'Pilgrimage', limit: 12 }));
+  const res = await retryOnce(() => holidayPackagesAPI.search({ category: 'Pilgrimage', limit: 40 }));
   const list = listOf(res, 'packages').filter((x) => firstImage(x.images));
-  // Feature a trip people dream of: a famous yatra, and a proper few days.
+  // Feature a trip people dream of: a famous yatra that is open this season,
+  // a proper few days, and fixed dates coming up if any.
   const score = (x: any) =>
-    (/kedar|char ?dham|badrinath|do ?dham/i.test(x.title || '') ? 30 : 0) +
+    (/kedar|char ?dham|badrinath|do ?dham/i.test(x.title || '') ? (himalayanOpen() ? 30 : -100) : 0) +
+    (nextDeparture(x) ? 15 : 0) +
     (/kashi|varanasi|tirupati|amarnath|vaishno|rameshwaram|jyotirling/i.test(x.title || '') ? 20 : 0) +
     (/ayodhya|puri|dwarka|shirdi/i.test(x.title || '') ? 8 : 0) +
     Math.min(Number(x.duration?.nights) || 0, 6) * 3;
   const p = list.slice().sort((x, y) => score(y) - score(x))[0];
   if (!p) return null;
   const sell = p.platformSellingPrice || p.pricing?.startingFrom;
+  const dep = nextDeparture(p);
   return {
     key: `yatra:${p._id}`,
     kind: 'Divya Darshana',
     accent: '#F59E0B',
-    image: firstImage(p.images),
+    image: YATRA_PHOTOS.find((y) => y.test.test(p.title || ''))?.url || firstImage(p.images),
     name: nice(String(p.title).split(/\s+[—–-]\s+|:|\(/)[0]),
     line: [p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null, 'Darshan, stay & travel'].filter(Boolean).join(' · '),
     price: sell ? `₹${inr(sell)}` : undefined,
-    live: null,
+    live: dep && dep.left <= 10 ? `${dep.left} seats left` : null,
+    fact: dep ? `Next departure ${dep.date.getDate()} ${MON3[dep.date.getMonth()]}` : 'Darshan open all year',
     cta: 'Plan yatra',
     href: `/packages/${encodeURIComponent(p._id)}`,
   };
@@ -174,37 +206,92 @@ async function adventureSpot(): Promise<Spot | null> {
     line: [a.location?.city, a.duration?.label].filter(Boolean).join(' · '),
     price: `₹${inr(a.platformSellingPrice || a.pricing?.basePrice)}`,
     live: views >= 20 ? `${views} people viewed` : null,
+    fact: a.location?.city ? `In ${a.location.city}` : null,
+    unit: ' + GST',
     cta: 'Book now',
     href: `/activity/${a._id}`,
   };
 }
 
-const CAB_SPOT: Spot = {
-  key: 'cabs',
-  kind: 'Outstation cabs',
-  accent: '#EAB308',
-  image: 'https://prayanaai.com/self-drive/road-05.jpg',
-  name: 'Road trip this weekend?',
-  line: 'Intercity cabs with a driver · fare shown upfront',
-  live: null,
-  cta: 'Get a cab',
-  href: '/outstation-cabs',
-};
+/** The next Saturday, as YYYY-MM-DD: the day people take a road trip. */
+function nextSaturday(): string {
+  const d = new Date(); d.setDate(d.getDate() + (((6 - d.getDay()) + 7) % 7 || 7));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
-const ESIM_SPOT: Spot = {
-  key: 'esim',
-  kind: 'Travel eSIM',
-  accent: '#8B5CF6',
-  image: countryImage('TH', 1000) || undefined,
-  name: 'Going abroad?',
-  line: 'Data the moment you land · no SIM swap',
-  live: null,
-  cta: 'Get eSIM',
-  href: '/esim',
-};
+// A real, all-in fare for a favourite weekend route, priced by the server like
+// any cab search (tolls, driver and GST included). Without it, the card still
+// shows, just without a price.
+async function cabSpot(): Promise<Spot> {
+  const base: Spot = {
+    key: 'cabs',
+    kind: 'Outstation cabs',
+    accent: '#EAB308',
+    image: 'https://prayanaai.com/self-drive/road-05.jpg',
+    name: 'Road trip this weekend?',
+    line: 'Intercity cabs with a driver · fare shown upfront',
+    live: null,
+    fact: 'Fare shown upfront',
+    cta: 'Get a cab',
+    href: '/outstation-cabs',
+  };
+  try {
+    const res: any = await (cabAPI as any).search({ from: 'Bengaluru, Karnataka', to: 'Madikeri, Karnataka', departureDate: nextSaturday(), pickupTime: '07:00' });
+    const fares = (res?.data?.vehicles || []).map((v: any) => ({ amt: Number(v?.fare?.totalAmount) || 0, km: Number(v?.fare?.distanceKm) || 0 })).filter((f: any) => f.amt > 0);
+    if (!fares.length) return base;
+    const low = fares.sort((x: any, y: any) => x.amt - y.amt)[0];
+    return {
+      ...base,
+      name: 'Bengaluru → Coorg',
+      line: `${low.km ? `${low.km} km · ` : ''}driver, tolls & GST included`,
+      price: `₹${inr(low.amt)}`,
+      unit: ' one way',
+      fact: 'All-in fare',
+    };
+  } catch {
+    return base;
+  }
+}
+
+// The cheapest Thailand-only plan from the live catalogue (our most-booked
+// abroad trip), with its real data and days.
+async function esimSpot(): Promise<Spot> {
+  const base: Spot = {
+    key: 'esim',
+    kind: 'Travel eSIM',
+    accent: '#8B5CF6',
+    image: countryImage('TH', 1000) || undefined,
+    name: 'Going abroad?',
+    line: 'Data the moment you land · no SIM swap',
+    live: null,
+    fact: 'Works as you land',
+    cta: 'Get eSIM',
+    href: '/esim?country=TH',
+  };
+  try {
+    const res: any = await esimAPI.getCatalogue({ country: 'TH' });
+    const plans = (res?.data?.bundles || [])
+      .filter((b: any) => Array.isArray(b?.coverages) && b.coverages.length === 1 && Number(b?.sellingPrice) > 0)
+      .sort((x: any, y: any) => x.sellingPrice - y.sellingPrice);
+    const b = plans[0];
+    if (!b) return base;
+    const data = b.isUnlimited ? 'Unlimited data' : `${b.dataAmountGB} GB`;
+    return {
+      ...base,
+      name: 'Thailand eSIM',
+      line: `${data} for ${b.durationDays} days · 5G/LTE`,
+      price: `₹${inr(b.sellingPrice)}`,
+      unit: ' per plan',
+      live: Number(b.discountPercent) > 0 ? `${Math.round(b.discountPercent)}% off` : null,
+      strike: Number(b.originalPrice) > b.sellingPrice ? `₹${inr(b.originalPrice)}` : undefined,
+    };
+  } catch {
+    return base;
+  }
+}
 
 // The order they slide in.
-const SOURCES: Array<() => Promise<Spot | null>> = [trekSpot, holidaySpot, yatraSpot, adventureSpot];
+const SOURCES: Array<() => Promise<Spot | null>> = [trekSpot, holidaySpot, yatraSpot, adventureSpot, cabSpot, esimSpot];
 
 // ── The card ────────────────────────────────────────────────────────────
 
@@ -218,9 +305,10 @@ function LiveTag({ spot }: { spot: Spot }) {
     ? `${seats.available} seats left`
     : spot.live;
   if (!text) {
+    // Nothing urgent: a true, useful fact in the category colour.
     return (
-      <View style={[s.tag, s.tagQuiet]}>
-        <Text style={[s.tagText, { color: PANEL[spot.kind] || '#111827' }]}>{spot.kind.toUpperCase()}</Text>
+      <View style={[s.tag, { backgroundColor: PANEL[spot.kind] || '#111827' }]}>
+        <Text style={s.tagText}>{(spot.fact || spot.kind).toUpperCase()}</Text>
       </View>
     );
   }
@@ -234,7 +322,7 @@ function LiveTag({ spot }: { spot: Spot }) {
 
 function SpotCard({ spot }: { spot: Spot }) {
   const panel = PANEL[spot.kind] || '#111827';
-  const perUnit = spot.kind === 'Trek' || spot.kind === 'Adventure' ? ' + GST' : ' /person';
+  const perUnit = spot.unit ?? ' /person';
   return (
     <PressableScale
       onPress={() => router.push(spot.href as any)}
@@ -292,7 +380,7 @@ export function SpotlightRail() {
     return () => { alive = false; };
   }, []);
 
-  const spots = [...found.filter((x): x is Spot => !!x), CAB_SPOT, ESIM_SPOT];
+  const spots = found.filter((x): x is Spot => !!x);
   const loading = found.some((x) => x === undefined);
 
   // The active dot fills over five seconds, then the rail slides on. A touch
@@ -315,13 +403,13 @@ export function SpotlightRail() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loading, spots.length, index]);
 
-  if (loading && spots.length < 4) {
+  if (loading && spots.length < 3) {
     return <RailPlaceholder cardW={CARD_W} cardH={CARD_H} paddingTop={30} />;
   }
 
   return (
     <View style={s.section}>
-      <SectionHeader title="Happening now" />
+      <SectionHeader title="Happening now" live />
       <ScrollView
         ref={ref}
         horizontal
@@ -361,7 +449,6 @@ const s = StyleSheet.create({
   top: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   tagLive: { backgroundColor: '#E11D48' },
-  tagQuiet: { backgroundColor: 'rgba(255,255,255,0.94)' },
   dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
   tagText: { color: '#fff', fontSize: 10.5, fontWeight: '800', letterSpacing: 1 },
   panel: { flex: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, justifyContent: 'space-between' },
