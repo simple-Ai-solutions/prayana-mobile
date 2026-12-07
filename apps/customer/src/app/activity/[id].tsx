@@ -49,6 +49,7 @@ import { trekArtFor } from '../../lib/trekArt';
 import { CardVideo } from '../../components/home/HomeRails';
 import { useHeroVideoAllowed } from '../../lib/videoPolicy';
 import { useSeats } from '../../lib/seats';
+import { difficultyOf } from '../../lib/trekDifficulty';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 // A tall, poster-like photo: the place sells the trip. The content sheet
@@ -784,6 +785,7 @@ export default function ActivityDetailScreen() {
   const city = activity.location?.city || activity.city;
   const facts = [
     duration && { icon: 'time-outline', value: duration, label: 'Duration' },
+    difficultyOf(activity) && { icon: 'trending-up-outline', value: difficultyOf(activity)!, label: 'Difficulty' },
     runs && { icon: 'calendar-outline', value: runs, label: 'Runs' },
     typeof safetyInfo === 'object' && safetyInfo?.fitnessLevel &&
       { icon: 'fitness-outline', value: String(safetyInfo.fitnessLevel), label: 'Fitness' },

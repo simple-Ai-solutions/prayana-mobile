@@ -31,6 +31,7 @@ import { trekArtFor, trekLocalArt } from '../../lib/trekArt';
 import { posterName, isTrekking, regionOf, scheduleLine } from '../../lib/trekPoster';
 import { CardVideo } from '../home/HomeRails';
 import { useHeroVideoAllowed } from '../../lib/videoPolicy';
+import { difficultyOf, DIFFICULTY_COLOR, isEasyish, isModerateish, isHard } from '../../lib/trekDifficulty';
 import { fonts } from '@prayana/shared-ui';
 
 type Icon = keyof typeof Ionicons.glyphMap;
@@ -80,7 +81,8 @@ type Theme = {
   headline: [string, string];          // "Walk through", "centuries"
   spotlight: string; listTitle: string;
   serif?: boolean; upper?: boolean; dark?: boolean;
-  filters: { label: string; icon: Icon; match: RegExp }[];
+  /** `match` tests the title; `pred`, when given, tests the whole listing instead. */
+  filters: { label: string; icon: Icon; match: RegExp; pred?: (a: any) => boolean }[];
 };
 
 export const THEMES: Record<ThemeKey, Theme> = {
@@ -141,6 +143,10 @@ export const THEMES: Record<ThemeKey, Theme> = {
     spotlight: 'Biggest thrills', listTitle: 'All adventures',
     filters: [
       { label: 'Treks', icon: 'trail-sign', match: /trek|hike|peak|summit|climb/i },
+      // Difficulty (lib/trekDifficulty): "Easy" also shows Easy–Moderate, as does "Moderate".
+      { label: 'Easy', icon: 'leaf', match: /$^/, pred: (a: any) => isEasyish(difficultyOf(a)) },
+      { label: 'Moderate', icon: 'trending-up', match: /$^/, pred: (a: any) => isModerateish(difficultyOf(a)) },
+      { label: 'Hard', icon: 'flame', match: /$^/, pred: (a: any) => isHard(difficultyOf(a)) },
       { label: 'Rafting', icon: 'boat', match: /raft/i },
       { label: 'Paragliding', icon: 'airplane', match: /paraglid|skydiv|zipline|bungee|flying fox/i },
       { label: 'Camping', icon: 'bonfire', match: /camp|tent|night/i },
@@ -652,6 +658,18 @@ function HeroDeck({ cards, t, eyebrow, h1, h2, sub, count, onBack }: {
   );
 }
 
+/** "● Easy": a coloured dot and the level, for ticket stubs. */
+function DiffTag({ a }: { a: any }) {
+  const d = difficultyOf(a);
+  if (!d) return null;
+  return (
+    <View style={s.mxDiff}>
+      <View style={[s.mxDiffDot, { backgroundColor: DIFFICULTY_COLOR[d] }]} />
+      <Text style={[s.mxDiffText, { color: DIFFICULTY_COLOR[d] }]} numberOfLines={1}>{d}</Text>
+    </View>
+  );
+}
+
 function GoDot() {
   return <View style={s.mxGo}><Ionicons name="arrow-forward" size={15} color="#fff" /></View>;
 }
@@ -660,7 +678,7 @@ function Featured({ a, t, play }: { a: any; t: Theme; play?: boolean }) {
   // The one clip on this page: only the featured trek, only while it is on
   // screen and the phone allows it (see videoPolicy). The photo stays under it.
   const clip = play && isTrekking(a) ? trekArtFor(a)?.video : null;
-  const line = [placeOf(a), durationOf(a), nextLeave(a)].filter(Boolean).join(' · ');
+  const line = [placeOf(a), durationOf(a), difficultyOf(a), nextLeave(a)].filter(Boolean).join(' · ');
   return (
     <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxFeat, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
       <Photo a={a} art={artOf(a)} style={StyleSheet.absoluteFill} />
@@ -690,6 +708,7 @@ function MiniTicket({ a, t }: { a: any; t: Theme }) {
       <View style={s.mxStub}>
         {whenOf(a) ? <Text style={s.mxWhen} numberOfLines={1}>{whenOf(a)}</Text> : null}
         {placeOf(a) ? <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{placeOf(a)}</Text> : null}
+        <DiffTag a={a} />
         <View style={s.mxRow}><Text style={[s.mxPrice, { color: t.ink }]} numberOfLines={1}>{priceOf(a) || ''}</Text><GoDot /></View>
       </View>
     </Pressable>
@@ -719,6 +738,7 @@ function GridTicket({ a, t, photoH = 196 }: { a: any; t: Theme; photoH?: number 
       <View style={[s.mxStub, s.mxRow]}>
         <View style={{ flex: 1 }}>
           {shortPlace(a) ? <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{shortPlace(a)}</Text> : null}
+          <DiffTag a={a} />
           <Text style={[s.mxPrice, { color: t.ink }]} numberOfLines={1}>
             {priceOf(a) || ''}<Text style={[s.mxPer, { color: t.muted }]}>{priceOf(a) ? ' /person' : ''}</Text>
           </Text>
@@ -741,6 +761,7 @@ function WideTicket({ a, t }: { a: any; t: Theme }) {
         <View style={{ flex: 1, gap: 2 }}>
           {whenOf(a) ? <Text style={s.mxWhen} numberOfLines={1}>{whenOf(a)}</Text> : null}
           {placeOf(a) ? <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{placeOf(a)}</Text> : null}
+          <DiffTag a={a} />
         </View>
         <Text style={[s.mxPrice, { color: t.ink, marginRight: 10 }]}>{priceOf(a) || ''}</Text>
         <GoDot />
@@ -840,8 +861,9 @@ export function ThemedCategoryView({
   const Card = CARDS[t.card];
 
   // Only offer filters that match something on the page.
-  const filters = useMemo(() => t.filters.filter((f) => dated.some((a) => f.match.test(titleOf(a)))), [t, dated]);
-  const shown = useMemo(() => (filter == null || !filters[filter] ? dated : dated.filter((a) => filters[filter].match.test(titleOf(a)))), [dated, filters, filter]);
+  const fits = (f: Theme['filters'][number], a: any) => (f.pred ? f.pred(a) : f.match.test(titleOf(a)));
+  const filters = useMemo(() => t.filters.filter((f) => dated.some((a) => fits(f, a))), [t, dated]);
+  const shown = useMemo(() => (filter == null || !filters[filter] ? dated : dated.filter((a) => fits(filters[filter], a))), [dated, filters, filter]);
   const spot = useMemo(() => (query ? [] : [...shown].filter((a) => ratingOf(a) >= 4 && imgOf(a)).sort((x, y) => score(y) - score(x)).slice(0, 5)), [shown, query]);
   const spotIds = new Set(spot.map((a) => a._id));
   const rest = shown.filter((a) => !spotIds.has(a._id));
@@ -1123,6 +1145,9 @@ const s = StyleSheet.create({
   mxPlace: { fontSize: 12 },
   mxRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   mxPrice: { fontSize: 16, fontWeight: '900' },
+  mxDiff: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  mxDiffDot: { width: 7, height: 7, borderRadius: 4 },
+  mxDiffText: { fontSize: 11, fontWeight: '800', letterSpacing: 0.3 },
   mxGo: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center' },
 
   posterTop: { flexDirection: 'row', alignItems: 'center', padding: 14 },
