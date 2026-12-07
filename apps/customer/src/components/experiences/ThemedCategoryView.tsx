@@ -595,9 +595,9 @@ const shortPlace = (a: any) => {
 };
 const whenOf = (a: any) => [daysLabel(daysOf(a)), durationOf(a)?.toUpperCase()].filter(Boolean).join(' · ');
 
-/** Listings with a striking photo (commissioned or bundled art) first, then by score. */
+/** Listings with a real photo first, then by score. */
 function rankStriking(items: any[]) {
-  return [...items].sort((x, y) => (artOf(y) ? 1 : 0) - (artOf(x) ? 1 : 0) || score(y) - score(x));
+  return [...items].sort((x, y) => (imgOf(y) ? 1 : 0) - (imgOf(x) ? 1 : 0) || score(y) - score(x));
 }
 
 /* The page's opening: three trek cards fanned like a hand of cards, the
@@ -872,7 +872,7 @@ export function ThemedCategoryView({
   // too few results to fill it, shows the same compact tickets as a grid.
   const mixed = t.card === 'poster' && !query && shown.length >= 5;
   const deck = useMemo(
-    () => (t.card === 'poster' ? rankStriking(dated).slice(1).filter((a) => artOf(a)).slice(0, 3) : []),
+    () => (t.card === 'poster' ? rankStriking(dated).slice(1).filter((a) => imgOf(a)).slice(0, 3) : []),
     [t.card, dated],
   );
   // The featured card sits under the hero; its clip plays only until it is

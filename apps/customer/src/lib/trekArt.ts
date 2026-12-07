@@ -22,29 +22,18 @@ const ART: (TrekArt & { test: RegExp })[] = [
   { test: /mullayanagiri/i, poster: null, video: `${TREK_CDN}/chikmagalur-reel.mp4` },
 ];
 
-/** Commissioned art for this trek, or null when it uses its own photos. */
+/**
+ * The trek's clip, if it has one. `poster` is always null now: the posters
+ * above are AI-generated, and cards must show real photos (Prayana,
+ * 2026-12-07), so every card uses the listing's own photo instead.
+ */
 export function trekArtFor(activity: { title?: string } = {}): TrekArt | null {
   const hit = ART.find((a) => a.test.test(activity.title || ''));
-  return hit ? { poster: hit.poster, video: hit.video } : null;
+  return hit ? { poster: null, video: hit.video } : null;
 }
 
-// Rich-colour stills bundled with the app for treks whose own photos are dull
-// or foggy. AI-generated (Flux, via pollinations.ai), checked by eye for
-// fidelity to the place (scenes with an invented temple were thrown out),
-// with the generator's corner mark cropped off. A trek with commissioned art
-// above keeps that art; these only fill the gaps.
-const LOCAL_ART: { test: RegExp; image: number }[] = [
-  { test: /kodachadri/i, image: require('../../assets/treks/kodachadri.jpg') },
-  { test: /didupe|ermayi/i, image: require('../../assets/treks/didupe-ermayi.jpg') },
-  { test: /amboli/i, image: require('../../assets/treks/amboli.jpg') },
-  { test: /netravathi/i, image: require('../../assets/treks/netravathi.jpg') },
-  { test: /bandaje/i, image: require('../../assets/treks/bandaje.jpg') },
-  { test: /gangadikal/i, image: require('../../assets/treks/gangadikal.jpg') },
-  { test: /skandagiri/i, image: require('../../assets/treks/skandagiri.jpg') },
-  { test: /mullayanagiri/i, image: require('../../assets/treks/mullayanagiri.jpg') },
-];
-
-/** A bundled still for this trek (a `require()` number), or null. */
-export function trekLocalArt(activity: { title?: string } = {}): number | null {
-  return LOCAL_ART.find((a) => a.test.test(activity.title || ''))?.image ?? null;
+/** Bundled AI stills were removed (real photos only); kept so callers compile. */
+export function trekLocalArt(_activity: { title?: string } = {}): number | null {
+  return null;
 }
+

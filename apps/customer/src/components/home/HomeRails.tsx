@@ -26,7 +26,6 @@ import { SectionHeader } from './SectionHeader';
 import { SpotlightCarousel } from './SpotlightCarousel';
 import { TWO_UP_W, RAIL_GAP, SPOTLIGHT_W, usePairSnap } from '../../lib/railLayout';
 import { assignDealClips } from '../../lib/dealClips';
-import { assignDealArt } from '../../lib/dealArt';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { Skeleton } from '../ui/Skeleton';
 import { TicketTear } from '../ui/TicketTear';
@@ -486,8 +485,6 @@ export function ValueDealsRail() {
 
   // The web home shelf's own footage, one distinct clip per card.
   const clips = useMemo(() => assignDealClips(deals || []), [deals]);
-  // Rich-colour photos made for this shelf, matched to each trip's route.
-  const art = useMemo(() => assignDealArt(deals || []), [deals]);
   const { canPlay, scrollProps } = useRailPlayback(CARD_W, RAIL_GAP, { video: true });
 
   if (deals === null) return <RailPlaceholder cardW={CARD_W} cardH={CARD_H} subtitleLines={2} />;
@@ -518,7 +515,7 @@ export function ValueDealsRail() {
               // The clip's own first frame is the poster, so on mobile data
               // the card still shows the sea-and-sand shot, and on Wi-Fi the
               // clip takes over from it without a visible change.
-              image={art[p._id] ?? (clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images))}
+              image={clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images)}
               video={canPlay(i) ? clips[p._id] || null : null}
               // Deals route by slug; the trek cards route by _id.
               onPress={() => router.push(`/packages/${encodeURIComponent(p._id)}` as any)}
