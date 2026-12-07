@@ -561,6 +561,8 @@ export default function BookingDetailScreen() {
       `${booking.participants.children} Child${booking.participants.children > 1 ? 'ren' : ''}`
     );
   }
+  const infants = (booking.participants as any)?.infants || 0;
+  if (infants > 0) participantParts.push(`${infants} Infant${infants > 1 ? 's' : ''} (free)`);
 
   const timeText =
     booking.timeSlot?.startTime && booking.timeSlot?.endTime
