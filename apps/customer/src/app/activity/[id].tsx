@@ -45,6 +45,9 @@ import { HeartButton } from '../../components/ui/HeartButton';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { scheduleLine, posterName, isTrekking, regionOf } from '../../lib/trekPoster';
 import { goBack } from '../../lib/goBack';
+import { trekArtFor } from '../../lib/trekArt';
+import { CardVideo } from '../../components/home/HomeRails';
+import { useHeroVideoAllowed } from '../../lib/videoPolicy';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 // A tall, poster-like photo: the place sells the trip. The content sheet
@@ -181,9 +184,12 @@ function withBookingParams(
 function ImageGallery({
   images,
   onOpenFullscreen,
+  videoUri,
 }: {
   images: string[];
   onOpenFullscreen: (index: number) => void;
+  /** A clip to play over the first photo, when it may play now. */
+  videoUri?: string | null;
 }) {
   const { themeColors } = useTheme();
   const [activeIndex, setActiveIndex] = useState(0);
@@ -223,6 +229,8 @@ function ImageGallery({
         renderItem={({ item, index }) => (
           <TouchableOpacity activeOpacity={0.9} onPress={() => onOpenFullscreen(index)}>
             <Image source={{ uri: item }} style={galleryStyles.heroImage} resizeMode="cover" />
+            {/* Only over the first photo, and only while it is the one showing. */}
+            {index === 0 && activeIndex === 0 && !!videoUri && <CardVideo uri={videoUri} />}
           </TouchableOpacity>
         )}
       />
@@ -433,6 +441,10 @@ export default function ActivityDetailScreen() {
   // Departure picked on this page (index into the next few dates), the open
   // itinerary day, and the price tab.
   const [pickedDeparture, setPickedDeparture] = useState(0);
+  // The hero clip plays while the top photo is on screen and the phone allows
+  // it; scrolling past the photo stops it (state flips only on the change).
+  const videoAllowed = useHeroVideoAllowed();
+  const [heroOnScreen, setHeroOnScreen] = useState(true);
   const [openDay, setOpenDay] = useState<number | null>(0);
   const [priceTab, setPriceTab] = useState<'in' | 'out' | 'carry'>('in');
   // The departure date to hand to checkout, written during render.
@@ -442,6 +454,14 @@ export default function ActivityDetailScreen() {
 
   // Scroll-driven header opacity
   const scrollY = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let vis = true;
+    const id = scrollY.addListener(({ value }) => {
+      const now = value < HERO_HEIGHT - 80;
+      if (now !== vis) { vis = now; setHeroOnScreen(now); }
+    });
+    return () => scrollY.removeListener(id);
+  }, [scrollY]);
   const headerOpacity = scrollY.interpolate({
     inputRange: [0, HERO_HEIGHT - 80],
     outputRange: [0, 1],
@@ -837,7 +857,11 @@ export default function ActivityDetailScreen() {
       >
         {/* Poster hero: the photos, with the name laid over the bottom. */}
         <View>
-          <ImageGallery images={images} onOpenFullscreen={handleOpenFullscreen} />
+          <ImageGallery
+            images={images}
+            onOpenFullscreen={handleOpenFullscreen}
+            videoUri={trek && videoAllowed && heroOnScreen ? trekArtFor(activity)?.video : null}
+          />
           <LinearGradient
             colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.88)']}
             locations={[0, 0.22, 0.45, 1]}

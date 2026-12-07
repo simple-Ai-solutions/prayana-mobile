@@ -8,6 +8,7 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { PressableScale } from '../ui/PressableScale';
+import { TicketTear } from '../ui/TicketTear';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ArrowRight } from 'lucide-react-native';
@@ -26,7 +27,7 @@ const strapOf = (d = '') => d.split(/,|\s+with\s+|\s+—\s+/i)[0].trim();
 function RankCard({ place, rank, playing, tick, onPress }: {
   place: TopPlace; rank: number; playing: boolean; tick: number; onPress: () => void;
 }) {
-  const { isDarkMode } = useTheme();
+  const { isDarkMode, themeColors } = useTheme();
   const frames = useMemo(
     () => [...new Set([place.image, ...(TOP_INDIA_GALLERY[place.id] || [])])],
     [place],
@@ -82,12 +83,13 @@ function RankCard({ place, rank, playing, tick, onPress }: {
         </View>
       </View>
 
+      <TicketTear pageColor={themeColors.background} lineColor={isDarkMode ? 'rgba(255,255,255,0.18)' : undefined} />
       <View style={styles.footer}>
         <Text style={[styles.rating, { color: isDarkMode ? '#FB923C' : '#EA580C' }]} numberOfLines={1}>
           ★ {place.rating}
         </Text>
-        <View style={[styles.go, { backgroundColor: isDarkMode ? '#fff' : '#111827' }]}>
-          <ArrowRight size={16} color={isDarkMode ? '#111827' : '#fff'} />
+        <View style={styles.go}>
+          <ArrowRight size={16} color="#fff" strokeWidth={2.4} />
         </View>
       </View>
     </PressableScale>
@@ -142,7 +144,7 @@ const styles = StyleSheet.create({
   track: { marginTop: 10, height: 4, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.25)', overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 999 },
 
-  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 14, paddingVertical: 12 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingHorizontal: 14, paddingTop: 4, paddingBottom: 12 },
   rating: { flex: 1, fontSize: 12, fontWeight: '600' },
-  go: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  go: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F97316' },
 });

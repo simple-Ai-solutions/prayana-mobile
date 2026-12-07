@@ -17,8 +17,22 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
-import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
+import Constants from 'expo-constants';
 import * as AppleAuthentication from 'expo-apple-authentication';
+
+// Google Sign-In is a native module that Expo Go does not ship: importing it
+// there throws at load and takes the whole app down ("Something went wrong").
+// Load it only in a real build; in Expo Go the button explains instead.
+const IN_EXPO_GO = (Constants as any)?.executionEnvironment === 'storeClient';
+let GoogleSignin: any = null;
+let statusCodes: any = {};
+if (!IN_EXPO_GO) {
+  try {
+    ({ GoogleSignin, statusCodes } = require('@react-native-google-signin/google-signin'));
+  } catch {
+    // Missing native module (an old dev build): leave Google sign-in off.
+  }
+}
 import * as Crypto from 'expo-crypto';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -134,6 +148,7 @@ export default function LoginScreen() {
   // webClientId is the client Firebase verifies the credential against;
   // iosClientId is the native client the request actually goes out under.
   useEffect(() => {
+    if (!GoogleSignin) return;
     GoogleSignin.configure({
       webClientId: GOOGLE_WEB_CLIENT_ID || undefined,
       iosClientId: GOOGLE_IOS_CLIENT_ID || undefined,
@@ -258,6 +273,15 @@ export default function LoginScreen() {
     setError('');
     if (!GOOGLE_WEB_CLIENT_ID && !GOOGLE_IOS_CLIENT_ID) {
       Alert.alert('Not Configured', 'Google Sign-In is not set up yet. Use email or phone login.');
+      return;
+    }
+    if (!GoogleSignin) {
+      Alert.alert(
+        'Not available here',
+        IN_EXPO_GO
+          ? 'Google sign-in works in the installed app, not in Expo Go. Use email or phone login to test.'
+          : 'Google sign-in is not available in this build. Use email or phone login.',
+      );
       return;
     }
 

@@ -118,6 +118,11 @@ function PushNotificationManager() {
       // Keep the next week of daily travel nudges scheduled on the phone.
       topUpNudges();
 
+      // Expo Go cannot receive remote push (removed from Expo Go in SDK 53):
+      // asking it for a push token throws, which showed as an error on every
+      // launch. Local nudges above still work; real builds register as before.
+      if ((Constants as any)?.executionEnvironment === 'storeClient') return;
+
       const projectId = (Constants as any)?.expoConfig?.extra?.eas?.projectId;
       const validProjectId =
         typeof projectId === 'string' &&

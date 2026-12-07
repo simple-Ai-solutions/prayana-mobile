@@ -13,7 +13,7 @@
 //   fresh     — the five group pages, clean modern cards with sub-chips
 // Every figure on a card is the partner's own: rating, reviews, city, duration
 // and price. Quick filters match words in the listing's own title.
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { listingPriceNow } from '../../lib/exchangeRates';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { SkeletonCardGrid } from '../ui/Skeleton';
@@ -25,6 +25,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { FULL_W, RAIL_GAP, RAIL_PAD, usePairSnap } from '../../lib/railLayout';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
+import { TicketTear } from '../ui/TicketTear';
+import { trekArtFor, trekLocalArt } from '../../lib/trekArt';
+import { posterName, isTrekking, regionOf, scheduleLine } from '../../lib/trekPoster';
+import { CardVideo } from '../home/HomeRails';
+import { useHeroVideoAllowed } from '../../lib/videoPolicy';
+import { fonts } from '@prayana/shared-ui';
 
 type Icon = keyof typeof Ionicons.glyphMap;
 const SERIF = Platform.select({ ios: 'Georgia', default: 'serif' });
@@ -128,7 +134,7 @@ export const THEMES: Record<ThemeKey, Theme> = {
     ],
   },
   action: {
-    card: 'poster', bg: '#0E1116', surface: '#171B22', ink: '#F4F6F8', muted: '#8A93A3', accent: '#C6FF3A', accent2: '#FF6B2C', line: 'rgba(255,255,255,0.08)',
+    card: 'poster', bg: '#0E1116', surface: '#171B22', ink: '#F4F6F8', muted: '#8A93A3', accent: '#F97316', accent2: '#FF6B2C', line: 'rgba(255,255,255,0.08)',
     heroGrad: ['rgba(0,0,0,0.4)', 'rgba(0,0,0,0.2)', '#0E1116'],
     eyebrow: 'ADVENTURE', icon: 'flash', headline: ['Go big.', 'Go wild.'], upper: true, dark: true,
     spotlight: 'Biggest thrills', listTitle: 'All adventures',
@@ -240,13 +246,15 @@ function Price({ a, t, big }: { a: any; t: Theme; big?: boolean }) {
   );
 }
 
-function Photo({ a, style, children }: { a: any; style: any; children?: React.ReactNode }) {
-  const own = imgOf(a);
+function Photo({ a, style, children, art }: { a: any; style: any; children?: React.ReactNode; art?: string | number | null }) {
+  // A bundled still (a require() number) needs no URL handling.
+  const local = typeof art === 'number' ? art : null;
+  const own = (typeof art === 'string' ? art : null) || imgOf(a);
   const [failed, setFailed] = useState<string | null>(null);
   const src = own && own !== failed ? own : fallbackPhoto(a);
   return (
     <View style={[style, { overflow: 'hidden', backgroundColor: '#d6d3d1' }]}>
-      {src ? <Image source={{ uri: src }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" onError={() => own && setFailed(own)} /> : null}
+      {local || src ? <Image source={local ?? { uri: src! }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" onError={() => !local && own && setFailed(own)} /> : null}
       {children}
     </View>
   );
@@ -366,28 +374,6 @@ function TicketCard({ a, t }: { a: any; t: Theme }) {
   );
 }
 
-function PosterCard({ a, t }: { a: any; t: Theme }) {
-  return (
-    <Pressable onPress={() => open(a)} style={({ pressed }) => [s.poster, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
-      <Photo a={a} style={StyleSheet.absoluteFill} />
-      <LinearGradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(14,17,22,0.95)']} locations={[0, 0.35, 1]} style={StyleSheet.absoluteFill} />
-      <View style={s.posterTop}>
-        {durationOf(a) ? <View style={[s.neon, { borderColor: t.accent }]}><Text style={[s.neonText, { color: t.accent }]}>{durationOf(a)!.toUpperCase()}</Text></View> : null}
-        <View style={{ flex: 1 }} />
-        <Rating a={a} t={t} onPhoto />
-      </View>
-      <View style={s.posterFoot}>
-        {cityOf(a) ? <Text style={[s.posterCity, { color: t.accent }]}>{cityOf(a).toUpperCase()}</Text> : null}
-        <Text style={s.posterTitle} numberOfLines={2}>{titleOf(a).toUpperCase()}</Text>
-        <View style={s.posterRow}>
-          {priceOf(a) ? <Text style={s.posterPrice}><Text style={s.posterFrom}>FROM </Text>{priceOf(a)}</Text> : <View />}
-          <View style={[s.go, { backgroundColor: t.accent }]}><Text style={s.goText}>BOOK</Text><Ionicons name="arrow-forward" size={14} color="#0E1116" /></View>
-        </View>
-      </View>
-    </Pressable>
-  );
-}
-
 function WaveCard({ a, t }: { a: any; t: Theme }) {
   return (
     <Pressable onPress={() => open(a)} style={({ pressed }) => [s.wave, { backgroundColor: t.surface, borderColor: t.line }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
@@ -483,11 +469,11 @@ function FreshCard({ a, t }: { a: any; t: Theme }) {
 }
 
 const CARDS: Record<Card, React.FC<{ a: any; t: Theme }>> = {
-  arch: ArchCard, pass: PassCard, journal: JournalCard, ticket: TicketCard, poster: PosterCard,
+  arch: ArchCard, pass: PassCard, journal: JournalCard, ticket: TicketCard, poster: GridTicket,
   wave: WaveCard, soft: SoftCard, board: BoardRow, fresh: FreshCard,
 };
 /** Cards that sit two across; the rest take the full width. */
-const TWO_UP: Card[] = ['journal'];
+const TWO_UP: Card[] = ['journal', 'poster'];
 
 /** A wide spotlight poster, styled by the theme. */
 function Spotlight({ a, t }: { a: any; t: Theme }) {
@@ -509,6 +495,257 @@ function Spotlight({ a, t }: { a: any; t: Theme }) {
         {priceOf(a) ? <Text style={s.spotPrice}><Text style={s.spotFrom}>from </Text>{priceOf(a)}</Text> : null}
       </View>
     </Pressable>
+  );
+}
+
+/* ─── adventure page: a mixed layout ───
+   One big featured card, a swipeable rail of small tickets for what leaves this
+   weekend, a two-column grid, and a rail of wide cards for waterfall treks.
+   Built from whatever the page has loaded; nothing here is hard-coded. */
+
+const DAY3 = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WATERFALL = /waterfall|falls|dudhsagar|bandaje|amboli|ermayi/i;
+
+/** Weekdays it runs (0 = Sunday), from the weekly schedule or the open slots. */
+function daysOf(a: any): number[] {
+  const w = a?.weeklySchedule?.days;
+  if (Array.isArray(w) && w.length) return [...new Set<number>(w.map(Number))].sort();
+  const rows = Array.isArray(a?.availabilitySchedule) ? a.availabilitySchedule : [];
+  return [...new Set<number>(rows.filter((r: any) => !r?.isBlocked && !r?.specificDate && typeof r?.dayOfWeek === 'number').map((r: any) => r.dayOfWeek))].sort();
+}
+/** "FRI", "FRI–SUN" or "SAT/SUN". */
+function daysLabel(days: number[]): string | null {
+  if (!days.length || days.length === 7) return days.length === 7 ? 'DAILY' : null;
+  const order = [...days].sort((x, y) => ((x + 2) % 7) - ((y + 2) % 7)); // Fri, Sat, Sun first
+  if (order.length === 3 && order.join() === '5,6,0') return 'FRI–SUN';
+  return order.map((d) => DAY3[d]).join('/');
+}
+/** "leaves Fri 11 Dec": the next date on its days, after a day's notice. */
+function nextLeave(days: number[]): string | null {
+  if (!days.length) return null;
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
+  for (let i = 0; i < 14; i++) {
+    if (days.includes(d.getDay())) return `leaves ${DAY3[d.getDay()][0]}${DAY3[d.getDay()].slice(1).toLowerCase()} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    d.setDate(d.getDate() + 1);
+  }
+  return null;
+}
+const artOf = (a: any) => (isTrekking(a) ? trekArtFor(a)?.poster || trekLocalArt(a) : null);
+const nameOf = (a: any) => (posterName(titleOf(a), isTrekking(a)).name || titleOf(a)).toUpperCase();
+const placeOf = (a: any) => regionOf(a, isTrekking(a)) || cityOf(a);
+const whenOf = (a: any) => [daysLabel(daysOf(a)), durationOf(a)?.toUpperCase()].filter(Boolean).join(' · ');
+
+/** Listings with a striking photo (commissioned or bundled art) first, then by score. */
+function rankStriking(items: any[]) {
+  return [...items].sort((x, y) => (artOf(y) ? 1 : 0) - (artOf(x) ? 1 : 0) || score(y) - score(x));
+}
+
+/* The page's opening: three trek cards fanned like a hand of cards, the
+   middle one upright and in front, the sides tilted out behind it. Each opens
+   its trek. Uses the three most striking treks after the featured one, so the
+   top of the page never shows the same trek twice. */
+const DECK_W = 148;
+const DECK_H = 204;
+const DECK = [
+  { rotate: '-10deg', x: -96, y: 22, scale: 0.9, z: 1 },
+  { rotate: '0deg', x: 0, y: 0, scale: 1, z: 3 },
+  { rotate: '10deg', x: 96, y: 22, scale: 0.9, z: 2 },
+] as const;
+
+function HeroDeck({ cards, t, eyebrow, h1, h2, sub, count, onBack }: {
+  cards: any[]; t: Theme; eyebrow: string; h1: string; h2: string; sub: string; count: string | null; onBack: () => void;
+}) {
+  return (
+    <View style={[s.deckHero, { backgroundColor: t.bg }]}>
+      {/* A warm glow behind the deck, so it lifts off the dark page. */}
+      <LinearGradient colors={['rgba(249,115,22,0.28)', 'rgba(249,115,22,0)']} style={s.deckGlow} pointerEvents="none" />
+      <Pressable onPress={onBack} hitSlop={12} style={s.back} accessibilityLabel="Go back">
+        <Ionicons name="chevron-back" size={22} color="#fff" />
+      </Pressable>
+      <View style={s.deckText}>
+        <View style={[s.eyebrow, { borderColor: `${t.accent}88`, alignSelf: 'center' }]}>
+          <Ionicons name={t.icon} size={11} color={t.accent} />
+          <Text style={[s.eyebrowText, { color: t.accent }]}>{eyebrow}</Text>
+        </View>
+        <Text style={[s.heroH, s.heroUpper, { textAlign: 'center' }]}>
+          {h1.toUpperCase()} <Text style={{ color: t.accent }}>{h2.toUpperCase()}</Text>
+        </Text>
+        <Text style={[s.heroSub, { textAlign: 'center' }]}>{sub}</Text>
+      </View>
+      <View style={s.deck}>
+        {cards.slice(0, 3).map((a, i) => {
+          const f = DECK[i];
+          return (
+            <Pressable
+              key={a._id || i}
+              onPress={() => open(a)}
+              accessibilityRole="button"
+              accessibilityLabel={titleOf(a)}
+              style={[s.deckCard, { zIndex: f.z, elevation: 6 + f.z, transform: [{ translateX: f.x }, { translateY: f.y }, { rotate: f.rotate }, { scale: f.scale }] }]}
+            >
+              <Photo a={a} art={artOf(a)} style={StyleSheet.absoluteFill} />
+              <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.82)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+              {priceOf(a) ? <View style={s.deckPrice}><Text style={s.deckPriceText}>{priceOf(a)}</Text></View> : null}
+              <Text style={s.deckName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>{nameOf(a)}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {count ? (
+        <View style={[s.glass, { alignSelf: 'center', marginTop: 34 }]}><Ionicons name="sparkles" size={12} color="#fff" /><Text style={s.glassText}>{count}</Text></View>
+      ) : null}
+    </View>
+  );
+}
+
+function GoDot() {
+  return <View style={s.mxGo}><Ionicons name="arrow-forward" size={15} color="#fff" /></View>;
+}
+
+function Featured({ a, t, play }: { a: any; t: Theme; play?: boolean }) {
+  // The one clip on this page: only the featured trek, only while it is on
+  // screen and the phone allows it (see videoPolicy). The photo stays under it.
+  const clip = play && isTrekking(a) ? trekArtFor(a)?.video : null;
+  const line = [placeOf(a), durationOf(a), nextLeave(daysOf(a))].filter(Boolean).join(' · ');
+  return (
+    <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxFeat, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
+      <Photo a={a} art={artOf(a)} style={StyleSheet.absoluteFill} />
+      {clip ? <CardVideo uri={clip} /> : null}
+      <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.9)']} locations={[0, 0.26, 0.46, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+      <View style={s.mxFeatChip}><Text style={s.mxFeatChipText}>FEATURED{daysOf(a).some((d) => d === 5 || d === 6 || d === 0) ? ' · THIS WEEKEND' : ''}</Text></View>
+      <View style={s.mxFeatBody}>
+        <Text style={s.mxFeatName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6}>{nameOf(a)}</Text>
+        {line ? <Text style={s.mxFeatLine} numberOfLines={2}>{line}</Text> : null}
+        <View style={s.mxFeatRow}>
+          {priceOf(a) ? <Text style={s.mxFeatPrice}><Text style={s.mxFeatFrom}>FROM </Text>{priceOf(a)}</Text> : <View />}
+          <View style={s.mxBook}><Text style={s.mxBookText}>Book</Text><Ionicons name="arrow-forward" size={16} color="#fff" /></View>
+        </View>
+      </View>
+    </Pressable>
+  );
+}
+
+function MiniTicket({ a, t }: { a: any; t: Theme }) {
+  return (
+    <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxMini, { backgroundColor: t.surface }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
+      <Photo a={a} art={artOf(a)} style={s.mxMiniPhoto}>
+        <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.78)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+        <Text style={[s.mxName, { fontSize: 21, lineHeight: 23 }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>{nameOf(a)}</Text>
+      </Photo>
+      <TicketTear pageColor={t.bg} lineColor="rgba(255,255,255,0.16)" inset={10} />
+      <View style={s.mxStub}>
+        {whenOf(a) ? <Text style={s.mxWhen} numberOfLines={1}>{whenOf(a)}</Text> : null}
+        {placeOf(a) ? <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{placeOf(a)}</Text> : null}
+        <View style={s.mxRow}><Text style={[s.mxPrice, { color: t.ink }]} numberOfLines={1}>{priceOf(a) || ''}</Text><GoDot /></View>
+      </View>
+    </Pressable>
+  );
+}
+
+function GridTicket({ a, t }: { a: any; t: Theme }) {
+  const r = ratingOf(a);
+  const kind = posterName(titleOf(a), isTrekking(a)).kind;
+  return (
+    <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxGrid, { backgroundColor: t.surface }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
+      <Photo a={a} art={artOf(a)} style={s.mxGridPhoto}>
+        <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.78)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+        {r ? (
+          <View style={[s.mxTag, { backgroundColor: '#F97316' }]}><Text style={[s.mxTagText, { color: '#fff' }]}>★ {r.toFixed(1)}</Text></View>
+        ) : kind ? (
+          <View style={s.mxTag}><Text style={s.mxTagText}>{kind.toUpperCase()}</Text></View>
+        ) : null}
+        <Text style={[s.mxName, { fontSize: 20, lineHeight: 22 }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>{nameOf(a)}</Text>
+      </Photo>
+      <TicketTear pageColor={t.bg} lineColor="rgba(255,255,255,0.16)" inset={10} />
+      <View style={[s.mxStub, s.mxRow]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{[placeOf(a), durationOf(a)].filter(Boolean).join(' · ')}</Text>
+          <Text style={[s.mxPrice, { color: t.ink }]} numberOfLines={1}>{priceOf(a) || ''}</Text>
+        </View>
+        <GoDot />
+      </View>
+    </Pressable>
+  );
+}
+
+function WideTicket({ a, t }: { a: any; t: Theme }) {
+  return (
+    <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxWide, { backgroundColor: t.surface }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
+      <Photo a={a} art={artOf(a)} style={s.mxWidePhoto}>
+        <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.78)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
+        <Text style={[s.mxName, { fontSize: 27, lineHeight: 29 }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{nameOf(a)}</Text>
+      </Photo>
+      <TicketTear pageColor={t.bg} lineColor="rgba(255,255,255,0.16)" />
+      <View style={[s.mxStub, s.mxRow, { paddingHorizontal: 14 }]}>
+        <View style={{ flex: 1, gap: 2 }}>
+          {whenOf(a) ? <Text style={s.mxWhen} numberOfLines={1}>{whenOf(a)}</Text> : null}
+          {placeOf(a) ? <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{placeOf(a)}</Text> : null}
+        </View>
+        <Text style={[s.mxPrice, { color: t.ink, marginRight: 10 }]}>{priceOf(a) || ''}</Text>
+        <GoDot />
+      </View>
+    </Pressable>
+  );
+}
+
+function MixHeader({ title, sub, t }: { title: string; sub?: string; t: Theme }) {
+  return (
+    <View style={s.mxHead}>
+      <Text style={[s.mxHeadTitle, { color: t.ink }]}>{title}</Text>
+      {sub ? <Text style={[s.mxHeadSub, { color: t.muted }]}>{sub}</Text> : null}
+    </View>
+  );
+}
+
+function AdventureMix({ items, t, playFeatured }: { items: any[]; t: Theme; playFeatured?: boolean }) {
+  const { featured, weekend, grid, falls } = useMemo(() => {
+    // Featured: the best-scoring listing with a striking photo (commissioned art first).
+    const ranked = rankStriking(items);
+    const featured = ranked[0];
+    const rest = items.filter((a) => a !== featured);
+    const falls = rest.filter((a) => WATERFALL.test(titleOf(a)));
+    const others = rest.filter((a) => !falls.includes(a));
+    const isWeekend = (a: any) => daysOf(a).some((d) => d === 5 || d === 6 || d === 0);
+    const weekend = others.filter(isWeekend).slice(0, 6);
+    const grid = others.filter((a) => !weekend.includes(a));
+    // A rail of one is not a rail: fold a lone waterfall into the grid.
+    return falls.length >= 2 ? { featured, weekend, grid, falls } : { featured, weekend, grid: [...grid, ...falls], falls: [] };
+  }, [items]);
+
+  const rail = (list: any[], render: (a: any) => React.ReactNode) => (
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast" contentContainerStyle={s.mxRail}>
+      {list.map(render)}
+    </ScrollView>
+  );
+
+  return (
+    <View>
+      {featured ? <View style={{ paddingHorizontal: 16, paddingTop: 6 }}><Featured a={featured} t={t} play={playFeatured} /></View> : null}
+
+      {weekend.length > 0 && (
+        <>
+          <MixHeader title="Leaving this weekend" t={t} />
+          {rail(weekend, (a) => <MiniTicket key={a._id} a={a} t={t} />)}
+        </>
+      )}
+
+      {grid.length > 0 && (
+        <>
+          <MixHeader title="More to explore" sub="Peaks, forts, hill towns and more" t={t} />
+          <View style={s.mxGridWrap}>
+            {grid.map((a) => <View key={a._id} style={s.cell}><GridTicket a={a} t={t} /></View>)}
+          </View>
+        </>
+      )}
+
+      {falls.length > 0 && (
+        <>
+          <MixHeader title="Waterfall treks" sub="Best June to October, in full monsoon" t={t} />
+          {rail(falls, (a) => <WideTicket key={a._id} a={a} t={t} />)}
+        </>
+      )}
+    </View>
   );
 }
 
@@ -536,13 +773,41 @@ export function ThemedCategoryView({
   const spotIds = new Set(spot.map((a) => a._id));
   const rest = shown.filter((a) => !spotIds.has(a._id));
   const twoUp = TWO_UP.includes(t.card);
+  // The adventure page browses as a mixed layout, filtered or not; a search, or
+  // too few results to fill it, shows the same compact tickets as a grid.
+  const mixed = t.card === 'poster' && !query && shown.length >= 5;
+  const deck = useMemo(
+    () => (t.card === 'poster' ? rankStriking(items).slice(1).filter((a) => artOf(a)).slice(0, 3) : []),
+    [t.card, items],
+  );
+  // The featured card sits under the hero; its clip plays only until it is
+  // scrolled away (a state change only when that flips, not on every frame).
+  const videoAllowed = useHeroVideoAllowed();
+  const [featuredOnScreen, setFeaturedOnScreen] = useState(true);
+  const onScreenRef = useRef(true);
+  const onPageScroll = (e: any) => {
+    const vis = e.nativeEvent.contentOffset.y < 700;
+    if (vis !== onScreenRef.current) { onScreenRef.current = vis; setFeaturedOnScreen(vis); }
+  };
   const [h1, h2] = t.headline[0] ? t.headline : [title, ''];
   // On the photo the eyebrow needs a light colour; fresh's own accent2 is near-black.
   const eyeColor = t.dark ? t.accent : t.card === 'fresh' ? '#FDBA74' : t.accent2;
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} showsVerticalScrollIndicator={false} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: 40 }}>
+    <ScrollView style={{ backgroundColor: t.bg }} showsVerticalScrollIndicator={false} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: 40 }} onScroll={mixed ? onPageScroll : undefined} scrollEventThrottle={100}>
       {/* Hero */}
+      {deck.length === 3 ? (
+        <HeroDeck
+          cards={deck}
+          t={t}
+          eyebrow={t.eyebrow}
+          h1={h1}
+          h2={h2}
+          sub={t.headline[0] ? `${title} · ${subtitle}` : subtitle}
+          count={total > 0 ? `${total.toLocaleString('en-IN')} ${query ? 'matches' : 'experiences'}` : null}
+          onBack={onBack}
+        />
+      ) : (
       <View style={s.hero}>
         <Image source={{ uri: image }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" />
         <LinearGradient colors={t.heroGrad} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
@@ -564,6 +829,7 @@ export function ThemedCategoryView({
           ) : null}
         </View>
       </View>
+      )}
 
       {/* Sub-categories (groups) or quick filters (single categories) */}
       {subChips?.length ? (
@@ -592,6 +858,18 @@ export function ThemedCategoryView({
 
       {loading ? (
         <SkeletonCardGrid padded />
+      ) : mixed ? (
+        <>
+          {filter != null && filters[filter] ? (
+            <Text style={[s.secTitle, { color: t.ink }]}>{filters[filter].label}</Text>
+          ) : null}
+          <AdventureMix items={shown} t={t} playFeatured={videoAllowed && featuredOnScreen} />
+          {hasMore ? (
+            <Pressable onPress={onLoadMore} disabled={loadingMore} style={[s.more, { borderColor: t.accent }]} accessibilityRole="button">
+              {loadingMore ? <ActivityIndicator color={t.accent} /> : <Text style={[s.moreText, { color: t.accent }]}>Show more</Text>}
+            </Pressable>
+          ) : null}
+        </>
       ) : (
         <>
           {spot.length ? (
@@ -716,6 +994,62 @@ const s = StyleSheet.create({
 
   // poster (adventure)
   poster: { height: 360, borderRadius: 24, overflow: 'hidden', justifyContent: 'space-between', backgroundColor: '#171B22' },
+  // Hero deck
+  deckHero: { paddingTop: 64, paddingBottom: 18, overflow: 'hidden' },
+  deckGlow: { position: 'absolute', left: -60, right: -60, top: 180, height: 320, borderRadius: 400 },
+  deckText: { paddingHorizontal: 20, alignItems: 'center' },
+  deck: { height: DECK_H + 40, marginTop: 24, alignItems: 'center', justifyContent: 'center' },
+  deckCard: {
+    position: 'absolute', width: DECK_W, height: DECK_H, borderRadius: 22, overflow: 'hidden',
+    borderWidth: 3, borderColor: '#FFFFFF', backgroundColor: '#1f2937',
+    shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 14, shadowOffset: { width: 0, height: 10 },
+  },
+  deckPrice: { position: 'absolute', top: 8, right: 8, backgroundColor: '#F97316', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3 },
+  deckPriceText: { color: '#fff', fontSize: 11, fontWeight: '800' },
+  deckName: {
+    position: 'absolute', left: 10, right: 10, bottom: 10, color: '#FFE135', fontFamily: fonts.display, fontSize: 20, lineHeight: 22, letterSpacing: 0.3,
+    textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 },
+  },
+
+  // Mixed adventure layout
+  mxFeat: { height: 470, borderRadius: 28, overflow: 'hidden', backgroundColor: '#1f2937', shadowColor: '#F97316', shadowOpacity: 0.35, shadowRadius: 22, shadowOffset: { width: 0, height: 14 }, elevation: 6 },
+  mxFeatChip: { position: 'absolute', top: 16, left: 16, backgroundColor: '#F97316', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  mxFeatChipText: { color: '#fff', fontSize: 10.5, fontWeight: '800', letterSpacing: 1.6 },
+  mxFeatBody: { position: 'absolute', left: 18, right: 18, bottom: 18, gap: 8 },
+  mxFeatName: {
+    color: '#FFE135', fontFamily: fonts.display, fontSize: 50, lineHeight: 52, letterSpacing: 0.4,
+    textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 3 },
+  },
+  mxFeatLine: { color: 'rgba(255,255,255,0.9)', fontSize: 14, lineHeight: 20, fontWeight: '500' },
+  mxFeatRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6 },
+  mxFeatPrice: { color: '#fff', fontSize: 26, fontWeight: '900' },
+  mxFeatFrom: { color: 'rgba(255,255,255,0.65)', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
+  mxBook: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 46, paddingHorizontal: 20, borderRadius: 999, backgroundColor: '#F97316' },
+  mxBookText: { color: '#fff', fontSize: 15, fontWeight: '800' },
+  mxHead: { paddingHorizontal: 16, marginTop: 34, marginBottom: 12, gap: 2 },
+  mxHeadTitle: { fontSize: 20, fontWeight: '900', letterSpacing: -0.3 },
+  mxHeadSub: { fontSize: 13 },
+  mxRail: { gap: 12, paddingHorizontal: 16, paddingBottom: 4 },
+  mxMini: { width: 156, borderRadius: 20, overflow: 'hidden' },
+  mxMiniPhoto: { height: 168, justifyContent: 'flex-end' },
+  mxGrid: { borderRadius: 20, overflow: 'hidden' },
+  mxGridPhoto: { height: 196, justifyContent: 'flex-end' },
+  mxGridWrap: { paddingHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
+  mxWide: { width: 286, borderRadius: 22, overflow: 'hidden' },
+  mxWidePhoto: { height: 168, justifyContent: 'flex-end' },
+  mxName: {
+    marginHorizontal: 12, marginBottom: 10, color: '#FFE135', fontFamily: fonts.display, letterSpacing: 0.3,
+    textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 6, textShadowOffset: { width: 0, height: 2 },
+  },
+  mxTag: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4 },
+  mxTagText: { color: '#111827', fontSize: 10, fontWeight: '800', letterSpacing: 1.4 },
+  mxStub: { paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12, gap: 3 },
+  mxWhen: { color: '#FB923C', fontSize: 10.5, fontWeight: '800', letterSpacing: 1.2 },
+  mxPlace: { fontSize: 12 },
+  mxRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  mxPrice: { fontSize: 16, fontWeight: '900' },
+  mxGo: { width: 30, height: 30, borderRadius: 15, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center' },
+
   posterTop: { flexDirection: 'row', alignItems: 'center', padding: 14 },
   neon: { borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, backgroundColor: 'rgba(0,0,0,0.4)' },
   neonText: { fontSize: 11, fontWeight: '900', letterSpacing: 1 },

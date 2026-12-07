@@ -29,6 +29,7 @@ import { assignDealClips } from '../../lib/dealClips';
 import { assignDealArt } from '../../lib/dealArt';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { Skeleton } from '../ui/Skeleton';
+import { TicketTear } from '../ui/TicketTear';
 
 /**
  * Holds a rail's space while its data loads. Rails used to render nothing
@@ -124,7 +125,10 @@ export function CardVideo({ uri }: { uri: string }) {
   );
 }
 
-/** Shared photo card: image, scrim, and whatever overlay the rail supplies. */
+/**
+ * Boarding-pass deal card: the photo on top (with its badges), a torn ticket
+ * edge, and the stub the rail supplies underneath.
+ */
 function OverlayCard({
   image, video, onPress, children, topLeft, topRight,
 }: {
@@ -136,22 +140,24 @@ function OverlayCard({
   topLeft?: React.ReactNode;
   topRight?: React.ReactNode;
 }) {
+  const { isDarkMode, themeColors } = useTheme();
   return (
-    <Pressable style={({ pressed }) => [styles.card, pressed && { opacity: 0.9 }]} onPress={onPress}>
-      {image ? (
-        <Image source={typeof image === 'number' ? image : { uri: sizedImageUrl(image, CARD_W) }} style={StyleSheet.absoluteFillObject} contentFit="cover"
-          transition={200} cachePolicy="memory-disk" />
-      ) : (
-        <View style={[StyleSheet.absoluteFill, styles.cardPh]} />
-      )}
-      {!!video && <CardVideo uri={video} />}
-      {/* Scrim over the bottom 62%, matching the web gradient stops. */}
-      <LinearGradient
-        colors={['transparent', 'rgba(0,0,0,0.45)', 'rgba(0,0,0,0.85)']}
-        style={styles.scrim}
-      />
-      {topLeft}
-      {topRight}
+    <Pressable
+      style={({ pressed }) => [styles.card, isDarkMode && styles.cardDark, pressed && { opacity: 0.9 }]}
+      onPress={onPress}
+    >
+      <View style={styles.cardPhoto}>
+        {image ? (
+          <Image source={typeof image === 'number' ? image : { uri: sizedImageUrl(image, CARD_W) }} style={StyleSheet.absoluteFillObject} contentFit="cover"
+            transition={200} cachePolicy="memory-disk" />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.cardPh]} />
+        )}
+        {!!video && <CardVideo uri={video} />}
+        {topLeft}
+        {topRight}
+      </View>
+      <TicketTear pageColor={themeColors.background} lineColor={isDarkMode ? 'rgba(255,255,255,0.18)' : undefined} />
       <View style={styles.cardBody}>{children}</View>
     </Pressable>
   );
@@ -466,6 +472,8 @@ export function TrekkingRail() {
 
 // ── Sea, sand, savings (last-minute deals) ──────────────────────────────
 export function ValueDealsRail() {
+  const { isDarkMode } = useTheme();
+  const ink = isDarkMode ? '#F9FAFB' : '#111827';
   const [deals, setDeals] = useState<any[] | null>(null);
 
   useEffect(() => {
@@ -526,19 +534,21 @@ export function ValueDealsRail() {
                 </View>
               ) : null}
             >
-              {!!p.dealDestination && (
-                <Text style={styles.place} numberOfLines={1}>{p.dealDestination}</Text>
-              )}
-              <Text style={styles.title} numberOfLines={2}>{p.title}</Text>
-              {p.duration?.nights ? (
-                <Text style={styles.meta}>{p.duration.nights}N / {p.duration.days}D</Text>
-              ) : null}
+              {/* The stub: where and how long, then the price and a go arrow. */}
+              <Text style={styles.place} numberOfLines={1}>
+                {[p.dealDestination, p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null]
+                  .filter(Boolean).join(' · ').toUpperCase()}
+              </Text>
+              <Text style={[styles.title, { color: ink }]} numberOfLines={2}>{p.title}</Text>
               <View style={styles.priceRow}>
-                <View>
+                <View style={{ flexShrink: 1 }}>
                   {hasDiscount && <Text style={styles.strike}>₹{inr(mrp)}</Text>}
-                  <Text style={[styles.price, hasDiscount && { color: '#86EFAC' }]}>
-                    ₹{inr(sell)}<Text style={styles.per}>/person</Text>
+                  <Text style={[styles.price, { color: ink }]} numberOfLines={1}>
+                    ₹{inr(sell)}<Text style={styles.per}> /person</Text>
                   </Text>
+                </View>
+                <View style={styles.goArrow}>
+                  <Ionicons name="arrow-forward" size={15} color="#fff" />
                 </View>
               </View>
             </OverlayCard>
@@ -558,10 +568,15 @@ const styles = StyleSheet.create({
   section: { paddingTop: 36, paddingBottom: 4 },
   rail: { gap: RAIL_GAP, paddingHorizontal: spacing.lg },
 
-  card: { width: CARD_W, height: CARD_H, borderRadius: 16, overflow: 'hidden', backgroundColor: '#e5e7eb' },
+  card: {
+    width: CARD_W, borderRadius: 20, overflow: 'hidden', backgroundColor: '#fff',
+    borderWidth: 1, borderColor: 'rgba(229,231,235,0.8)',
+    shadowColor: '#000', shadowOpacity: 0.1, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3,
+  },
+  cardDark: { backgroundColor: '#111827', borderColor: '#1F2937' },
+  cardPhoto: { height: Math.round(CARD_W * 1.05), overflow: 'hidden', backgroundColor: '#e5e7eb' },
   cardPh: { backgroundColor: '#e5e7eb' },
-  scrim: { position: 'absolute', left: 0, right: 0, bottom: 0, height: '62%' },
-  cardBody: { position: 'absolute', left: 10, right: 10, bottom: 10 },
+  cardBody: { paddingHorizontal: 12, paddingTop: 2, paddingBottom: 12 },
 
   badge: {
     position: 'absolute', top: 10, left: 10, flexDirection: 'row', alignItems: 'center', gap: 4,
@@ -569,19 +584,16 @@ const styles = StyleSheet.create({
   },
   badgeText: { color: '#fff', fontSize: 9, fontWeight: fontWeight.semibold, letterSpacing: 0.5 },
   discountPill: {
-    position: 'absolute', top: 10, right: 10, backgroundColor: '#22C55E',
-    borderRadius: 6, paddingHorizontal: 6, paddingVertical: 3,
+    position: 'absolute', top: 10, right: 10, backgroundColor: '#EF4444',
+    borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3,
   },
-  discountText: { color: '#fff', fontSize: 9, fontWeight: fontWeight.bold },
+  discountText: { color: '#fff', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 },
 
-  place: { color: 'rgba(255,255,255,0.8)', fontSize: 10, marginBottom: 1 },
-  title: { color: '#fff', fontSize: 12.5, fontWeight: fontWeight.bold, lineHeight: 16, marginBottom: 3 },
-  meta: { color: 'rgba(255,255,255,0.8)', fontSize: 10 },
-  priceRow: {
-    flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between',
-    marginTop: 6, paddingTop: 6, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.15)',
-  },
-  strike: { color: 'rgba(255,255,255,0.6)', fontSize: 9, textDecorationLine: 'line-through', marginBottom: 1 },
-  price: { color: '#fff', fontSize: 14, fontWeight: fontWeight.bold },
-  per: { color: 'rgba(255,255,255,0.7)', fontSize: 9, fontWeight: fontWeight.normal },
+  place: { color: '#EA580C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
+  title: { fontSize: 13.5, fontWeight: fontWeight.bold, lineHeight: 18, minHeight: 36 },
+  priceRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8, marginTop: 10 },
+  strike: { color: '#9CA3AF', fontSize: 10.5, textDecorationLine: 'line-through', marginBottom: 1 },
+  price: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
+  per: { color: '#6B7280', fontSize: 10, fontWeight: fontWeight.normal },
+  goArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center' },
 });

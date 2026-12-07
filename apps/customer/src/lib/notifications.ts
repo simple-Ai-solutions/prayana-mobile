@@ -46,6 +46,9 @@ export const useNotificationStore = create<Store>((set) => ({
 }));
 
 export async function refreshUnread() {
+  // No Firebase user yet (still restoring at launch, or signed out): the call
+  // would go without a token and come back 401, which Expo shows as an error.
+  if (!auth.currentUser) return;
   try {
     const res = await notificationsAPI.unreadCount();
     const n = res?.data?.count ?? res?.count;
