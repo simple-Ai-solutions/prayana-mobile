@@ -9,13 +9,16 @@ import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import { router } from 'expo-router';
 import { toggleSaved, useIsSaved } from '../../lib/savedActivities';
+import { togglePlace, useIsPlaceSaved, type PlaceToSave } from '../../lib/savedPlaces';
 
 const SAVED = '#F43F5E';
 const DOTS = 8;
 
 export function HeartButton({
-  id, size = 18, style, plain = false, color = '#fff',
+  id, size = 18, style, plain = false, color = '#fff', place,
 }: {
+  /** Save a place to Favourites instead of an activity to the Wishlist. */
+  place?: PlaceToSave;
   id: string;
   size?: number;
   /** Position and size of the round button (absolute placement goes here). */
@@ -25,12 +28,14 @@ export function HeartButton({
   /** Outline colour before it is saved; white suits a photo, not a light card. */
   color?: string;
 }) {
-  const saved = useIsSaved(id);
+  const savedActivity = useIsSaved(id);
+  const savedPlace = useIsPlaceSaved(place?.placeId || '');
+  const saved = place ? savedPlace : savedActivity;
   const pop = useRef(new Animated.Value(1)).current;
   const burst = useRef(new Animated.Value(0)).current;
 
   const press = () => {
-    const now = toggleSaved(id);
+    const now = place ? togglePlace(place) : toggleSaved(id);
     if (now) {
       pop.setValue(0.6);
       burst.setValue(0);
@@ -47,10 +52,10 @@ export function HeartButton({
     }
     Toast.show({
       type: now ? 'success' : 'info',
-      text1: now ? 'Saved to Wishlist' : 'Removed',
-      text2: now ? 'Find it under My Wishlist.' : undefined,
+      text1: now ? (place ? 'Saved to Favourites' : 'Saved to Wishlist') : 'Removed',
+      text2: now ? (place ? 'Find it under Profile → Favourites.' : 'Find it under My Wishlist.') : undefined,
       visibilityTime: 1800,
-      onPress: now ? () => { Toast.hide(); router.push('/wishlist' as any); } : undefined,
+      onPress: now ? () => { Toast.hide(); router.push((place ? '/profile/favorites' : '/wishlist') as any); } : undefined,
     });
   };
 
@@ -60,7 +65,7 @@ export function HeartButton({
       onPress={press}
       hitSlop={8}
       accessibilityRole="button"
-      accessibilityLabel={saved ? 'Remove from Wishlist' : 'Save to Wishlist'}
+      accessibilityLabel={place ? (saved ? 'Remove from Favourites' : 'Save to Favourites') : (saved ? 'Remove from Wishlist' : 'Save to Wishlist')}
       accessibilityState={{ selected: saved }}
       style={[plain ? styles.plain : styles.disc, style]}
     >

@@ -25,6 +25,7 @@ import { TrekPosterCard } from './TrekPosterCard';
 import { SectionHeader } from './SectionHeader';
 import { SpotlightCarousel } from './SpotlightCarousel';
 import { TWO_UP_W, RAIL_GAP, SPOTLIGHT_W, usePairSnap } from '../../lib/railLayout';
+import { dealPhoto } from '../../lib/dealPhotos';
 import { assignDealClips } from '../../lib/dealClips';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { Skeleton } from '../ui/Skeleton';
@@ -471,6 +472,19 @@ export function TrekkingRail() {
 
 // ── Sea, sand, savings (last-minute deals) ──────────────────────────────
 
+const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The first day this package can start: today plus its booking notice, and
+ *  not before the season opens. Null once the season has closed. */
+function earliestStart(p: any): Date | null {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + (Number(p?.availability?.advanceBookingDays) || 0));
+  const from = p?.availability?.availableFrom ? new Date(p.availability.availableFrom) : null;
+  const to = p?.availability?.availableTo ? new Date(p.availability.availableTo) : null;
+  const start = from && from > d ? from : d;
+  return to && start > to ? null : start;
+}
+
 /** "Andaman & Nicobar Islands" -> "Andaman": short enough for a card. */
 const shortDest = (d = '') => String(d).split(/\s*&\s*|\s+and\s+/i)[0].replace(/\s+Islands?$/i, '').trim();
 
@@ -535,7 +549,7 @@ export function ValueDealsRail() {
           const pct = p.platformDiscountPercent || 0;
           // Only strike through when there is a genuine markup to discount from.
           const hasDiscount = pct > 0 && mrp > sell;
-          const notice = p.availability?.advanceBookingDays || 0;
+          const start = earliestStart(p);
 
           return (
             <OverlayCard
@@ -543,7 +557,8 @@ export function ValueDealsRail() {
               // The clip's own first frame is the poster, so on mobile data
               // the card still shows the sea-and-sand shot, and on Wi-Fi the
               // clip takes over from it without a visible change.
-              image={clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images)}
+              image={dealPhoto(p.dealDestination, deals.slice(0, i).filter((x) => x.dealDestination === p.dealDestination).length)
+                || (clips[p._id] ? clips[p._id].replace(/\.mp4$/, '.jpg') : primaryImage(p.images))}
               video={canPlay(i) ? clips[p._id] || null : null}
               // Deals route by slug; the trek cards route by _id.
               onPress={() => router.push(`/packages/${encodeURIComponent(p._id)}` as any)}
@@ -563,8 +578,12 @@ export function ValueDealsRail() {
               <Text style={[styles.title, { color: ink }]} numberOfLines={2}>{dealName(p.title, p.dealDestination)}</Text>
               {/* Always takes its line, so cards in the rail stay one height. */}
               <View style={styles.notice}>
-                {notice > 0 && <Ionicons name="time-outline" size={11} color="#6B7280" />}
-                {notice > 0 && <Text style={styles.noticeText} numberOfLines={1}>Book {notice}+ days ahead</Text>}
+                {start && <Ionicons name="calendar-outline" size={11} color="#0D9488" />}
+                {start && (
+                  <Text style={styles.noticeText} numberOfLines={1}>
+                    Go from <Text style={styles.noticeStrong}>{start.getDate()} {MON3[start.getMonth()]}</Text>
+                  </Text>
+                )}
               </View>
               <View style={styles.priceRow}>
                 <View style={{ flexShrink: 1 }}>
@@ -617,6 +636,7 @@ const styles = StyleSheet.create({
   discountBadge: { backgroundColor: '#EF4444' },
   notice: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4, height: 15 },
   noticeText: { color: '#6B7280', fontSize: 11 },
+  noticeStrong: { color: '#0D9488', fontWeight: '700' },
 
   place: { color: '#EA580C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
   title: { fontSize: 13.5, fontWeight: fontWeight.bold, lineHeight: 18, minHeight: 36 },
