@@ -1609,12 +1609,12 @@ export default function BookingFlowScreen() {
   );
 
   // --------------- STEP 3: Contact Details ---------------
+  // A plain View: a KeyboardAvoidingView with flex:1 INSIDE the ScrollView was
+  // capped at the screen's height on Android, so once the traveller cards made
+  // the step taller, "Continue to payment" sat below the fold and could not be
+  // scrolled to. The keyboard is handled around the whole ScrollView instead.
   const renderStep3 = () => (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      style={{ flex: 1 }}
-      keyboardVerticalOffset={100}
-    >
+    <View>
       <View style={styles.stepContent}>
         <Text style={[styles.stepTitle, { color: themeColors.text }]}>Contact Details</Text>
         {otherSlots.length > 0 && (
@@ -1753,7 +1753,7 @@ export default function BookingFlowScreen() {
           />
         </View>
       </View>
-    </KeyboardAvoidingView>
+    </View>
   );
 
   // --------------- STEP 4: Payment & Confirmation ---------------
@@ -1930,15 +1930,22 @@ export default function BookingFlowScreen() {
       {/* Step indicator */}
       {!bookingComplete && <Stepper steps={STEP_LABELS} currentStep={step} />}
 
-      {/* Step content */}
-      <ScrollView
-        ref={scrollRef}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingBottom: 100 }}
+      {/* Step content. The keyboard is handled here, around the scroller: iOS
+          pads it; Android resizes the window itself (adjustResize). */}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? 100 : 0}
       >
-        {stepRenderers[step]()}
-      </ScrollView>
+        <ScrollView
+          ref={scrollRef}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ paddingBottom: 100 }}
+        >
+          {stepRenderers[step]()}
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
