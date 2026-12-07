@@ -13,7 +13,8 @@
 //   fresh     — the five group pages, clean modern cards with sub-chips
 // Every figure on a card is the partner's own: rating, reviews, city, duration
 // and price. Quick filters match words in the listing's own title.
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { activityMarketplaceAPI } from '@prayana/shared-services';
 import { listingPriceNow } from '../../lib/exchangeRates';
 import { View, Text, StyleSheet, Pressable, ActivityIndicator, Platform } from 'react-native';
 import { SkeletonCardGrid } from '../ui/Skeleton';
@@ -521,19 +522,60 @@ function daysLabel(days: number[]): string | null {
   if (order.length === 3 && order.join() === '5,6,0') return 'FRI–SUN';
   return order.map((d) => DAY3[d]).join('/');
 }
-/** "leaves Fri 11 Dec": the next date on its days, after a day's notice. */
-function nextLeave(days: number[]): string | null {
+/** The next departure: its first upcoming date, else the next of its weekdays. */
+function nextDate(a: any): Date | null {
+  const up = Array.isArray(a?.upcomingDates) ? a.upcomingDates : [];
+  for (const iso of up) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
+    if (!m) continue;
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    if (d.getTime() >= new Date().setHours(0, 0, 0, 0)) return d;
+  }
+  const days = daysOf(a);
   if (!days.length) return null;
   const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + 1);
   for (let i = 0; i < 14; i++) {
-    if (days.includes(d.getDay())) return `leaves ${DAY3[d.getDay()][0]}${DAY3[d.getDay()].slice(1).toLowerCase()} ${d.getDate()} ${MONTHS[d.getMonth()]}`;
+    if (days.includes(d.getDay())) return d;
     d.setDate(d.getDate() + 1);
   }
   return null;
 }
+/** "FRI 11 DEC" */
+const dateChip = (d: Date) => `${DAY3[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()].toUpperCase()}`;
+/** "leaves Fri 11 Dec" */
+function nextLeave(a: any): string | null {
+  const d = nextDate(a);
+  return d ? `leaves ${DAY3[d.getDay()][0]}${DAY3[d.getDay()].slice(1).toLowerCase()} ${d.getDate()} ${MONTHS[d.getMonth()]}` : null;
+}
+
+/**
+ * The page's list comes from /activities/global, which carries no schedule.
+ * The trek search does (weeklySchedule, upcomingDates), so fetch it once and
+ * lend those fields to the listings by id. Without it no card can say when
+ * a trek leaves.
+ */
+function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; upcomingDates?: string[] }> {
+  const [map, setMap] = useState<Record<string, any>>({});
+  useEffect(() => {
+    if (!enabled) return;
+    let alive = true;
+    activityMarketplaceAPI
+      .searchActivities({ category: 'Trekking', limit: 60, page: 1 } as any)
+      .then((r: any) => {
+        const list: any[] = r?.data || r?.activities || [];
+        const m: Record<string, any> = {};
+        list.forEach((a) => { if (a?._id) m[String(a._id)] = { weeklySchedule: a.weeklySchedule, upcomingDates: a.upcomingDates }; });
+        if (alive) setMap(m);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [enabled]);
+  return map;
+}
 const artOf = (a: any) => (isTrekking(a) ? trekArtFor(a)?.poster || trekLocalArt(a) : null);
 const nameOf = (a: any) => (posterName(titleOf(a), isTrekking(a)).name || titleOf(a)).toUpperCase();
 const placeOf = (a: any) => regionOf(a, isTrekking(a)) || cityOf(a);
+const shortPlace = (a: any) => String(placeOf(a) || '').split(',')[0].trim();
 const whenOf = (a: any) => [daysLabel(daysOf(a)), durationOf(a)?.toUpperCase()].filter(Boolean).join(' · ');
 
 /** Listings with a striking photo (commissioned or bundled art) first, then by score. */
@@ -607,7 +649,7 @@ function Featured({ a, t, play }: { a: any; t: Theme; play?: boolean }) {
   // The one clip on this page: only the featured trek, only while it is on
   // screen and the phone allows it (see videoPolicy). The photo stays under it.
   const clip = play && isTrekking(a) ? trekArtFor(a)?.video : null;
-  const line = [placeOf(a), durationOf(a), nextLeave(daysOf(a))].filter(Boolean).join(' · ');
+  const line = [placeOf(a), durationOf(a), nextLeave(a)].filter(Boolean).join(' · ');
   return (
     <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxFeat, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
       <Photo a={a} art={artOf(a)} style={StyleSheet.absoluteFill} />
@@ -643,25 +685,32 @@ function MiniTicket({ a, t }: { a: any; t: Theme }) {
   );
 }
 
-function GridTicket({ a, t }: { a: any; t: Theme }) {
+function GridTicket({ a, t, photoH = 196 }: { a: any; t: Theme; photoH?: number }) {
+  // The chip says something worth knowing: the next departure, else the
+  // rating, else how long it is. ("TREK" on a treks page said nothing.)
+  const next = nextDate(a);
   const r = ratingOf(a);
-  const kind = posterName(titleOf(a), isTrekking(a)).kind;
+  const chip = next ? dateChip(next) : r ? `★ ${r.toFixed(1)}` : durationOf(a)?.toUpperCase() || null;
+  const name = nameOf(a);
+  const size = name.length > 14 ? 17 : 20;
   return (
     <Pressable onPress={() => open(a)} style={({ pressed }) => [s.mxGrid, { backgroundColor: t.surface }, pressed && s.pressed]} accessibilityRole="button" accessibilityLabel={titleOf(a)}>
-      <Photo a={a} art={artOf(a)} style={s.mxGridPhoto}>
-        <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.78)']} locations={[0.45, 1]} style={StyleSheet.absoluteFill} />
-        {r ? (
-          <View style={[s.mxTag, { backgroundColor: '#F97316' }]}><Text style={[s.mxTagText, { color: '#fff' }]}>★ {r.toFixed(1)}</Text></View>
-        ) : kind ? (
-          <View style={s.mxTag}><Text style={s.mxTagText}>{kind.toUpperCase()}</Text></View>
+      <Photo a={a} art={artOf(a)} style={[s.mxGridPhoto, { height: photoH }]}>
+        <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.8)']} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
+        {chip ? (
+          <View style={[s.mxTag, next && { backgroundColor: '#F97316' }]}>
+            <Text style={[s.mxTagText, next && { color: '#fff' }]}>{chip}</Text>
+          </View>
         ) : null}
-        <Text style={[s.mxName, { fontSize: 20, lineHeight: 22 }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>{nameOf(a)}</Text>
+        <Text style={[s.mxName, { fontSize: size, lineHeight: size + 2 }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{name}</Text>
       </Photo>
       <TicketTear pageColor={t.bg} lineColor="rgba(255,255,255,0.16)" inset={10} />
       <View style={[s.mxStub, s.mxRow]}>
         <View style={{ flex: 1 }}>
-          <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{[placeOf(a), durationOf(a)].filter(Boolean).join(' · ')}</Text>
-          <Text style={[s.mxPrice, { color: t.ink }]} numberOfLines={1}>{priceOf(a) || ''}</Text>
+          {shortPlace(a) ? <Text style={[s.mxPlace, { color: t.muted }]} numberOfLines={1}>{shortPlace(a)}</Text> : null}
+          <Text style={[s.mxPrice, { color: t.ink }]} numberOfLines={1}>
+            {priceOf(a) || ''}<Text style={[s.mxPer, { color: t.muted }]}>{priceOf(a) ? ' /person' : ''}</Text>
+          </Text>
         </View>
         <GoDot />
       </View>
@@ -733,8 +782,16 @@ function AdventureMix({ items, t, playFeatured }: { items: any[]; t: Theme; play
       {grid.length > 0 && (
         <>
           <MixHeader title="More to explore" sub="Peaks, forts, hill towns and more" t={t} />
-          <View style={s.mxGridWrap}>
-            {grid.map((a) => <View key={a._id} style={s.cell}><GridTicket a={a} t={t} /></View>)}
+          {/* Two columns of staggered heights, so the grid flows instead of
+              lining up like a table: left starts tall, right starts short. */}
+          <View style={s.mxMasonry}>
+            {[0, 1].map((c) => (
+              <View key={c} style={s.mxCol}>
+                {grid.filter((_, i) => i % 2 === c).map((a, j) => (
+                  <GridTicket key={a._id} a={a} t={t} photoH={(j + c) % 2 === 0 ? 236 : 172} />
+                ))}
+              </View>
+            ))}
           </View>
         </>
       )}
@@ -762,13 +819,18 @@ export function ThemedCategoryView({
   subChips?: { label: string; value: string; active: boolean; onPress: () => void }[];
 }) {
   const t = THEMES[theme];
+  const trekDates = useTrekDates(t.card === 'poster');
+  const dated = useMemo(
+    () => items.map((a) => (trekDates[String(a?._id)] ? { ...a, ...trekDates[String(a._id)] } : a)),
+    [items, trekDates],
+  );
   const [filter, setFilter] = useState<number | null>(null);
   const snap = usePairSnap(FULL_W + RAIL_GAP);
   const Card = CARDS[t.card];
 
   // Only offer filters that match something on the page.
-  const filters = useMemo(() => t.filters.filter((f) => items.some((a) => f.match.test(titleOf(a)))), [t, items]);
-  const shown = useMemo(() => (filter == null || !filters[filter] ? items : items.filter((a) => filters[filter].match.test(titleOf(a)))), [items, filters, filter]);
+  const filters = useMemo(() => t.filters.filter((f) => dated.some((a) => f.match.test(titleOf(a)))), [t, dated]);
+  const shown = useMemo(() => (filter == null || !filters[filter] ? dated : dated.filter((a) => filters[filter].match.test(titleOf(a)))), [dated, filters, filter]);
   const spot = useMemo(() => (query ? [] : [...shown].filter((a) => ratingOf(a) >= 4 && imgOf(a)).sort((x, y) => score(y) - score(x)).slice(0, 5)), [shown, query]);
   const spotIds = new Set(spot.map((a) => a._id));
   const rest = shown.filter((a) => !spotIds.has(a._id));
@@ -777,8 +839,8 @@ export function ThemedCategoryView({
   // too few results to fill it, shows the same compact tickets as a grid.
   const mixed = t.card === 'poster' && !query && shown.length >= 5;
   const deck = useMemo(
-    () => (t.card === 'poster' ? rankStriking(items).slice(1).filter((a) => artOf(a)).slice(0, 3) : []),
-    [t.card, items],
+    () => (t.card === 'poster' ? rankStriking(dated).slice(1).filter((a) => artOf(a)).slice(0, 3) : []),
+    [t.card, dated],
   );
   // The featured card sits under the hero; its clip plays only until it is
   // scrolled away (a state change only when that flips, not on every frame).
@@ -1034,7 +1096,9 @@ const s = StyleSheet.create({
   mxMiniPhoto: { height: 168, justifyContent: 'flex-end' },
   mxGrid: { borderRadius: 20, overflow: 'hidden' },
   mxGridPhoto: { height: 196, justifyContent: 'flex-end' },
-  mxGridWrap: { paddingHorizontal: 16, flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
+  mxMasonry: { paddingHorizontal: 16, flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  mxCol: { flex: 1, gap: 12 },
+  mxPer: { fontSize: 11, fontWeight: '500' },
   mxWide: { width: 286, borderRadius: 22, overflow: 'hidden' },
   mxWidePhoto: { height: 168, justifyContent: 'flex-end' },
   mxName: {
