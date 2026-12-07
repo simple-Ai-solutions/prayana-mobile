@@ -575,7 +575,18 @@ function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; 
 const artOf = (a: any) => (isTrekking(a) ? trekArtFor(a)?.poster || trekLocalArt(a) : null);
 const nameOf = (a: any) => (posterName(titleOf(a), isTrekking(a)).name || titleOf(a)).toUpperCase();
 const placeOf = (a: any) => regionOf(a, isTrekking(a)) || cityOf(a);
-const shortPlace = (a: any) => String(placeOf(a) || '').split(',')[0].trim();
+/**
+ * The place, short ("Kodaikanal, Tamil Nadu" -> "Kodaikanal"). Vendors' city
+ * fields sometimes hold an address fragment instead ("First Floor", a map plus
+ * code like "WMCJ+548", a boarding point): skip those for the state, else nothing.
+ */
+const NOT_A_PLACE = /\+[A-Z0-9]|\bfloor\b|\broad\b|\brd\b|\bstation\b|\bstand\b|\bmajestic\b|\bshop\b|\d/i;
+const shortPlace = (a: any) => {
+  const first = String(placeOf(a) || '').split(',')[0].trim();
+  if (first && !NOT_A_PLACE.test(first)) return first;
+  const state = String(a?.location?.state || '').trim();
+  return state && !NOT_A_PLACE.test(state) ? state : '';
+};
 const whenOf = (a: any) => [daysLabel(daysOf(a)), durationOf(a)?.toUpperCase()].filter(Boolean).join(' · ');
 
 /** Listings with a striking photo (commissioned or bundled art) first, then by score. */
