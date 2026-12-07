@@ -38,6 +38,7 @@ import {
 import { bookingAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { goBack } from '../../lib/goBack';
+import { BookingTripPass, isUpcomingTrip } from '../../components/bookings/BookingTripPass';
 
 // ===== Types =====
 
@@ -621,6 +622,9 @@ export default function BookingDetailScreen() {
           )}
           <PartnerPointBadge bookedVia={booking.bookedVia} style={{ marginTop: spacing.sm }} />
         </View>
+
+        {/* Trip pass: pickup, countdown, packing list, help, reminders (upcoming trips only) */}
+        {isUpcomingTrip(booking) && <BookingTripPass booking={booking} pageColor={themeColors.background} />}
 
         {/* Activity Info Card */}
         <Card style={[styles.sectionCard, { backgroundColor: themeColors.card }]} padding="sm">
