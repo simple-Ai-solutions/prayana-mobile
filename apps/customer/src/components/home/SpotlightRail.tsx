@@ -227,7 +227,7 @@ async function cabSpot(): Promise<Spot> {
     key: 'cabs',
     kind: 'Outstation cabs',
     accent: '#EAB308',
-    image: 'https://prayanaai.com/self-drive/road-05.jpg',
+    image: 'https://prayanaai.com/self-drive/road-16.jpg',
     name: 'Road trip this weekend?',
     line: 'Intercity cabs with a driver · fare shown upfront',
     live: null,
