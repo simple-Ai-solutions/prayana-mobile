@@ -23,6 +23,7 @@ import {
 } from 'lucide-react-native';
 import { useTheme, fonts } from '@prayana/shared-ui';
 import { trekArtFor, trekLocalArt } from '../../lib/trekArt';
+import { coverPhotoFor } from '../../lib/coverPhotos';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { Dimensions } from 'react-native';
 import { RAIL_GAP, RAIL_PAD, TWO_UP_W } from '../../lib/railLayout';
@@ -74,7 +75,7 @@ export function TrekPosterCard({ activity, video, onPress, width = POSTER_CARD_W
   const trek = isTrekking(activity);
   const seed = hashOf(String(activity._id || activity.title || ''));
   const art = trek ? trekArtFor(activity) : null;
-  const imageUrl = art?.poster || primaryImage(activity.images);
+  const imageUrl = art?.poster || coverPhotoFor(activity) || primaryImage(activity.images);
   // A bundled rich still, for treks without commissioned art.
   const localArt = trek && !art?.poster ? trekLocalArt(activity) : null;
 

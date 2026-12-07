@@ -32,7 +32,7 @@ import {
   useTheme,
   fonts,
 } from '@prayana/shared-ui';
-import { activityMarketplaceAPI, makeAPICall } from '@prayana/shared-services';
+import { activityMarketplaceAPI, makeAPICall, bookingAPI } from '@prayana/shared-services';
 import { useRequireAuth } from '../../lib/useRequireAuth';
 import { trackRecentlyViewed } from '../../lib/recentlyViewedActivities';
 import { SPOTLIGHT_W } from '../../lib/railLayout';
@@ -404,6 +404,25 @@ function DepartureChip({ activityId, date, iso, selected, onPick, cardStyle }: {
       ) : null}
     </TouchableOpacity>
   );
+}
+
+/**
+ * What one person really pays (trek price + GST + fees), asked of the server
+ * so it is right whatever the pricing rules are. Shown under the per-person
+ * price so the total at checkout is no surprise.
+ */
+function OneTravellerTotal({ activityId, iso, base }: { activityId: string; iso: string | null; base: number }) {
+  const [total, setTotal] = useState<number | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (bookingAPI as any)
+      .calculateBreakdown({ activityId, adults: 1, children: 0, date: iso || undefined })
+      .then((r: any) => { const t = (r?.data || r)?.totalPayable; if (alive && Number.isFinite(t)) setTotal(t); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [activityId, iso]);
+  if (total == null || Math.round(total) <= Math.round(base)) return null;
+  return <Text style={styles.bottomTotal} numberOfLines={1}>{formatCurrency(total)} incl. GST & fees</Text>;
 }
 
 /** "· 4 seats left" for the picked date in the book bar, when seats are low. */
@@ -1048,11 +1067,15 @@ export default function ActivityDetailScreen() {
 
           {/* Description */}
           <Section title={trek ? 'About this trek' : 'About'}>
+            {/* Collapsed: the first paragraph only. Clipping the whole text left
+                a stray "…" line where the blank line after it fell. */}
             <Text
               style={[styles.descText, { color: themeColors.textSecondary }]}
               numberOfLines={descExpanded ? undefined : DESCRIPTION_PREVIEW_LINES + 1}
             >
-              {activity.description || 'No description available.'}
+              {descExpanded
+                ? activity.description || 'No description available.'
+                : String(activity.description || 'No description available.').split(/\n\s*\n/)[0].trim()}
             </Text>
             {activity.description && activity.description.length > 150 && (
               <TouchableOpacity onPress={() => setDescExpanded(!descExpanded)} hitSlop={8}>
@@ -1394,6 +1417,7 @@ export default function ActivityDetailScreen() {
             ) : (
               <Text style={[styles.bottomPriceLabel, { color: themeColors.textTertiary }]}>Starting price</Text>
             )}
+            {!affiliateDeepLink && <OneTravellerTotal activityId={String(activity._id)} iso={departureISO.current} base={basePrice} />}
             {!!picked && <PickedSeats activityId={String(activity._id)} iso={departureISO.current} />}
           </View>
           <TouchableOpacity
@@ -1584,6 +1608,7 @@ const styles = StyleSheet.create({
   dateMonth: { fontSize: 12, fontFamily: fonts.semibold },
   dateSeats: { fontSize: 10.5, fontFamily: fonts.bold, marginTop: 2 },
   bottomSeats: { fontSize: 11.5, fontFamily: fonts.bold, color: '#DC2626', marginTop: 1 },
+  bottomTotal: { fontSize: 11.5, color: '#6B7280', marginTop: 1 },
 
   // Highlights as tiles
   hlGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

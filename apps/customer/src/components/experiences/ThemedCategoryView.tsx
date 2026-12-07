@@ -26,6 +26,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path } from 'react-native-svg';
 import { FULL_W, RAIL_GAP, RAIL_PAD, usePairSnap } from '../../lib/railLayout';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
+import { coverPhotoFor } from '../../lib/coverPhotos';
 import { TicketTear } from '../ui/TicketTear';
 import { trekArtFor, trekLocalArt } from '../../lib/trekArt';
 import { posterName, isTrekking, regionOf, scheduleLine } from '../../lib/trekPoster';
@@ -45,7 +46,7 @@ const SYMBOLS: Record<string, string> = {
 };
 const cleanTitle = (t = '') => t.replace(/^[^\p{L}\p{N}]+/u, '').trim();
 const titleOf = (a: any) => cleanTitle(a.name || a.title || '');
-const imgOf = (a: any): string | null => a.images?.[0]?.url || a.images?.[0] || a.heroImage || null;
+const imgOf = (a: any): string | null => coverPhotoFor(a) || a.images?.[0]?.url || a.images?.[0] || a.heroImage || null;
 const cityOf = (a: any): string => {
   const c = a.location?.city || a.externalData?.city?.name || '';
   return /^[A-Z0-9]{4}\+[A-Z0-9]{2,}/.test(c) ? '' : c;
@@ -512,7 +513,10 @@ function Spotlight({ a, t }: { a: any; t: Theme }) {
 
 const DAY3 = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const WATERFALL = /waterfall|falls|dudhsagar|bandaje|amboli|ermayi/i;
+const WATERFALL = /waterfall|dudhsagar|bandaje/i;
+// A real trek, not a getaway or tour an operator also tagged Trekking.
+const REAL_TREK = /\b(trek|treks|trekking|hike|hiking|peak|summit|climb)\b/i;
+const isRealTrek = (a: any) => REAL_TREK.test(titleOf(a)) || !!difficultyOf(a);
 
 /** Weekdays it runs (0 = Sunday), from the weekly schedule or the open slots. */
 function daysOf(a: any): number[] {
@@ -618,7 +622,12 @@ function HeroDeck({ cards, t, eyebrow, h1, h2, sub, count, onBack }: {
   return (
     <View style={[s.deckHero, { backgroundColor: t.bg }]}>
       {/* A warm glow behind the deck, so it lifts off the dark page. */}
-      <LinearGradient colors={['rgba(249,115,22,0.28)', 'rgba(249,115,22,0)']} style={s.deckGlow} pointerEvents="none" />
+      <LinearGradient
+        colors={['rgba(249,115,22,0)', 'rgba(249,115,22,0.2)', 'rgba(249,115,22,0)']}
+        locations={[0, 0.55, 1]}
+        style={s.deckGlow}
+        pointerEvents="none"
+      />
       <Pressable onPress={onBack} hitSlop={12} style={s.back} accessibilityLabel="Go back">
         <Ionicons name="chevron-back" size={22} color="#fff" />
       </Pressable>
@@ -633,6 +642,12 @@ function HeroDeck({ cards, t, eyebrow, h1, h2, sub, count, onBack }: {
         <Text style={[s.heroSub, { textAlign: 'center' }]}>{sub}</Text>
       </View>
       <View style={s.deck}>
+        {cards.length === 0 && DECK.map((f, i) => (
+          <View
+            key={`ph-${i}`}
+            style={[s.deckCard, s.deckPh, { zIndex: f.z, transform: [{ translateX: f.x }, { translateY: f.y }, { rotate: f.rotate }, { scale: f.scale }] }]}
+          />
+        ))}
         {cards.slice(0, 3).map((a, i) => {
           const f = DECK[i];
           return (
@@ -780,18 +795,25 @@ function MixHeader({ title, sub, t }: { title: string; sub?: string; t: Theme })
 }
 
 function AdventureMix({ items, t, playFeatured }: { items: any[]; t: Theme; playFeatured?: boolean }) {
-  const { featured, weekend, grid, falls } = useMemo(() => {
-    // Featured: the best-scoring listing with a striking photo (commissioned art first).
-    const ranked = rankStriking(items);
+  const { featured, weekend, grid, falls, getaways } = useMemo(() => {
+    // Getaways and tours an operator also tagged Trekking go to their own rail
+    // at the end, so the trek sections hold treks only.
+    const treks = items.filter(isRealTrek);
+    const getaways = items.filter((a) => !isRealTrek(a));
+    const pool = treks.length >= 3 ? treks : items;
+    const ranked = rankStriking(pool);
     const featured = ranked[0];
-    const rest = items.filter((a) => a !== featured);
+    const rest = pool.filter((a) => a !== featured);
     const falls = rest.filter((a) => WATERFALL.test(titleOf(a)));
     const others = rest.filter((a) => !falls.includes(a));
     const isWeekend = (a: any) => daysOf(a).some((d) => d === 5 || d === 6 || d === 0);
     const weekend = others.filter(isWeekend).slice(0, 6);
     const grid = others.filter((a) => !weekend.includes(a));
     // A rail of one is not a rail: fold a lone waterfall into the grid.
-    return falls.length >= 2 ? { featured, weekend, grid, falls } : { featured, weekend, grid: [...grid, ...falls], falls: [] };
+    const extra = pool === treks ? getaways : [];
+    return falls.length >= 2
+      ? { featured, weekend, grid, falls, getaways: extra }
+      : { featured, weekend, grid: [...grid, ...falls], falls: [], getaways: extra };
   }, [items]);
 
   const rail = (list: any[], render: (a: any) => React.ReactNode) => (
@@ -834,6 +856,13 @@ function AdventureMix({ items, t, playFeatured }: { items: any[]; t: Theme; play
           {rail(falls, (a) => <WideTicket key={a._id} a={a} t={t} />)}
         </>
       )}
+
+      {getaways.length > 0 && (
+        <>
+          <MixHeader title="Getaways & more adventures" sub="Weekend trips, tours and water sports" t={t} />
+          {rail(getaways, (a) => <MiniTicket key={a._id} a={a} t={t} />)}
+        </>
+      )}
     </View>
   );
 }
@@ -872,7 +901,11 @@ export function ThemedCategoryView({
   // too few results to fill it, shows the same compact tickets as a grid.
   const mixed = t.card === 'poster' && !query && shown.length >= 5;
   const deck = useMemo(
-    () => (t.card === 'poster' ? rankStriking(dated).slice(1).filter((a) => imgOf(a)).slice(0, 3) : []),
+    () => {
+      if (t.card !== 'poster') return [];
+      const treks = dated.filter(isRealTrek);
+      return rankStriking(treks.length >= 4 ? treks : dated).slice(1).filter((a) => imgOf(a)).slice(0, 3);
+    },
     [t.card, dated],
   );
   // The featured card sits under the hero; its clip plays only until it is
@@ -891,9 +924,9 @@ export function ThemedCategoryView({
   return (
     <ScrollView style={{ backgroundColor: t.bg }} showsVerticalScrollIndicator={false} refreshControl={refreshControl} contentContainerStyle={{ paddingBottom: 40 }} onScroll={mixed ? onPageScroll : undefined} scrollEventThrottle={100}>
       {/* Hero */}
-      {deck.length === 3 ? (
+      {deck.length === 3 || (t.card === 'poster' && loading) ? (
         <HeroDeck
-          cards={deck}
+          cards={deck.length === 3 ? deck : []}
           t={t}
           eyebrow={t.eyebrow}
           h1={h1}
@@ -1091,7 +1124,8 @@ const s = StyleSheet.create({
   poster: { height: 360, borderRadius: 24, overflow: 'hidden', justifyContent: 'space-between', backgroundColor: '#171B22' },
   // Hero deck
   deckHero: { paddingTop: 64, paddingBottom: 18, overflow: 'hidden' },
-  deckGlow: { position: 'absolute', left: -60, right: -60, top: 180, height: 320, borderRadius: 400 },
+  deckGlow: { position: 'absolute', left: 0, right: 0, top: 150, height: 380 },
+  deckPh: { backgroundColor: '#1F2937', borderColor: 'rgba(255,255,255,0.12)' },
   deckText: { paddingHorizontal: 20, alignItems: 'center' },
   deck: { height: DECK_H + 40, marginTop: 24, alignItems: 'center', justifyContent: 'center' },
   deckCard: {
