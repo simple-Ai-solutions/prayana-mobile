@@ -154,7 +154,7 @@ function tomorrowDate(): Date {
 
 // ---------------------------------------------------------------------------
 // Treks by CATEGORY, the same rule the server prices by (pricingCalculator
-// isTrekListing): age-based GST and free infants. Not by title, so a "camel
+// isTrekListing): age-based GST. Not by title, so a "camel
 // trekking" safari is not a trek here either.
 function isTrekListing(a: any): boolean {
   const cats: string[] = Array.isArray(a?.category) ? a.category : a?.category ? [a.category] : [];
@@ -591,8 +591,6 @@ export default function BookingFlowScreen() {
   const [hasDepartures, setHasDepartures] = useState(false);
   const [adults, setAdults] = useState(1);
   const [children, setChildren] = useState(0);
-  // Treks: under-5s come free (no price, no GST, no seat); counted for the operator.
-  const [infants, setInfants] = useState(0);
 
   // Step 2: Time Slots & Variants
   const [timeSlots, setTimeSlots] = useState<any[]>([]);
@@ -896,7 +894,7 @@ export default function BookingFlowScreen() {
         bookingDate: new Date(
           selectedDate.getFullYear(), selectedDate.getMonth(), selectedDate.getDate(), 12, 0, 0,
         ).toISOString(),
-        participants: { adults, children, ...(infants > 0 ? { infants } : {}) },
+        participants: { adults, children },
         timeSlot: selectedSlot
           ? {
               timeSlotId: selectedSlot._id,
@@ -1226,7 +1224,7 @@ export default function BookingFlowScreen() {
       {/* Participant counters */}
       <Card bordered style={{ backgroundColor: themeColors.card, borderColor: themeColors.border }}>
         <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Participants</Text>
-        {/* Treks price by age (GST ₹100 at 15+, ₹50 at 5–14, nothing under 5). */}
+        {/* Treks price by age (GST ₹100 at 15+, ₹50 at 5–14). */}
         <Counter
           label="Adults"
           sublabel={isTrekListing(activity) ? 'Age 15+' : 'Age 18+'}
@@ -1243,20 +1241,9 @@ export default function BookingFlowScreen() {
           max={maxGroupSize - adults}
           onChange={setChildren}
         />
-        {isTrekListing(activity) && (
-          <Counter
-            label="Infants"
-            sublabel="Under 5 · free"
-            value={infants}
-            min={0}
-            max={Math.max(0, Math.min(10, adults * 2))}
-            onChange={setInfants}
-          />
-        )}
         <View style={styles.totalParticipants}>
           <Text style={[styles.totalParticipantsText, { color: themeColors.text }]}>
             Total: {adults + children} participant{adults + children !== 1 ? 's' : ''}
-            {infants > 0 && isTrekListing(activity) ? ` + ${infants} infant${infants > 1 ? 's' : ''}` : ''}
           </Text>
           {maxGroupSize && (
             <Text style={[styles.maxGroupText, { color: themeColors.textTertiary }]}>Max {maxGroupSize} per group</Text>
