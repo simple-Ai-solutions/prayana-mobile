@@ -13,7 +13,7 @@ import { View, Text, StyleSheet, ScrollView, Dimensions, Animated, Easing } from
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { spacing, fonts } from '@prayana/shared-ui';
+import { spacing } from '@prayana/shared-ui';
 import { activityMarketplaceAPI, holidayPackagesAPI } from '@prayana/shared-services';
 import { retryOnce } from '../../lib/retryOnce';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
@@ -29,7 +29,19 @@ import { PressableScale } from '../ui/PressableScale';
 // ~85% wide so the next card peeks in from the right (it reads as swipeable),
 // and shorter than square so the rails below stay in view.
 const CARD_W = Math.floor(Dimensions.get('window').width * 0.85);
-const CARD_H = Math.round(CARD_W * 0.75);
+const CARD_H = Math.round(CARD_W * 0.9);
+const PHOTO_H = Math.round(CARD_H * 0.58);
+
+// The solid panel under the photo, one rich colour per category, so the rail
+// reads as a row of colours and the text never sits on a weak photo.
+const PANEL: Record<string, string> = {
+  Trek: '#14532D',
+  'Holiday deal': '#0F4C5C',
+  'Divya Darshana': '#9A3412',
+  Adventure: '#7F1D1D',
+  'Outstation cabs': '#1F2937',
+  'Travel eSIM': '#3B0764',
+};
 const GAP = 12;
 const AUTO_MS = 5000;
 const DAY3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -52,6 +64,11 @@ type Spot = {
   seats?: { id: string; date: string };
 };
 
+/** "AYODHYA PILGRIMAGE" -> "Ayodhya Pilgrimage"; mixed case is left alone. */
+const nice = (t: string) => {
+  const x = String(t || '').trim();
+  return x === x.toUpperCase() ? x.toLowerCase().replace(/(^|[\s(/-])(\p{L})/gu, (_m, a, b) => a + b.toUpperCase()) : x;
+};
 const inr = (n?: number) => Math.round(Number(n || 0)).toLocaleString('en-IN');
 const firstImage = (images?: any[]): string | undefined => {
   const list = (Array.isArray(images) ? images : []).filter((i) => i?.url);
@@ -82,7 +99,7 @@ async function trekSpot(): Promise<Spot | null> {
     kind: 'Trek',
     accent: '#F97316',
     image: coverPhotoFor(a) || firstImage(a.images),
-    name: (posterName(a.title || '', true).name || a.title).toUpperCase(),
+    name: nice(posterName(a.title || '', true).name || a.title),
     line: [next ? `Leaves ${DAY3[next.getDay()]} ${next.getDate()} ${MON3[next.getMonth()]}` : null, a.duration?.label, regionOf(a, true)].filter(Boolean).join(' · '),
     price: `₹${inr(a.platformSellingPrice || a.pricing?.basePrice)}`,
     live: bookings >= 2 ? `Booked ${bookings} times` : null,
@@ -105,7 +122,7 @@ async function holidaySpot(): Promise<Spot | null> {
     kind: 'Holiday deal',
     accent: '#14B8A6',
     image: clip ? clip.replace(/\.mp4$/, '.jpg') : firstImage(p.images),
-    name: String(p.dealDestination || p.title).split(/\s*&\s*Nicobar/i)[0].toUpperCase(),
+    name: nice(String(p.dealDestination || p.title).split(/\s*&\s*Nicobar/i)[0]),
     line: [p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null, String(p.title).split(/\s+[—–-]\s+/)[1] || null].filter(Boolean).join(' · '),
     price: sell ? `₹${inr(sell)}` : undefined,
     strike: off ? `₹${inr(p.platformMRP)}` : undefined,
@@ -118,7 +135,13 @@ async function holidaySpot(): Promise<Spot | null> {
 async function yatraSpot(): Promise<Spot | null> {
   const res = await retryOnce(() => holidayPackagesAPI.search({ category: 'Pilgrimage', limit: 12 }));
   const list = listOf(res, 'packages').filter((x) => firstImage(x.images));
-  const p = list.find((x) => /kedar|char dham|badrinath|kashi|varanasi|tirupati|ayodhya/i.test(x.title || '')) || list[0];
+  // Feature a trip people dream of: a famous yatra, and a proper few days.
+  const score = (x: any) =>
+    (/kedar|char ?dham|badrinath|do ?dham/i.test(x.title || '') ? 30 : 0) +
+    (/kashi|varanasi|tirupati|amarnath|vaishno|rameshwaram|jyotirling/i.test(x.title || '') ? 20 : 0) +
+    (/ayodhya|puri|dwarka|shirdi/i.test(x.title || '') ? 8 : 0) +
+    Math.min(Number(x.duration?.nights) || 0, 6) * 3;
+  const p = list.slice().sort((x, y) => score(y) - score(x))[0];
   if (!p) return null;
   const sell = p.platformSellingPrice || p.pricing?.startingFrom;
   return {
@@ -126,7 +149,7 @@ async function yatraSpot(): Promise<Spot | null> {
     kind: 'Divya Darshana',
     accent: '#F59E0B',
     image: firstImage(p.images),
-    name: String(p.title).split(/\s+[—–-]\s+|:|\(/)[0].trim().toUpperCase(),
+    name: nice(String(p.title).split(/\s+[—–-]\s+|:|\(/)[0]),
     line: [p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null, 'Darshan, stay & travel'].filter(Boolean).join(' · '),
     price: sell ? `₹${inr(sell)}` : undefined,
     live: null,
@@ -147,7 +170,7 @@ async function adventureSpot(): Promise<Spot | null> {
     kind: 'Adventure',
     accent: '#EF4444',
     image: coverPhotoFor(a) || firstImage(a.images),
-    name: (posterName(a.title || '', false).name || a.title).toUpperCase(),
+    name: nice(posterName(a.title || '', false).name || a.title),
     line: [a.location?.city, a.duration?.label].filter(Boolean).join(' · '),
     price: `₹${inr(a.platformSellingPrice || a.pricing?.basePrice)}`,
     live: views >= 20 ? `${views} people viewed` : null,
@@ -161,7 +184,7 @@ const CAB_SPOT: Spot = {
   kind: 'Outstation cabs',
   accent: '#EAB308',
   image: 'https://prayanaai.com/self-drive/road-05.jpg',
-  name: 'ROAD TRIP?',
+  name: 'Road trip this weekend?',
   line: 'Intercity cabs with a driver · fare shown upfront',
   live: null,
   cta: 'Get a cab',
@@ -173,7 +196,7 @@ const ESIM_SPOT: Spot = {
   kind: 'Travel eSIM',
   accent: '#8B5CF6',
   image: countryImage('TH', 1000) || undefined,
-  name: 'GOING ABROAD?',
+  name: 'Going abroad?',
   line: 'Data the moment you land · no SIM swap',
   live: null,
   cta: 'Get eSIM',
@@ -185,7 +208,8 @@ const SOURCES: Array<() => Promise<Spot | null>> = [trekSpot, holidaySpot, yatra
 
 // ── The card ────────────────────────────────────────────────────────────
 
-/** The live tag: seats left on the trek's next departure when few remain, else the spot's own reason. */
+/** The live tag on the photo: red with a true reason (seats left on the trek's
+ *  next departure, a real discount...), else a small white category chip. */
 function LiveTag({ spot }: { spot: Spot }) {
   const seats = useSeats(spot.seats?.id || null, spot.seats?.date || null);
   const text = seats && seats.available <= 0
@@ -193,15 +217,23 @@ function LiveTag({ spot }: { spot: Spot }) {
     : seats && seats.available <= 10
     ? `${seats.available} seats left`
     : spot.live;
+  if (!text) {
+    return (
+      <View style={[s.tag, s.tagQuiet]}>
+        <Text style={[s.tagText, { color: PANEL[spot.kind] || '#111827' }]}>{spot.kind.toUpperCase()}</Text>
+      </View>
+    );
+  }
   return (
-    <View style={[s.tag, { backgroundColor: text ? 'rgba(225,29,72,0.92)' : 'rgba(17,24,39,0.6)' }]}>
-      <View style={[s.dot, { backgroundColor: text ? '#fff' : spot.accent }]} />
-      <Text style={s.tagText}>{(text || spot.kind).toUpperCase()}</Text>
+    <View style={[s.tag, s.tagLive]}>
+      <View style={s.dot} />
+      <Text style={s.tagText}>{text.toUpperCase()}</Text>
     </View>
   );
 }
 
 function SpotCard({ spot }: { spot: Spot }) {
+  const panel = PANEL[spot.kind] || '#111827';
   const perUnit = spot.kind === 'Trek' || spot.kind === 'Adventure' ? ' + GST' : ' /person';
   return (
     <PressableScale
@@ -210,36 +242,28 @@ function SpotCard({ spot }: { spot: Spot }) {
       accessibilityRole="link"
       accessibilityLabel={`${spot.kind}: ${spot.name}. ${spot.line}${spot.price ? `, ${spot.price}` : ''}`}
     >
-      <View style={s.card}>
-        {spot.image ? (
-          <Image source={{ uri: sizedImageUrl(spot.image, CARD_W) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" />
-        ) : (
-          <LinearGradient colors={['#374151', '#111827']} style={StyleSheet.absoluteFill} />
-        )}
-        <LinearGradient
-          colors={['rgba(0,0,0,0.5)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.92)']}
-          locations={[0, 0.25, 0.42, 1]}
-          style={StyleSheet.absoluteFill}
-          pointerEvents="none"
-        />
-        {/* The category's colour along the top edge */}
-        <View style={[s.strip, { backgroundColor: spot.accent }]} />
-        <View style={s.top} pointerEvents="none">
-          <LiveTag spot={spot} />
-          {spot.live || spot.seats ? (
-            <View style={s.kind}><Text style={s.kindText}>{spot.kind.toUpperCase()}</Text></View>
-          ) : null}
+      <View style={[s.card, { backgroundColor: panel }]}>
+        <View style={s.photo}>
+          {spot.image ? (
+            <Image source={{ uri: sizedImageUrl(spot.image, CARD_W) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" />
+          ) : (
+            <LinearGradient colors={['#374151', '#111827']} style={StyleSheet.absoluteFill} />
+          )}
+          {/* A soft fade into the panel colour, so photo and panel feel like one piece */}
+          <LinearGradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', `${panel}00`, `${panel}E6`]} locations={[0, 0.3, 0.7, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+          <View style={s.top} pointerEvents="none"><LiveTag spot={spot} /></View>
         </View>
-        <View style={s.body} pointerEvents="none">
-          <Text style={s.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6}>{spot.name}</Text>
+        <View style={s.panel} pointerEvents="none">
+          <Text style={s.kind}>{spot.kind.toUpperCase()}</Text>
+          <Text style={s.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{spot.name}</Text>
           {!!spot.line && <Text style={s.line} numberOfLines={1}>{spot.line}</Text>}
           <View style={s.row}>
-            <View style={{ flexShrink: 1 }}>
-              {spot.strike ? <Text style={s.strike}>{spot.strike}</Text> : null}
+            <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
               {spot.price ? <Text style={s.price}>{spot.price}<Text style={s.priceSub}>{perUnit}</Text></Text> : null}
+              {spot.strike ? <Text style={s.strike}>{spot.strike}</Text> : null}
             </View>
-            <View style={[s.cta, { backgroundColor: spot.accent }]}>
-              <Text style={[s.ctaText, spot.accent === '#EAB308' && { color: '#111827' }]}>{spot.cta} →</Text>
+            <View style={s.cta}>
+              <Text style={[s.ctaText, { color: panel }]}>{spot.cta} →</Text>
             </View>
           </View>
         </View>
@@ -332,26 +356,24 @@ export function SpotlightRail() {
 
 const s = StyleSheet.create({
   section: { paddingTop: 30, paddingBottom: 4 },
-  card: { height: CARD_H, borderRadius: 22, overflow: 'hidden', backgroundColor: '#1F2937' },
-  strip: { position: 'absolute', top: 0, left: 0, right: 0, height: 4 },
-  top: { position: 'absolute', top: 16, left: 16, right: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  card: { height: CARD_H, borderRadius: 22, overflow: 'hidden' },
+  photo: { height: PHOTO_H, overflow: 'hidden', backgroundColor: '#1F2937' },
+  top: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
-  tagText: { color: '#fff', fontSize: 11, fontWeight: '800', letterSpacing: 1 },
-  kind: { backgroundColor: 'rgba(255,255,255,0.9)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
-  kindText: { color: '#111827', fontSize: 10, fontWeight: '800', letterSpacing: 1.3 },
-  body: { position: 'absolute', left: 16, right: 16, bottom: 16, gap: 4 },
-  name: {
-    color: '#FFE135', fontFamily: fonts.display, fontSize: 32, lineHeight: 35, letterSpacing: 0.4,
-    textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 7, textShadowOffset: { width: 0, height: 2 },
-  },
-  line: { color: 'rgba(255,255,255,0.9)', fontSize: 13, fontWeight: '500' },
-  row: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 6, gap: 10 },
-  strike: { color: 'rgba(255,255,255,0.6)', fontSize: 12, textDecorationLine: 'line-through' },
-  price: { color: '#fff', fontSize: 20, fontWeight: '900' },
+  tagLive: { backgroundColor: '#E11D48' },
+  tagQuiet: { backgroundColor: 'rgba(255,255,255,0.94)' },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
+  tagText: { color: '#fff', fontSize: 10.5, fontWeight: '800', letterSpacing: 1 },
+  panel: { flex: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 14, justifyContent: 'space-between' },
+  kind: { color: 'rgba(255,255,255,0.65)', fontSize: 10.5, fontWeight: '800', letterSpacing: 1.4 },
+  name: { color: '#fff', fontSize: 21, fontWeight: '800', letterSpacing: -0.3 },
+  line: { color: 'rgba(255,255,255,0.8)', fontSize: 13, fontWeight: '500' },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 4 },
+  strike: { color: 'rgba(255,255,255,0.55)', fontSize: 12, textDecorationLine: 'line-through' },
+  price: { color: '#fff', fontSize: 19, fontWeight: '900' },
   priceSub: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontWeight: '700' },
-  cta: { borderRadius: 999, paddingHorizontal: 14, height: 40, alignItems: 'center', justifyContent: 'center' },
-  ctaText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
+  cta: { borderRadius: 999, paddingHorizontal: 14, height: 38, alignItems: 'center', justifyContent: 'center', backgroundColor: '#fff' },
+  ctaText: { fontSize: 13.5, fontWeight: '800' },
   dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 5, marginTop: 12 },
   bar: { width: 28, height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: 'rgba(107,114,128,0.25)' },
   barFill: { height: 6, borderRadius: 3 },
