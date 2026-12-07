@@ -776,7 +776,10 @@ export default function BookingFlowScreen() {
     scrollRef.current?.scrollTo({ y: 0, animated: true });
   };
 
-  const goBack = () => {
+  // Back one step; on the first step, leave checkout. Named so it does not
+  // shadow the imported goBack: as "goBack" it called itself on step 1 and
+  // overflowed the stack, crashing and reloading the app.
+  const backOneStep = () => {
     if (step > 0) {
       setStep(step - 1);
       scrollToTop();
@@ -1741,7 +1744,7 @@ export default function BookingFlowScreen() {
       {!bookingComplete && (
         <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
           <TouchableOpacity
-            onPress={goBack}
+            onPress={backOneStep}
             style={styles.headerBack}
             activeOpacity={0.7}
           >
