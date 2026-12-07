@@ -60,6 +60,8 @@ type Spot = {
   live: string | null;
   /** A true, useful fact when there's nothing urgent (tag in the panel colour). */
   fact?: string | null;
+  /** Which part of the photo to keep when cropping (expo-image contentPosition). */
+  focus?: 'top' | 'center' | 'bottom';
   /** What the price is for: " + GST", " /person", " one way"... */
   unit?: string;
   cta: string;
@@ -234,6 +236,7 @@ async function cabSpot(): Promise<Spot> {
     kind: 'Outstation cabs',
     accent: '#EAB308',
     image: 'https://prayanaai.com/self-drive/road-16.jpg',
+    focus: 'bottom',
     name: 'Road trip this weekend?',
     line: 'Intercity cabs with a driver · fare shown upfront',
     live: null,
@@ -339,7 +342,7 @@ function SpotCard({ spot }: { spot: Spot }) {
       <View style={[s.card, { backgroundColor: panel }]}>
         <View style={s.photo}>
           {spot.image ? (
-            <Image source={{ uri: sizedImageUrl(spot.image, CARD_W) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" />
+            <Image source={{ uri: sizedImageUrl(spot.image, CARD_W) }} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={spot.focus || 'center'} transition={250} cachePolicy="memory-disk" />
           ) : (
             <LinearGradient colors={['#374151', '#111827']} style={StyleSheet.absoluteFill} />
           )}
