@@ -31,6 +31,7 @@ import { useAuth } from '@prayana/shared-hooks';
 import { useAppStore } from '@prayana/shared-stores';
 import { fetchUserProfile, createTripAPI } from '@prayana/shared-services';
 import Toast from 'react-native-toast-message';
+import { clearTickets } from '../../lib/ticketCache';
 
 // ============================================================
 // TYPES
@@ -264,6 +265,9 @@ export default function ProfileScreen() {
           onPress: async () => {
             setLoggingOut(true);
             try {
+              // The offline copy of monument tickets goes with the account
+              const uid = (user as any)?.uid;
+              if (uid) await clearTickets(uid);
               await logout();
               Toast.show({
                 type: 'success',
