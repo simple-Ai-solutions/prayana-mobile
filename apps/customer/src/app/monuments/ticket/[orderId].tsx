@@ -71,7 +71,7 @@ type Ticket = {
   ticketStatus?: string;
   qrCode?: string;
   workbenchFlow?: string;
-  ticketData?: { passes?: Pass[]; documentUrl?: string };
+  ticketData?: { passes?: Pass[]; documentUrl?: string; pdfQrs?: Array<{ page?: number; token?: string; validTo?: string | null }> };
   payment?: { amount?: number; currency?: string; mode?: string };
   order?: any;
   selection?: { visitDate?: string; fulfillmentId?: string; items?: any[] };
@@ -142,6 +142,20 @@ const SAMPLE_TICKET: Ticket = {
     { name: 'Sample Child', category: 'Child · free' },
   ],
 };
+// /monuments/ticket/sample-asi: the same, with an ASI-style PDF e-ticket whose
+// entry QRs the server has read out (ticketData.pdfQrs). Made-up QRs that say
+// SAMPLE-NOT-VALID; the "PDF" is an empty one.
+const SAMPLE_ASI_TICKET: Ticket = {
+  ...SAMPLE_TICKET,
+  monumentName: 'Archaeological Museum, Halebidu',
+  ticketData: {
+    passes: [{ type: 'PDF', token: 'JVBERi0xLjQKJSVFT0YK', fulfillmentId: 'F1' }],
+    pdfQrs: [
+      { page: 1, token: 'iVBORw0KGgoAAAANSUhEUgAAALoAAAC6CAMAAAAu0KfDAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAAsSAAALEgHS3X78AAABiUlEQVR42u3cSw6DMAwFwHD/S/cEIDs2NIF5q6qKyqSLKB+HMUREREREROQyRzhn7a9/s/IsdHT0d9DjbeLdOOt23YOOjr4j/XpAjLQ/68Dcs9DR0b9Gj3wT7wY6Ojr6NSu+SENHR/8yfa7NHP0Pa1N0dPQ/0bOb1JXPf95fR0dHf5BeP+mOL/CWO6RHR0e/mV4/Ds8OqdnjNHR09H3p2QOt7LQs3r3mkkF0dPSF6ZFpVnzgyx6YoaOjv48eKSmOFAL2lg+io6PvS5+7nBDvcPbKxOT+Ojo6+lb0ES7iuX5kfPupbXBER0ffip6dNsVLf+ISdHT0fen1sr+5SVVpsYeOjr4VPXuINTe8tm0koaOjL0+/o6vZpeNDJYbo6OiP03svPMy1HytcqUJHR7+N3rUInJuWNWwhoaOjL0+vD3Bz1ydu2f1CR0d/BX2uZGfUywfR0dFfR690ZvReJkdHR9+KPppenpX9U47KhXB0dPTl6UfTaybij297ZwY6OvrCdBERERERkQ/nByrRL4ndZoM4AAAAAElFTkSuQmCC' },
+      { page: 2, token: 'iVBORw0KGgoAAAANSUhEUgAAALoAAAC6CAMAAAAu0KfDAAAABlBMVEX///8AAABVwtN+AAAACXBIWXMAAAsSAAALEgHS3X78AAABiElEQVR42u3cy5KCMBAFUPj/n57tbKD6EbSJ564sRTm46Eo6kOMQERERERGR25zhXB3///2r36+dCx0dfQ96/Jgryv2fUjsXOjr6TvRI4YtD45edvTx0dPRd6bWyiI6Ojp4tjpFLGlrX0dHRP06vHXM/5Rs0N0VHR/8SPduk7rz+cn8dHR39g/TnVsBfvHiPjo7+2Gk6xSvSPIpP9tDR0feg99vT8W8tG2yho6OPp9cKVq1EZm8GQkdHfzu9Rox/K97CRkdH34/eWQ6vPQ7RKbvo6OjvokcmY9kLzk4gW8MvdHT08fTaLYCRKVy2kV1sUqOjow+mZz+ND7yyD40vW89HR0cfSa+Vwuzwa0EjCR0dfTx97cJ8bTFs8WoeOjr6GPrZ2Dwr0ng6k9vioKOj70evLZIdD2ythY6Oviu9X+A6j08suDsAHR19C3qktNUmgY8XR3R09MH07FZZq4Zr6Ojob6d3ltv7JXXxPQLo6Ohj6J0mde30D248gY6OPoYuIiIiIiLyw/kDw2ItkaqusboAAAAASUVORK5CYII=' },
+    ],
+  },
+};
 const SAMPLE_PRICE: Record<string, number> = { ADULT: 45, CHILD: 0 };
 
 /** An offline seller for the sample: answers cancel and complaint steps after a short pause. */
@@ -209,7 +223,8 @@ export default function TicketDetailScreen() {
   const justBooked = booked === '1';
   const [party, setParty] = useState(justBooked);
   const [showStory, setShowStory] = useState(false);
-  const sample = __DEV__ && orderId === 'sample';
+  const sample = __DEV__ && (orderId === 'sample' || orderId === 'sample-asi');
+  const sampleBase = orderId === 'sample-asi' ? SAMPLE_ASI_TICKET : SAMPLE_TICKET;
   const sampleSeller = useRef(sample ? makeSampleSeller() : null).current;
 
   const [ticket, setTicket] = useState<Ticket | null>(null);
@@ -244,7 +259,7 @@ export default function TicketDetailScreen() {
       // The sample shows what the pretend seller did to it (cancelled, partly…)
       const cx = sampleSeller.cancellation();
       const done = cx && ['cancelled', 'partially_cancelled'].includes(cx.phase);
-      setTicket(done ? sampleAfterCancel(cx) : SAMPLE_TICKET);
+      setTicket(done ? sampleAfterCancel(cx) : sampleBase);
       setComplaints(sampleSeller.issues());
       setLoading(false);
       setRefreshing(false);
@@ -360,9 +375,16 @@ export default function TicketDetailScreen() {
     ticket.monumentName || ticket.searchIntent?.monumentName || ticket.order?.items?.[0]?.descriptor?.name || 'Monument';
   const visitAt = ticket.selection?.visitDate || ticket.order?.fulfillments?.[0]?.stops?.[0]?.time?.timestamp;
   const status = STATUS_CONFIG[ticket.ticketStatus || ''] || STATUS_CONFIG.pending;
-  const passes: Pass[] = ticket.ticketData?.passes?.length
+  const sellerPasses: Pass[] = ticket.ticketData?.passes?.length
     ? ticket.ticketData.passes
     : ticket.qrCode ? [{ token: ticket.qrCode }] : [];
+  // ASI sends the e-ticket as a PDF; the server reads its entry QRs out (one per
+  // visitor), so those are the passes shown, and the PDF stays a tap away
+  const pdfPass = sellerPasses.find((p) => isPdfToken(p.token, p.type));
+  const pdfQrs: Pass[] = (ticket.ticketData?.pdfQrs || [])
+    .filter((q) => q?.token)
+    .map((q) => ({ token: q.token, type: 'QR', validTo: q.validTo || undefined }));
+  const passes: Pass[] = pdfQrs.length ? pdfQrs : sellerPasses;
   const visitors = ticket.visitors || [];
   const amount = ticket.payment?.amount;
   const orderRef = ticket.ondcOrderId || '';
@@ -451,7 +473,8 @@ export default function TicketDetailScreen() {
   };
 
   // Download: the PDF e-ticket or the seller's QR picture, to keep offline
-  const first = passes[0];
+  // The official document when there is one (ASI's PDF), else the QR picture
+  const first = pdfPass || passes[0];
   const downloadable = !!first?.token && (isPdfToken(first.token, first.type) || isImageToken(first.token));
   const download = async () => {
     if (!first?.token) return;
@@ -636,6 +659,19 @@ export default function TicketDetailScreen() {
               </View>
             ) : null}
             {qrNote ? <Text style={[styles.qrNote, muted]}>{qrNote}</Text> : null}
+            {pdfQrs.length && pdfPass?.token && !dead ? (
+              <Pressable
+                onPress={() =>
+                  openFile(pdfPass.token!, `prayana-ticket-${orderRef || 'pass'}.pdf`, 'application/pdf').catch(() =>
+                    Toast.show({ type: 'error', text1: "The e-ticket couldn't be opened." }),
+                  )}
+                style={styles.pdfLink}
+                accessibilityRole="button"
+              >
+                <Ionicons name="document-text-outline" size={15} color={bk.ink} />
+                <Text style={[styles.pdfLinkText, { color: bk.ink }]}>Open ASI e-ticket (PDF)</Text>
+              </Pressable>
+            ) : null}
             {shown?.validTo && !sharedValidTo && !slot && !dead ? (
               <Text style={[styles.qrNote, muted]}>Valid until {formatValidTo(shown.validTo)}</Text>
             ) : null}
@@ -979,6 +1015,8 @@ const styles = StyleSheet.create({
   pendingText: { fontSize: 13 },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 14 },
   dot: { width: 8, height: 8, borderRadius: 4 },
+  pdfLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10, alignSelf: 'center', paddingVertical: 4 },
+  pdfLinkText: { fontSize: 13.5, fontFamily: fonts.semibold, textDecorationLine: 'underline' },
   qrNote: { fontSize: 13, textAlign: 'center', marginTop: 10, paddingHorizontal: 20 },
   pdfPass: { width: 220, alignItems: 'center', paddingVertical: spacing.sm },
   pdfIcon: { width: 80, height: 96, borderRadius: 14, backgroundColor: '#FEF2F2', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#FEE2E2' },

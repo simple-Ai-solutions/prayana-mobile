@@ -8,7 +8,11 @@ export type MonumentTicket = {
   status?: string;
   ticketStatus?: string;
   qrCode?: string;
-  ticketData?: { passes?: Array<{ token?: string; type?: string; fulfillmentId?: string; validTo?: string; status?: string }> };
+  ticketData?: {
+    passes?: Array<{ token?: string; type?: string; fulfillmentId?: string; validTo?: string; status?: string }>;
+    /** Entry QRs the server read out of a PDF e-ticket (ASI), one per visitor page. */
+    pdfQrs?: Array<{ page?: number; token?: string; validTo?: string | null }>;
+  };
   payment?: { amount?: number; currency?: string };
   order?: any;
   selection?: { visitDate?: string; fulfillmentId?: string; items?: Array<{ id?: string; quantity?: { selected?: { count?: number } } }> };
@@ -95,6 +99,9 @@ export type TicketPass = { token: string; kind: Exclude<PassKind, null>; used: b
  * others one QR for the whole group — so 2 adults may have 2 passes or 1.
  */
 export function passesOf(t: MonumentTicket): TicketPass[] {
+  // ASI's PDF e-ticket: show the QRs the server read out of it, not the PDF
+  const fromPdf = (t.ticketData?.pdfQrs || []).filter((q) => q?.token);
+  if (fromPdf.length) return fromPdf.map((q) => ({ token: String(q.token), kind: 'image' as const, used: false }));
   const raw = t.ticketData?.passes?.filter((p) => p?.token) || [];
   const list = raw.length ? raw : t.qrCode ? [{ token: t.qrCode, type: undefined, status: undefined }] : [];
   return list
