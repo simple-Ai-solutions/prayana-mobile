@@ -4,6 +4,14 @@
 // photo, a duplicate and an off-topic one were left out. Real photos only.
 // Listings not here use their first photo. Re-run the scoring when galleries change.
 const COVERS: Record<string, string> = {
+  // 2026-12-08: same scoring, for the trek list; replaces watermarked,
+  // text-covered or grey first photos.
+  "6a8046aa5a1dd21778203736": "https://prayanaai.com/activity-images/6a8046aa5a1dd21778203736-1786791596418-2.jpg",
+  "6a8049ec5a1dd21778205c46": "https://prayanaai.com/activity-images/6a8049ec5a1dd21778205c46-1786792431535-2.jpg",
+  "6a8172fc07da5b32aa5c7b4f": "https://prayanaai.com/activity-images/6a8172fc07da5b32aa5c7b4f-1786868478668-1.jpg",
+  "6acf982ba0918ad6dc7cf15c": "https://prayanaai.com/activity-images/6acf982ba0918ad6dc7cf15c-1791989804733-1.webp",
+  "6acfada4a0918ad6dc7cfdba": "https://prayanaai.com/activity-images/6acfada4a0918ad6dc7cfdba-1791995302105-2.jpg",
+  "6acfb06aa0918ad6dc7d024b": "https://prayanaai.com/activity-images/6acfb06aa0918ad6dc7d024b-1791996015419-2.jpg",
   "6a64a77442eae882eba6275f": "https://prayanaai.com/activity-images/6a64a77442eae882eba6275f-1784981366345-1.png",
   "6acfb55ca0918ad6dc7d09fe": "https://prayanaai.com/activity-images/6acfb55ca0918ad6dc7d09fe-1791997278511-3.webp",
   "6b09a5f8efba74253b6f1a46": "https://prayanaai.com/activity-images/trekup/kumara-parvatha-1.jpg",

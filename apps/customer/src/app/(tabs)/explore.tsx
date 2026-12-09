@@ -236,6 +236,8 @@ export default function ExploreScreen() {
   const filtersRef = useRef<ExploreFilters>(NO_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [cityOptions, setCityOptions] = useState<string[]>([]);
+  // Treks removed from the pages loaded so far (see fetchActivities).
+  const treksHiddenRef = useRef(0);
 
   // Debounce timer ref
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -275,10 +277,10 @@ export default function ExploreScreen() {
         const response: any = await activityMarketplaceAPI.searchActivities(filters);
 
         const rawData = response?.data || response?.activities || [];
-        // Treks show under the Trekking chip only (see experiences/[slug]).
-        const data = category && category !== 'all' && !/^trekking$/i.test(category)
-          ? rawData.filter((a: any) => !(Array.isArray(a?.category) ? a.category : [a?.category]).some((c: any) => /^trekking$/i.test(String(c || ''))))
-          : rawData;
+        // Treks have their own page (Treks tile -> /experiences/trekking), so
+        // Explore never lists them, under any chip.
+        const data = rawData.filter((a: any) => !(Array.isArray(a?.category) ? a.category : [a?.category]).some((c: any) => /^trekking$/i.test(String(c || ''))));
+        treksHiddenRef.current = (append ? treksHiddenRef.current : 0) + (rawData.length - data.length);
         const pagination = response?.pagination || {};
         const total = pagination.total || response?.total || 0;
         const serverHasMore =
@@ -305,7 +307,8 @@ export default function ExploreScreen() {
           }
         }
 
-        setTotalResults(total);
+        // The server's total counts treks too; take off the ones hidden so far.
+        setTotalResults(Math.max(0, total - treksHiddenRef.current));
         setHasMore(rawData.length >= PAGE_SIZE && serverHasMore);
         setPage(pageNum);
       } catch (err: any) {
@@ -489,7 +492,7 @@ export default function ExploreScreen() {
             locations={[0, 0.55, 1]}
             style={StyleSheet.absoluteFill}
           />
-          <Text style={[styles.heroEyebrow, { color: themeColors.textSecondary }]}>Experiences & treks</Text>
+          <Text style={[styles.heroEyebrow, { color: themeColors.textSecondary }]}>Experiences</Text>
           <Text style={[styles.heroTitle, { color: themeColors.text }]}>
             Find your next{'\n'}adventure
           </Text>
@@ -500,7 +503,7 @@ export default function ExploreScreen() {
               value={searchQuery}
               onChangeText={handleSearchChange}
               onSubmitEditing={handleSearchSubmit}
-              placeholder="Treks, waterfalls, Goa, Coorg…"
+              placeholder="Rafting, food tours, Goa, Coorg…"
               placeholderTextColor={themeColors.textTertiary}
               returnKeyType="search"
               autoCorrect={false}

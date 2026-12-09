@@ -28,7 +28,9 @@ type Tile = {
 const TILES: Tile[] = [
   { id: 'treks', label: 'Treks', route: '/experiences/trekking', emoji: '🏔️',
     light: ['#E8F7EE', '#CDEFD9'], dark: ['#123222', '#0B2016'] },
-  { id: 'adventure', label: 'Adventure', route: '/experiences/adventure',
+  // Things to do opens the "All categories" panel, as the old home card did;
+  // each category there (Adventure, Water sports...) opens its own page.
+  { id: 'things', label: 'Things to do', route: '/activities',
     icon: require('../../../assets/hero-icons/cutout/activities.png'),
     light: ['#FFF4E0', '#FDE4BA'], dark: ['#33250F', '#21180A'] },
   { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
@@ -53,7 +55,7 @@ const COLS = 4;
 const GAP = 10;
 const PAD = 16;
 
-export function CategoryGrid() {
+export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => void } = {}) {
   const { themeColors, isDarkMode } = useTheme();
   const { width } = useWindowDimensions();
   const tileW = Math.floor((width - PAD * 2 - GAP * (COLS - 1)) / COLS);
@@ -65,7 +67,7 @@ export function CategoryGrid() {
         <PressableScale
           key={t.id}
           scaleTo={0.92}
-          onPress={() => router.push(t.route as any)}
+          onPress={() => (t.id === 'things' && onOpenCategories ? onOpenCategories() : router.push(t.route as any))}
           wrapperStyle={{ width: tileW }}
           accessibilityRole="button"
           accessibilityLabel={t.label}

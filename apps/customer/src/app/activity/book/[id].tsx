@@ -10,8 +10,9 @@ import {
   Platform,
   Dimensions,
   Linking,
+  BackHandler,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookingSuccess } from '../../../components/booking/BookingSuccess';
 import { normalizeImageUrl } from '../../../lib/imageUrl';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -53,6 +54,8 @@ import { DeparturePicker } from '../../../components/experiences/DeparturePicker
 import { useSeats } from '../../../lib/seats';
 import { phoneChange } from '../../../lib/phoneInput';
 import { goBack } from '../../../lib/goBack';
+// The app's one Book colour: the picked date, the picked pickup, Continue.
+import { bookColors } from '../../../lib/bookButton';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const TOMORROW = new Date(Date.now() + 86400000);
@@ -153,6 +156,7 @@ function tomorrowDate(): Date {
 }
 
 // ---------------------------------------------------------------------------
+
 const DOW3 = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const MON3 = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
@@ -160,9 +164,10 @@ const MON3 = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OC
 function RunDateCard({ activityId, date, selected, onPick }: {
   activityId: string; date: Date; selected: boolean; onPick: () => void;
 }) {
-  const { themeColors } = useTheme();
+  const { themeColors, isDarkMode } = useTheme();
   const iso = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   const seats = useSeats(activityId, iso);
+  const bk = bookColors(isDarkMode);
   const full = !!seats && seats.available <= 0;
   const few = !!seats && !full && seats.available <= 10;
   return (
@@ -175,16 +180,19 @@ function RunDateCard({ activityId, date, selected, onPick }: {
       style={[
         runDateStyles.card,
         { borderColor: themeColors.border, backgroundColor: themeColors.card },
-        selected && { borderColor: '#F97316', borderWidth: 2, backgroundColor: 'rgba(249,115,22,0.08)' },
+        selected && { borderColor: bk.border, borderWidth: 2, backgroundColor: bk.tint },
         full && { opacity: 0.45 },
       ]}
     >
-      <Text style={[runDateStyles.dow, { color: selected ? '#C2410C' : themeColors.textSecondary }]}>{DOW3[date.getDay()]}</Text>
+      <Text style={[runDateStyles.dow, { color: selected ? bk.ink : themeColors.textSecondary }]}>{DOW3[date.getDay()]}</Text>
       <Text style={[runDateStyles.day, { color: themeColors.text }, full && { textDecorationLine: 'line-through' }]}>{date.getDate()}</Text>
       <Text style={[runDateStyles.mon, { color: themeColors.text }]}>{MON3[date.getMonth()]}</Text>
-      <Text style={[runDateStyles.seats, { color: full ? '#DC2626' : few ? '#C2410C' : themeColors.textTertiary }]}>
-        {full ? 'Full' : few ? `${seats!.available} left` : seats ? 'Available' : ' '}
-      </Text>
+      {/* Only when it matters: a near-full or full date. */}
+      {full || few ? (
+        <Text style={[runDateStyles.seats, { color: full ? '#DC2626' : '#C2410C' }]}>
+          {full ? 'Full' : `${seats!.available} left`}
+        </Text>
+      ) : null}
     </TouchableOpacity>
   );
 }
@@ -216,7 +224,9 @@ function Counter({
   min,
   max,
   onChange,
+  last = false,
 }: {
+  last?: boolean;
   label: string;
   sublabel?: string;
   value: number;
@@ -226,14 +236,14 @@ function Counter({
 }) {
   const { themeColors, isDarkMode } = useTheme();
   return (
-    <View style={[counterStyles.row, { borderBottomColor: themeColors.border }]}>
+    <View style={[counterStyles.row, { borderBottomColor: themeColors.border }, last && { borderBottomWidth: 0, paddingBottom: 4 }]}>
       <View style={{ flex: 1 }}>
         <Text style={[counterStyles.label, { color: themeColors.text }]}>{label}</Text>
         {sublabel ? <Text style={[counterStyles.sublabel, { color: themeColors.textTertiary }]}>{sublabel}</Text> : null}
       </View>
       <View style={counterStyles.controls}>
         <TouchableOpacity
-          style={[counterStyles.btn, value <= min && counterStyles.btnDisabled]}
+          style={[counterStyles.btn, { borderColor: themeColors.border }, value <= min && { opacity: 0.45 }]}
           disabled={value <= min}
           onPress={() => onChange(value - 1)}
           activeOpacity={0.7}
@@ -241,12 +251,12 @@ function Counter({
           <Ionicons
             name="remove"
             size={20}
-            color={value <= min ? colors.gray[300] : colors.primary[500]}
+            color={value <= min ? themeColors.textTertiary : themeColors.text}
           />
         </TouchableOpacity>
         <Text style={[counterStyles.value, { color: themeColors.text }]}>{value}</Text>
         <TouchableOpacity
-          style={[counterStyles.btn, value >= max && counterStyles.btnDisabled]}
+          style={[counterStyles.btn, { borderColor: themeColors.border }, value >= max && { opacity: 0.45 }]}
           disabled={value >= max}
           onPress={() => onChange(value + 1)}
           activeOpacity={0.7}
@@ -254,7 +264,7 @@ function Counter({
           <Ionicons
             name="add"
             size={20}
-            color={value >= max ? colors.gray[300] : colors.primary[500]}
+            color={value >= max ? themeColors.textTertiary : themeColors.text}
           />
         </TouchableOpacity>
       </View>
@@ -607,6 +617,8 @@ const breakdownStyles = StyleSheet.create({
 
 export default function BookingFlowScreen() {
   const { themeColors, isDarkMode } = useTheme();
+  const insets = useSafeAreaInsets();
+  const bk = bookColors(isDarkMode);
   // `date` (YYYY-MM-DD) arrives when a departure was picked on the trek page.
   const { id: activityId, date: paramDate } = useLocalSearchParams<{ id: string; date?: string }>();
   const router = useRouter();
@@ -838,6 +850,19 @@ export default function BookingFlowScreen() {
       goBack();
     }
   };
+
+  // Android's back button does what the header arrow does: one step back.
+  // Without this it left checkout from any step and lost what was typed.
+  const backStepRef = useRef(backOneStep);
+  backStepRef.current = backOneStep;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (bookingComplete || step === 0) return false;
+      backStepRef.current();
+      return true;
+    });
+    return () => sub.remove();
+  }, [step, bookingComplete]);
 
   const goNext = () => {
     if (step < 3) {
@@ -1324,25 +1349,55 @@ export default function BookingFlowScreen() {
           <Text style={[styles.fieldLabel, { color: themeColors.text, marginBottom: spacing.sm }]}>
             Boarding point
           </Text>
-          {boardingPoints.map((bp: any) => (
-            <SelectableCard
-              key={bp._id}
-              selected={boardingPointId === bp._id}
-              onPress={() => setBoardingPointId(bp._id)}
-            >
-              <Text style={[styles.fieldLabel, { color: themeColors.text }]}>{bp.name}</Text>
-              {!!bp.address && (
-                <Text style={[styles.emptyText, { color: themeColors.textTertiary, textAlign: 'left', marginTop: 2 }]} numberOfLines={2}>
-                  {String(bp.address).trim()}
-                </Text>
-              )}
-              {!!bp.pickupTime && (
-                <Text style={[styles.emptyText, { color: colors.primary[500], textAlign: 'left', marginTop: 2 }]}>
-                  Pickup {formatTime(bp.pickupTime)}
-                </Text>
-              )}
-            </SelectableCard>
-          ))}
+          {/* One card of radio rows, the time first, so it's quick to scan and
+              plain which pickup is picked. */}
+          <View style={[styles.pickupCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
+            {boardingPoints.map((bp: any, i: number) => {
+              const on = boardingPointId === bp._id;
+              const lat = bp?.coordinates?.lat, lng = bp?.coordinates?.lng;
+              const mapUrl = bp?.mapsUrl
+                || (lat && lng ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : null)
+                || (bp?.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(bp.address))}` : null);
+              return (
+                <TouchableOpacity
+                  key={bp._id}
+                  onPress={() => setBoardingPointId(bp._id)}
+                  activeOpacity={0.7}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: on }}
+                  style={[
+                    styles.pickupRow,
+                    i > 0 && { borderTopWidth: 1, borderTopColor: themeColors.border },
+                    on && { backgroundColor: bk.tint },
+                  ]}
+                >
+                  <View style={[styles.radio, { borderColor: on ? bk.border : themeColors.textTertiary }]}>
+                    {on ? <View style={[styles.radioDot, { backgroundColor: bk.border }]} /> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.pickupName, { color: themeColors.text }]} numberOfLines={1}>
+                      {bp.pickupTime ? `${formatTime(bp.pickupTime)} · ` : ''}{String(bp.name || '').trim()}
+                    </Text>
+                    {!!bp.address && (
+                      <Text style={[styles.pickupAddr, { color: themeColors.textTertiary }]} numberOfLines={1}>
+                        {String(bp.address).trim()}
+                      </Text>
+                    )}
+                  </View>
+                  {mapUrl ? (
+                    <TouchableOpacity
+                      onPress={() => Linking.openURL(mapUrl).catch(() => {})}
+                      hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+                      accessibilityRole="link"
+                      accessibilityLabel={`Map for ${bp.name}`}
+                    >
+                      <Text style={[styles.pickupMap, { color: isDarkMode ? '#2DD4BF' : '#0F766E' }]}>Map</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </TouchableOpacity>
+              );
+            })}
+          </View>
         </View>
       )}
 
@@ -1415,7 +1470,7 @@ export default function BookingFlowScreen() {
   const renderStep1 = () => (
     <View style={styles.stepContent}>
       <Text style={[styles.stepTitle, { color: themeColors.text }]}>
-        {isMultiDay && hasDepartures ? 'Select Departure & Participants' : 'Select Date & Participants'}
+        When are you going?
       </Text>
 
       {/* Date selector: departure batches for multi-day treks (as on the
@@ -1489,7 +1544,12 @@ export default function BookingFlowScreen() {
 
       {/* Participant counters */}
       <Card bordered style={{ backgroundColor: themeColors.card, borderColor: themeColors.border }}>
-        <Text style={[styles.fieldLabel, { color: themeColors.text }]}>Participants</Text>
+        <View style={styles.participantsHead}>
+          <Text style={[styles.fieldLabel, { color: themeColors.text, marginBottom: 0 }]}>Participants</Text>
+          {maxGroupSize ? (
+            <Text style={[styles.maxGroupText, { color: themeColors.textTertiary }]}>Max {maxGroupSize} per group</Text>
+          ) : null}
+        </View>
         {/* Treks price by age (GST ₹100 at 15+, ₹50 at 5–14). */}
         <Counter
           label="Adults"
@@ -1506,15 +1566,8 @@ export default function BookingFlowScreen() {
           min={0}
           max={maxGroupSize - adults}
           onChange={setChildren}
+          last
         />
-        <View style={styles.totalParticipants}>
-          <Text style={[styles.totalParticipantsText, { color: themeColors.text }]}>
-            Total: {adults + children} participant{adults + children !== 1 ? 's' : ''}
-          </Text>
-          {maxGroupSize && (
-            <Text style={[styles.maxGroupText, { color: themeColors.textTertiary }]}>Max {maxGroupSize} per group</Text>
-          )}
-        </View>
       </Card>
 
       {simpleOptions && (
@@ -1524,16 +1577,6 @@ export default function BookingFlowScreen() {
         </View>
       )}
 
-      <View style={styles.stepFooter}>
-        <Button
-          title="Continue"
-          onPress={() => {
-            if (validateStep1() && (!simpleOptions || validateStep2())) goNext();
-          }}
-          size="lg"
-          fullWidth
-        />
-      </View>
     </View>
   );
 
@@ -1644,16 +1687,6 @@ export default function BookingFlowScreen() {
       {renderBoarding()}
       {renderPriceCard()}
 
-      <View style={styles.stepFooter}>
-        <Button
-          title="Continue"
-          onPress={() => {
-            if (validateStep2()) goNext();
-          }}
-          size="lg"
-          fullWidth
-        />
-      </View>
     </View>
   );
 
@@ -1785,21 +1818,8 @@ export default function BookingFlowScreen() {
           onChange={setAcceptedLegalDocs}
         />
 
+        {/* "Continue to payment" lives in the bottom bar. */}
         <View style={styles.stepFooter}>
-          <Button
-            // It holds the booking; payment is the next step, so say so.
-            title="Continue to payment"
-            onPress={handleCreateBooking}
-            loading={bookingLoading}
-            disabled={
-              bookingLoading ||
-              !isAcceptanceComplete(acceptedLegalDocs, 'activity', {
-                waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
-              })
-            }
-            size="lg"
-            fullWidth
-          />
           {!bookingLoading && !isAcceptanceComplete(acceptedLegalDocs, 'activity', {
             waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
           }) && (
@@ -1961,6 +1981,19 @@ export default function BookingFlowScreen() {
   // =========================================================================
 
   const stepRenderers = [renderStep1, renderStep2, renderStep3, renderStep4];
+  const barBottom = Math.max(12, insets.bottom + 6);
+
+  // The bottom bar's button: the same checks each step's own Continue ran.
+  const termsDone = isAcceptanceComplete(acceptedLegalDocs, 'activity', {
+    waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
+  });
+  const barAction = step === 2
+    // "Continue", like the other steps: the stepper already says Payment is
+    // next, and the longer label squeezed the total and dates off the bar.
+    ? { title: 'Continue', onPress: handleCreateBooking, loading: bookingLoading, disabled: bookingLoading || !termsDone }
+    : step === 1
+      ? { title: 'Continue', onPress: () => { if (validateStep2()) goNext(); }, loading: false, disabled: false }
+      : { title: 'Continue', onPress: () => { if (validateStep1() && (!simpleOptions || validateStep2())) goNext(); }, loading: false, disabled: false };
 
   return (
     <SafeAreaView style={[styles.screen, { backgroundColor: themeColors.background }]} edges={['top']}>
@@ -2007,18 +2040,38 @@ export default function BookingFlowScreen() {
 
         {/* The live total, on every step before payment */}
         {!bookingComplete && step <= 2 && (
-          <View style={[styles.totalBar, { backgroundColor: themeColors.card, borderTopColor: themeColors.border }]}>
+          <View style={[styles.totalBar, { backgroundColor: themeColors.card, borderTopColor: themeColors.border, paddingBottom: barBottom }]}>
+            {/* The total and who it's for on the left; the step's one action on
+                the right, always in reach (it used to sit below every pickup
+                point, so people had to scroll to find it). */}
             <View style={{ flex: 1 }}>
+              {priceLoading && priceBreakdown == null ? (
+                <ActivityIndicator color={themeColors.textTertiary} style={{ alignSelf: 'flex-start' }} />
+              ) : (
+                <Text style={[styles.totalBarAmount, { color: themeColors.text }]}>{formatCurrency(totalPrice)}</Text>
+              )}
               <Text style={[styles.totalBarPeople, { color: themeColors.textSecondary }]} numberOfLines={1}>{peopleLine}</Text>
-              <Text style={[styles.totalBarHint, { color: themeColors.textTertiary }]}>
+              <Text style={[styles.totalBarHint, { color: themeColors.textTertiary }]} numberOfLines={1}>
                 {priceBreakdown?.totalPayable != null ? 'incl. GST & fees' : 'estimate'}
               </Text>
             </View>
-            {priceLoading && priceBreakdown == null ? (
-              <ActivityIndicator color={colors.primary[500]} />
-            ) : (
-              <Text style={styles.totalBarAmount}>{formatCurrency(totalPrice)}</Text>
-            )}
+            <TouchableOpacity
+              onPress={barAction.onPress}
+              disabled={barAction.disabled}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: barAction.disabled }}
+              style={[styles.barBtn, { backgroundColor: bk.bg }, barAction.disabled && { opacity: 0.4 }]}
+            >
+              {barAction.loading ? (
+                <ActivityIndicator color={bk.fg} />
+              ) : (
+                <>
+                  <Text style={[styles.barBtnText, { color: bk.fg }]}>{barAction.title}</Text>
+                  <Ionicons name="arrow-forward" size={17} color={bk.fg} />
+                </>
+              )}
+            </TouchableOpacity>
           </View>
         )}
       </KeyboardAvoidingView>
@@ -2036,7 +2089,17 @@ const styles = StyleSheet.create({
   totalBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.xl, paddingVertical: 12, borderTopWidth: 1 },
   totalBarPeople: { fontSize: 13, fontWeight: '600' },
   totalBarHint: { fontSize: 11.5, marginTop: 1 },
-  totalBarAmount: { fontSize: 20, fontWeight: '800', color: '#EA580C' },
+  totalBarAmount: { fontSize: 20, fontWeight: '800' },
+  barBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 20, minHeight: 50, borderRadius: 999, justifyContent: 'center' },
+  barBtnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  participantsHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
+  pickupCard: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  pickupRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 14, minHeight: 56 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  radioDot: { width: 10, height: 10, borderRadius: 5 },
+  pickupName: { fontSize: 15, fontWeight: '700' },
+  pickupAddr: { fontSize: 12.5, marginTop: 2 },
+  pickupMap: { fontSize: 13, fontWeight: '700' },
   travellerCard: { borderWidth: 1, borderRadius: 16, padding: 14, paddingBottom: 2, marginBottom: 14 },
   travellerTitle: { fontSize: 15, fontWeight: '800', marginBottom: 8 },
   travellerRow: { flexDirection: 'row', gap: 10 },

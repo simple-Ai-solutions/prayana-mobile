@@ -516,7 +516,7 @@ export default function HomeScreen() {
         <HomeSearchBar still={reduceMotion} />
 
         {/* Everything we sell, two rows of four. */}
-        <CategoryGrid />
+        <CategoryGrid onOpenCategories={() => setCategoriesOpen(true)} />
 
         {/* "How was it?" for a recent completed booking with no review yet. */}
         <ReviewPrompt />

@@ -22,6 +22,7 @@ import { resolveExperienceSlug, GroupCategory } from '../../lib/experienceCatego
 import { GlobalActivityCard } from '../../components/experiences/GlobalActivityCard';
 import { NightlifeView } from '../../components/experiences/NightlifeView';
 import { MarketsView } from '../../components/experiences/MarketsView';
+import { TrekListView } from '../../components/experiences/TrekListView';
 import { FoodView } from '../../components/experiences/FoodView';
 import { PhotoView } from '../../components/experiences/PhotoView';
 import { ToursView } from '../../components/experiences/ToursView';
@@ -125,6 +126,27 @@ export default function ExperienceCategoryScreen() {
   }
 
   const placeholder = `Search ${resolved.title.toLowerCase()} — city, place or name`;
+
+  // Treks get a clean list: photo left, the facts a trekker compares right.
+  if (resolved.categoryFilter === 'Trekking' && resolved.kind !== 'group') {
+    return (
+      <SafeAreaView style={[styles.safe, { backgroundColor: themeColors.background }]} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <TrekListView
+          items={items}
+          total={total}
+          loading={loading}
+          hasMore={hasMore}
+          loadingMore={loadingMore}
+          onLoadMore={() => !loadingMore && fetchPage(skip, true)}
+          search={search}
+          onSearch={setSearch}
+          image={resolved.image}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#0D9488" />}
+        />
+      </SafeAreaView>
+    );
+  }
 
   // Nightlife gets its own after-dark layout (District-style), always dark.
   if (resolved.categoryFilter === 'Nightlife' && resolved.kind !== 'group') {

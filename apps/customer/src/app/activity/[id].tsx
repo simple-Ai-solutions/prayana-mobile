@@ -38,6 +38,8 @@ import { trackRecentlyViewed } from '../../lib/recentlyViewedActivities';
 import { SPOTLIGHT_W } from '../../lib/railLayout';
 import { SpotlightCarousel } from '../../components/home/SpotlightCarousel';
 import { TrekPosterCard } from '../../components/home/TrekPosterCard';
+import { SimilarTrekRail } from '../../components/activity/SimilarTrekRail';
+import { bookColors } from '../../lib/bookButton';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
 import { SkeletonDetailPage } from '../../components/ui/Skeleton';
 import { handedOffPhoto } from '../../lib/photoHandoff';
@@ -48,6 +50,7 @@ import { goBack } from '../../lib/goBack';
 import { trekArtFor } from '../../lib/trekArt';
 import { CardVideo } from '../../components/home/HomeRails';
 import { useHeroVideoAllowed } from '../../lib/videoPolicy';
+import { HeroCarousel, CAROUSEL_HERO_H } from '../../components/activity/HeroCarousel';
 import { useSeats } from '../../lib/seats';
 import { difficultyOf } from '../../lib/trekDifficulty';
 
@@ -528,16 +531,22 @@ export default function ActivityDetailScreen() {
 
   // Scroll-driven header opacity
   const scrollY = useRef(new Animated.Value(0)).current;
+  // Treks open on the sliding card row, which is taller than the photo hero.
+  const heroH = isTrekking(activity) ? CAROUSEL_HERO_H : HERO_HEIGHT;
+  const heroHRef = useRef(heroH);
+  heroHRef.current = heroH;
   useEffect(() => {
     let vis = true;
     const id = scrollY.addListener(({ value }) => {
-      const now = value < HERO_HEIGHT - 80;
+      const now = value < heroHRef.current - 80;
       if (now !== vis) { vis = now; setHeroOnScreen(now); }
     });
     return () => scrollY.removeListener(id);
   }, [scrollY]);
   const headerOpacity = scrollY.interpolate({
-    inputRange: [0, HERO_HEIGHT - 80],
+    // Solid before the big poster name slides under the bar, so the two never
+    // show through each other.
+    inputRange: [Math.max(0, heroH - 420), Math.max(1, heroH - 300)],
     outputRange: [0, 1],
     extrapolate: 'clamp',
   });
@@ -856,9 +865,9 @@ export default function ActivityDetailScreen() {
   ] as const).filter(([, , list]) => list.length > 0);
   const activeTab = priceTabs.find(([k]) => k === priceTab) || priceTabs[0];
   const tabMark = {
-    in: { icon: 'checkmark', bg: 'rgba(46,196,182,0.18)', fg: '#0F766E' },
-    out: { icon: 'close', bg: 'rgba(239,68,68,0.12)', fg: '#DC2626' },
-    carry: { icon: 'bag-handle-outline', bg: 'rgba(249,115,22,0.15)', fg: '#C2410C' },
+    in: { icon: 'checkmark', bg: isDarkMode ? 'rgba(45,212,191,0.18)' : 'rgba(46,196,182,0.18)', fg: isDarkMode ? '#2DD4BF' : '#0F766E' },
+    out: { icon: 'close', bg: isDarkMode ? 'rgba(248,113,113,0.16)' : 'rgba(239,68,68,0.12)', fg: isDarkMode ? '#F87171' : '#DC2626' },
+    carry: { icon: 'bag-handle-outline', bg: isDarkMode ? 'rgba(251,146,60,0.16)' : 'rgba(249,115,22,0.15)', fg: isDarkMode ? '#FB923C' : '#C2410C' },
   } as const;
 
   // ── Boarding points ──
@@ -904,20 +913,20 @@ export default function ActivityDetailScreen() {
       {/* Floating back button */}
       <SafeAreaView style={styles.backBtnContainer} edges={['top']}>
         <TouchableOpacity
-          style={styles.glassBtn}
+          style={[styles.glassBtn, isDarkMode && styles.glassBtnDark]}
           onPress={() => goBack()}
           activeOpacity={0.7}
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
-          <Ionicons name="chevron-back" size={22} color="#222222" />
+          <Ionicons name="chevron-back" size={22} color={isDarkMode ? '#fff' : '#222222'} />
         </TouchableOpacity>
       </SafeAreaView>
 
       {/* Floating save (wishlist) button */}
       <SafeAreaView style={styles.saveBtnContainer} edges={['top']}>
         {/* Same popping heart as the cards. */}
-        <HeartButton id={String(activity._id)} size={21} plain style={styles.glassBtn} />
+        <HeartButton id={String(activity._id)} size={21} plain color={isDarkMode ? '#fff' : '#222222'} style={[styles.glassBtn, isDarkMode && styles.glassBtnDark]} />
       </SafeAreaView>
 
       <Animated.ScrollView
@@ -932,11 +941,21 @@ export default function ActivityDetailScreen() {
       >
         {/* Poster hero: the photos, with the name laid over the bottom. */}
         <View>
-          <ImageGallery
-            images={images}
-            onOpenFullscreen={handleOpenFullscreen}
-            videoUri={trek && videoAllowed && heroOnScreen ? trekArtFor(activity)?.video : null}
-          />
+          {trek ? (
+            <HeroCarousel
+              images={images}
+              clip={trekArtFor(activity)?.video}
+              playVideo={videoAllowed && heroOnScreen}
+              autoplay={heroOnScreen}
+              onOpenPhoto={handleOpenFullscreen}
+            />
+          ) : (
+            <ImageGallery
+              images={images}
+              onOpenFullscreen={handleOpenFullscreen}
+              videoUri={null}
+            />
+          )}
           <LinearGradient
             colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.88)']}
             locations={[0, 0.22, 0.45, 1]}
@@ -954,7 +973,7 @@ export default function ActivityDetailScreen() {
               </View>
             )}
             {trek ? (
-              <Text style={styles.posterName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
+              <Text style={[styles.posterName, styles.posterNameCompact]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7}>
                 {poster.name.toUpperCase()}
               </Text>
             ) : (
@@ -1383,6 +1402,11 @@ export default function ActivityDetailScreen() {
               {/* The home page's trek poster cards in its spotlight carousel, so a
                   trek's "more like this" looks like the Trek Together rail. It
                   bleeds past the section's side padding to centre on the screen. */}
+              {trek ? (
+                <View style={styles.similarBleed}>
+                  <SimilarTrekRail items={similar} current={activity} />
+                </View>
+              ) : (
               <View style={styles.similarBleed}>
                 <SpotlightCarousel
                   data={similar}
@@ -1398,6 +1422,7 @@ export default function ActivityDetailScreen() {
                   )}
                 />
               </View>
+              )}
             </Section>
           )}
         </View>
@@ -1423,10 +1448,10 @@ export default function ActivityDetailScreen() {
           <TouchableOpacity
             onPress={handleBookNow}
             activeOpacity={0.85}
-            style={styles.bookBtn}
+            style={[styles.bookBtn, { backgroundColor: bookColors(isDarkMode).bg }]}
             accessibilityRole="button"
           >
-            <Text style={styles.bookBtnText} numberOfLines={1}>
+            <Text style={[styles.bookBtnText, { color: bookColors(isDarkMode).fg }]} numberOfLines={1}>
               {affiliateDeepLink
                 ? partnerName
                   ? `Book on ${partnerName}`
@@ -1568,6 +1593,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  glassBtnDark: {
+    backgroundColor: 'rgba(15,20,24,0.62)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+  },
 
   // Poster hero
   heroText: { position: 'absolute', left: 20, right: 20, bottom: SHEET_OVERLAP + 22, gap: 10 },
@@ -1578,6 +1608,8 @@ const styles = StyleSheet.create({
     color: '#FFE135', fontFamily: fonts.display, fontSize: 48, lineHeight: 52, letterSpacing: 0.5,
     textShadowColor: 'rgba(0,0,0,0.6)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 3 },
   },
+  // A touch smaller under the card row, so the hero stays short.
+  posterNameCompact: { fontSize: 42, lineHeight: 46 },
   heroTitle: {
     color: '#fff', fontFamily: fonts.extrabold, fontSize: 28, lineHeight: 33,
     textShadowColor: 'rgba(0,0,0,0.5)', textShadowRadius: 8, textShadowOffset: { width: 0, height: 2 },
@@ -1650,11 +1682,11 @@ const styles = StyleSheet.create({
   // Cancellation
   policyCard: { flexDirection: 'row', gap: 12, padding: 16, borderRadius: 20, borderWidth: 1 },
 
-  // The one orange button
+  // The one Book button, in the app's Book colour (lib/bookButton)
   bookBtn: {
-    height: 52, paddingHorizontal: 26, borderRadius: 999, backgroundColor: ORANGE,
+    height: 52, paddingHorizontal: 26, borderRadius: 999,
     alignItems: 'center', justifyContent: 'center', maxWidth: '55%',
-    shadowColor: ORANGE, shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4,
+    shadowColor: '#000', shadowOpacity: 0.18, shadowRadius: 10, shadowOffset: { width: 0, height: 5 }, elevation: 3,
   },
   bookBtnText: { color: '#fff', fontSize: 16, fontFamily: fonts.semibold },
   badgeRow: {

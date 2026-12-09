@@ -47,20 +47,20 @@ const SYMBOLS: Record<string, string> = {
   AUD: 'A$', JPY: '¥', MYR: 'RM ', IDR: 'Rp ', CHF: 'CHF ', CAD: 'C$', HUF: 'HUF ',
 };
 const cleanTitle = (t = '') => t.replace(/^[^\p{L}\p{N}]+/u, '').trim();
-const titleOf = (a: any) => cleanTitle(a.name || a.title || '');
-const imgOf = (a: any): string | null => coverPhotoFor(a) || a.images?.[0]?.url || a.images?.[0] || a.heroImage || null;
+export const titleOf = (a: any) => cleanTitle(a.name || a.title || '');
+export const imgOf = (a: any): string | null => coverPhotoFor(a) || a.images?.[0]?.url || a.images?.[0] || a.heroImage || null;
 const cityOf = (a: any): string => {
   const c = a.location?.city || a.externalData?.city?.name || '';
   return /^[A-Z0-9]{4}\+[A-Z0-9]{2,}/.test(c) ? '' : c;
 };
-const ratingOf = (a: any) => Number(a.rating?.average ?? a.rating ?? 0) || 0;
-const reviewsOf = (a: any) => Number(a.rating?.count ?? a.reviewCount ?? 0) || 0;
-const durationOf = (a: any): string | null => {
+export const ratingOf = (a: any) => Number(a.rating?.average ?? a.rating ?? 0) || 0;
+export const reviewsOf = (a: any) => Number(a.rating?.count ?? a.reviewCount ?? 0) || 0;
+export const durationOf = (a: any): string | null => {
   const d = a.duration?.label || a.duration?.display || (a.duration?.value ? `${a.duration.value} ${a.duration.unit || 'hours'}` : null);
   return d ? String(d).replace(/^1 (hour|day|minute)s\b/i, '1 $1') : null;
 };
 const instantOf = (a: any) => (typeof a.instantBooking === 'boolean' ? a.instantBooking : !!a.instantBooking?.enabled);
-const priceOf = (a: any): string | null => {
+export const priceOf = (a: any): string | null => {
   const p = a.platformSellingPrice ?? a.pricing?.basePrice ?? a.price ?? null;
   if (p == null || !(Number(p) > 0)) return null;
   const code = String(a.pricing?.currency || a.currency || 'INR').toUpperCase();
@@ -69,7 +69,7 @@ const priceOf = (a: any): string | null => {
 const kOf = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `${n}`);
 const open = (a: any) => a?._id && router.push(`/activity/${a._id}` as any);
 /** Ranked by rating, weighted by how many people rated it. */
-const score = (a: any) => ratingOf(a) * Math.log10(reviewsOf(a) + 10);
+export const score = (a: any) => ratingOf(a) * Math.log10(reviewsOf(a) + 10);
 
 /* ─── themes ─── */
 
@@ -535,7 +535,7 @@ function daysLabel(days: number[]): string | null {
   return order.map((d) => DAY3[d]).join('/');
 }
 /** The next departure: its first upcoming date, else the next of its weekdays. */
-function nextDate(a: any): Date | null {
+export function nextDate(a: any): Date | null {
   const up = Array.isArray(a?.upcomingDates) ? a.upcomingDates : [];
   for (const iso of up) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso));
@@ -566,7 +566,7 @@ function nextLeave(a: any): string | null {
  * lend those fields to the listings by id. Without it no card can say when
  * a trek leaves.
  */
-function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; upcomingDates?: string[]; includesWhat?: string[] }> {
+export function useTrekDates(enabled: boolean): Record<string, { weeklySchedule?: any; upcomingDates?: string[]; includesWhat?: string[] }> {
   const [map, setMap] = useState<Record<string, any>>({});
   useEffect(() => {
     if (!enabled) return;
@@ -594,7 +594,7 @@ const placeOf = (a: any) => regionOf(a, isTrekking(a)) || cityOf(a);
  * code like "WMCJ+548", a boarding point): skip those for the state, else nothing.
  */
 const NOT_A_PLACE = /\+[A-Z0-9]|\bfloor\b|\broad\b|\brd\b|\bstation\b|\bstand\b|\bmajestic\b|\bshop\b|\d/i;
-const shortPlace = (a: any) => {
+export const shortPlace = (a: any) => {
   const first = String(placeOf(a) || '').split(',')[0].trim();
   if (first && !NOT_A_PLACE.test(first)) return first;
   const state = String(a?.location?.state || '').trim();
