@@ -1,16 +1,12 @@
 // EsimFAQ — RN port of components/esim/EsimFAQ.jsx.
 // Same 8 questions, same single-open accordion, same brand-red header icon.
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, LayoutAnimation, Platform, UIManager } from 'react-native';
+import { View, Text, StyleSheet, LayoutAnimation } from 'react-native';
 import { TouchableOpacity } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, spacing, fontSize, fontWeight, borderRadius } from '@prayana/shared-ui';
 
 const ACCENT_RED = '#E61417';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const FAQS: Array<{ q: string; a: string }> = [
   {

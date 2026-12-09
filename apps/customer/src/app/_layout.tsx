@@ -308,6 +308,7 @@ function RootNavigator() {
   // universal links (https://prayanaai.com/app/...). Cold-start case uses
   // getInitialURL; warm-start uses the addEventListener subscription.
   useEffect(() => {
+    if (!fontsReady) return; // the navigator mounts only once fonts are in (below)
     let mounted = true;
 
     Linking.getInitialURL()
@@ -327,7 +328,13 @@ function RootNavigator() {
       mounted = false;
       sub.remove();
     };
-  }, [router]);
+  }, [router, fontsReady]);
+
+  // Draw nothing until the brand fonts are in (the native splash covers this).
+  // Text drawn earlier makes Android measure those font names in the phone's
+  // own font for the rest of the session, so labels drawn later in the brand
+  // font overflow their boxes and are cut off ("Filte", "Sort" on Treks).
+  if (!fontsReady) return null;
 
   return (
     <>

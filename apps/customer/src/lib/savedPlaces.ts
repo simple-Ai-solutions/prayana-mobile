@@ -5,30 +5,52 @@ import { useEffect } from 'react';
 import { create } from 'zustand';
 import Toast from 'react-native-toast-message';
 import { favoritesAPI } from '@prayana/shared-services';
+import { useAuth } from '@prayana/shared-hooks';
 
 export type PlaceToSave = { placeId: string; name: string; image?: string; location?: string; description?: string; rating?: number };
 
 type State = { ids: string[]; loaded: boolean };
 const useSavedPlaces = create<State>(() => ({ ids: [], loaded: false }));
-let loading: Promise<void> | null = null;
+// Loaded once per signed-in account. Keyed by uid so the list loads after the
+// session is restored at launch (the first hearts render before that), again
+// after signing in as someone else, and empties on sign-out.
+let loadedFor: string | null = null;
 
-function load() {
-  if (!loading) {
-    loading = (async () => {
-      try {
-        const res: any = await favoritesAPI.getFavorites();
-        const ids = (res?.favorites || []).map((f: any) => String(f?.placeId)).filter(Boolean);
-        useSavedPlaces.setState({ ids, loaded: true });
-      } catch {
-        useSavedPlaces.setState({ loaded: true });
+function load(uid: string, tries = 0) {
+  if (loadedFor === uid && tries === 0) return;
+  loadedFor = uid;
+  (async () => {
+    try {
+      const res: any = await favoritesAPI.getFavorites();
+      if (loadedFor !== uid) return; // the account changed meanwhile
+      if (res?.signedIn === false) {
+        // The account is back but its token isn't ready yet: try again shortly
+        if (tries < 3) setTimeout(() => loadedFor === uid && load(uid, tries + 1), 2000);
+        else loadedFor = null;
+        return;
       }
-    })();
-  }
-  return loading;
+      const ids = (res?.favorites || []).map((f: any) => String(f?.placeId)).filter(Boolean);
+      useSavedPlaces.setState({ ids, loaded: true });
+    } catch {
+      if (loadedFor === uid) loadedFor = null;
+    }
+  })();
+}
+
+function reset() {
+  if (loadedFor === null && !useSavedPlaces.getState().ids.length) return;
+  loadedFor = null;
+  useSavedPlaces.setState({ ids: [], loaded: false });
 }
 
 export function useIsPlaceSaved(placeId: string) {
-  useEffect(() => { load(); }, []);
+  const { user } = useAuth();
+  const uid = (user as any)?.uid as string | undefined;
+  const signedIn = !!uid && uid !== 'guest-user';
+  useEffect(() => {
+    if (signedIn) load(uid!);
+    else reset();
+  }, [signedIn, uid]);
   return useSavedPlaces((s) => s.ids.includes(placeId));
 }
 

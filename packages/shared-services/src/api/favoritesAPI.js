@@ -19,14 +19,25 @@ class FavoritesAPI {
    */
   async getFavorites() {
     try {
-      const headers = await this.getAuthHeaders();
+      // Favourites belong to an account. Signed out (or the session not yet
+      // restored at launch) there is nothing to fetch: asking anyway sent
+      // "Bearer null", got a 401 and logged a red error on every cold start.
+      const token = await getAuthToken();
+      if (!token) {
+        return { success: false, signedIn: false, error: 'Not signed in', favorites: [], count: 0 };
+      }
       const response = await fetch(`${API_CONFIG.BASE_URL}/auth/favorites`, {
         method: 'GET',
-        headers,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       });
 
       if (!response.ok) {
-        throw new Error('Failed to fetch favorites');
+        // An expired session is expected, not a crash: a warning, no red screen
+        if (response.status === 401) {
+          console.warn('[Favorites] sign-in required');
+          return { success: false, signedIn: false, error: 'Not signed in', favorites: [], count: 0 };
+        }
+        throw new Error(`Failed to fetch favorites (HTTP ${response.status})`);
       }
 
       const data = await response.json();
