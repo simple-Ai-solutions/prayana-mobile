@@ -5,6 +5,7 @@
 // season" tag when this month is a good time to go, and the name and a
 // one-line strap over it; the rating and best months sit in a strip beneath.
 // While a card is on screen its photos step through the place's gallery.
+import { pkgPrice } from '../packages/HolidayCards';
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { PressableScale } from '../ui/PressableScale';
@@ -33,11 +34,13 @@ function askFromPrice(place: TopPlace): Promise<number | null> {
   if (fromPrice.has(place.id)) return Promise.resolve(fromPrice.get(place.id)!);
   if (!asking.has(place.id)) {
     asking.set(place.id, holidayPackagesAPI
-      .search({ destination: SEARCH_AS[place.id] || place.name, sort: 'price_low', limit: 1 })
+      .search({ destination: SEARCH_AS[place.id] || place.name, sort: 'price_low', limit: 5 })
       .then((res: any) => {
         const list = Array.isArray(res?.data) ? res.data : res?.data?.packages || [];
-        const p = list[0];
-        const n = Number(p?.platformSellingPrice || p?.pricing?.startingFrom) || null;
+        // The lowest price checkout charges among the cheapest few (the
+        // server sorts on its own list price, which can differ slightly).
+        const ps = list.map((p: any) => pkgPrice(p).price).filter((x: number) => x > 0);
+        const n = ps.length ? Math.min(...ps) : null;
         fromPrice.set(place.id, n);
         return n;
       })

@@ -8,6 +8,7 @@
 // Live tags come only from real data: seats left on the next departure, real
 // bookings, a real discount, real views. Where there is nothing true to say,
 // the tag names the category instead. Photos only: home keeps video off.
+import { pkgPrice, firstBookable } from '../packages/HolidayCards';
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, Dimensions, Animated, Easing } from 'react-native';
 import { Image } from 'expo-image';
@@ -16,6 +17,7 @@ import { router } from 'expo-router';
 import { spacing } from '@prayana/shared-ui';
 import { activityMarketplaceAPI, holidayPackagesAPI, cabAPI, esimAPI } from '@prayana/shared-services';
 import { retryOnce } from '../../lib/retryOnce';
+import { getBeachDeals } from '../../lib/beachDeals';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { coverPhotoFor } from '../../lib/coverPhotos';
 import { posterName, isTrekking, regionOf } from '../../lib/trekPoster';
@@ -119,13 +121,15 @@ async function trekSpot(): Promise<Spot | null> {
 }
 
 async function holidaySpot(): Promise<Spot | null> {
-  const res = await retryOnce(() => holidayPackagesAPI.getValueDeals({ maxPrice: 25000, limit: 6, only: 'Thailand,Indonesia,Andaman & Nicobar Islands' }));
-  const deals: any[] = res?.data || [];
-  const p = deals.find((d) => d.platformDiscountPercent > 0 && d.platformMRP > (d.platformSellingPrice || 0)) || deals[0];
+  const res = await getBeachDeals();
+  const deals: any[] = (res?.data || []).slice(0, 6);
+  // Lead with a real saving (an option's own MRP), else the first deal. The
+  // price is what checkout charges: the cheapest option (see pkgPrice).
+  const p = deals.find((d) => pkgPrice(d).mrp > 0) || deals[0];
   if (!p) return null;
   const clip = assignDealClips(deals)[p._id];
-  const sell = p.platformSellingPrice || p.pricing?.startingFrom;
-  const off = p.platformDiscountPercent > 0 && p.platformMRP > sell;
+  const { price: sell, mrp, off: pct } = pkgPrice(p);
+  const off = mrp > 0;
   return {
     key: `holiday:${p._id}`,
     kind: 'Holiday deal',
@@ -134,8 +138,8 @@ async function holidaySpot(): Promise<Spot | null> {
     name: nice(String(p.dealDestination || p.title).split(/\s*&\s*Nicobar/i)[0]),
     line: [p.duration?.nights ? `${p.duration.nights}N / ${p.duration.days}D` : null, (String(p.title).split(/\s+[—–-]\s+/)[1] || '').replace(/\s*\([^)]*\)/g, '').trim() || null].filter(Boolean).join(' · '),
     price: sell ? `₹${inr(sell)}` : undefined,
-    strike: off ? `₹${inr(p.platformMRP)}` : undefined,
-    live: off ? `${Math.round(p.platformDiscountPercent)}% off` : null,
+    strike: off ? `₹${inr(mrp)}` : undefined,
+    live: off ? `${pct}% off` : null,
     cta: 'View deal',
     href: `/packages/${encodeURIComponent(p._id)}`,
   };
@@ -153,14 +157,10 @@ const YATRA_PHOTOS: { test: RegExp; url: string }[] = [
  *  November to April), so we only feature them May to October. */
 const himalayanOpen = () => { const m = new Date().getMonth(); return m >= 4 && m <= 9; };
 
-/** The next departure still open with seats, if the package runs fixed dates. */
+/** The next departure checkout would accept (notice, open, seats left), if the package runs fixed dates. */
 function nextDeparture(p: any): { date: Date; left: number } | null {
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const open = (Array.isArray(p?.departures) ? p.departures : [])
-    .map((d: any) => ({ date: dayOf(d?.startDate), left: (Number(d?.availableSlots) || 0) - (Number(d?.bookedSlots) || 0), status: d?.status }))
-    .filter((d: any) => d.date && d.date >= today && d.left > 0 && (!d.status || d.status === 'open'))
-    .sort((a: any, b: any) => a.date - b.date);
-  return open[0] ? { date: open[0].date, left: open[0].left } : null;
+  const b = firstBookable(p);
+  return b?.fixed && b.left ? { date: b.date, left: b.left } : null;
 }
 
 async function yatraSpot(): Promise<Spot | null> {
@@ -176,7 +176,7 @@ async function yatraSpot(): Promise<Spot | null> {
     Math.min(Number(x.duration?.nights) || 0, 6) * 3;
   const p = list.slice().sort((x, y) => score(y) - score(x))[0];
   if (!p) return null;
-  const sell = p.platformSellingPrice || p.pricing?.startingFrom;
+  const sell = pkgPrice(p).price;
   const dep = nextDeparture(p);
   return {
     key: `yatra:${p._id}`,

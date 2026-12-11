@@ -21,7 +21,7 @@ import { goBack } from '../../lib/goBack';
 import { saveTickets, loadTickets } from '../../lib/ticketCache';
 import { bookColors } from '../../lib/bookButton';
 import { POPULAR_MONUMENTS, placeLabel, fromPrice, monumentSlug, type Monument, type Nationality } from '../../lib/popularMonuments';
-import { useMonumentImages } from '../../lib/monumentImages';
+import { useMonumentImages, loadMonumentImages, prefetchMonumentPhotos, monumentPhoto } from '../../lib/monumentImages';
 import { MONUMENT_COORDS } from '../../lib/monumentCoords';
 import { nextVisit, ticketMonument, type MonumentTicket } from '../../lib/monumentTicket';
 import { MonumentTicketCard } from '../../components/monuments/MonumentTicketCard';
@@ -194,6 +194,20 @@ export default function MonumentsScreen() {
     [visitMonument, shown],
   ));
 
+  // Get ahead of the scroll: once the screen has settled, look up photos for
+  // the whole list, and pull the next rows' thumbnails into the cache.
+  useEffect(() => {
+    const t = setTimeout(() => { loadMonumentImages(list, false); }, 600);
+    return () => clearTimeout(t);
+  }, [list]);
+  // On-screen rows first, then the next 16.
+  const firstShown = Math.max(0, shown.length ? list.indexOf(shown[0]) : 0);
+  const lastShown = Math.max(firstShown, shown.length ? list.indexOf(shown[shown.length - 1]) : 0);
+  const ahead = useMemo(() => list.slice(firstShown, lastShown + 16), [list, firstShown, lastShown]);
+  const aheadPhotos = useMonumentImages(ahead);
+  const aheadKey = Object.keys(aheadPhotos).join('|');
+  useEffect(() => { prefetchMonumentPhotos(ahead, ROW_PHOTO); }, [ahead, aheadKey]);
+
   const book = (m: Monument) => {
     Keyboard.dismiss();
     router.push({ pathname: '/monuments/search', params: { name: m.query, city: m.searchCity || m.city, nationality: nat } } as any);
@@ -287,7 +301,7 @@ export default function MonumentsScreen() {
                       <Ionicons name={f.icon} size={24} color="#fff" />
                     </LinearGradient>
                   ) : photo ? (
-                    <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+                    <Image source={{ uri: monumentPhoto(photo, 64) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={120} cachePolicy="memory-disk" />
                   ) : (
                     <Text style={[s.bubbleInitial, { color: themeColors.textSecondary }]}>{f.label.slice(0, 1)}</Text>
                   )}
@@ -362,7 +376,8 @@ export default function MonumentsScreen() {
         viewabilityConfig={{ itemVisiblePercentThreshold: 10 }}
         onScrollToIndexFailed={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
         initialNumToRender={8}
-        windowSize={7}
+        windowSize={11}
+        maxToRenderPerBatch={10}
         renderItem={({ item }) => {
           if (item.kind === 'top') return <View onLayout={(e) => { heroH.current = e.nativeEvent.layout.height; }}>{top}</View>;
           if (item.kind === 'filters') return filters;
@@ -417,6 +432,8 @@ export default function MonumentsScreen() {
   );
 }
 
+const ROW_PHOTO = 88;
+
 function MonumentRow({ m, nat, km, photo, cardBg, onOpen, onBook }: { m: Monument; nat: Nationality; km?: number | null; photo?: string; cardBg: string; onOpen: () => void; onBook: () => void }) {
   const { themeColors, isDarkMode } = useTheme();
   const bk = bookColors(isDarkMode);
@@ -432,7 +449,7 @@ function MonumentRow({ m, nat, km, photo, cardBg, onOpen, onBook }: { m: Monumen
     >
       <View style={[s.rowPhoto, { backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
         {photo ? (
-          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          <Image source={{ uri: monumentPhoto(photo, ROW_PHOTO) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={100} cachePolicy="memory-disk" recyclingKey={m.name} />
         ) : (
           <Ionicons name="business-outline" size={26} color={themeColors.textTertiary} />
         )}

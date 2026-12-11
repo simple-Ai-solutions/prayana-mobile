@@ -26,7 +26,7 @@ export function MonumentPosterCard({ m, photo, nat, width, onPress }: {
       accessibilityLabel={`See tickets for ${m.name}${price != null ? `, from ₹${price}` : ''}`}
     >
       {photo ? (
-        <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
       ) : (
         <LinearGradient colors={['#FB923C', '#E61417']} style={StyleSheet.absoluteFill} />
       )}

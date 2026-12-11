@@ -134,6 +134,7 @@
       "./plugins/withModularHeaders",
       "./plugins/withStripPushEntitlements",
       "./plugins/withUpiQueries",
+      "./plugins/withNoFocusHighlight",
       "expo-video",
       [
         "expo-notifications",

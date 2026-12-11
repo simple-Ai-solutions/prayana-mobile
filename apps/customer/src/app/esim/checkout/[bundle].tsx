@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,20 +13,17 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
+import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
-  Card,
   TextInput,
-  Stepper,
-  Badge,
   colors,
   spacing,
   fontSize,
   fontWeight,
-  borderRadius,
   useTheme,
 } from '@prayana/shared-ui';
 import {
@@ -37,16 +34,16 @@ import {
 } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { ENV } from '../../../config/env';
-import { EsimBundle, capabilityFor, coverageLabel, dataLabelFor } from '../../../lib/esim';
+import { EsimBundle, capabilityFor, coverageLabel, dataLabelFor, speedLabelFor } from '../../../lib/esim';
+import { countryImage } from '../../../lib/countryAssets';
+import { isBundleEligible, BUNDLE_PLANNER_CREDITS } from '../../../components/esim/EsimBundleBonus';
 import { DateField } from '../../../components/common/DateField';
 import { EsimCouponBox, type AppliedCoupon } from '../../../components/esim/EsimCouponBox';
 import { phoneChange } from '../../../lib/phoneInput';
 import { goBack } from '../../../lib/goBack';
-
-/** "Data only" / "Data + calls" etc. — the plan's real capability. */
-function capabilityLabel(b: EsimBundle): string {
-  return capabilityFor(b).label;
-}
+import { ESIM_RED, PassTear, inr } from '../../../components/esim/EsimPass';
+import { CountryFlag } from '../../../components/esim/CountryFlag';
+import { bookColors } from '../../../lib/bookButton';
 
 // Date bounds, mirroring the web checkout's <input type="date"> limits.
 const TODAY = new Date();
@@ -75,12 +72,13 @@ function parseISODate(iso: string): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// Flow matches the web exactly:
-//   Standard: Review Plan -> Contact Details -> Payment
-//   Matrix:   Review Plan -> Contact Details -> Travel & Passport -> Payment
-// The old flow started at Contact and put KYC SECOND (before contact was even
-// confirmed), with no Review step — which is what the user reported seeing.
-type CheckoutStep = 'review' | 'contact' | 'travel' | 'pay';
+// One page (was Review -> Contact -> [Travel] -> Payment, up to four screens).
+// Standard plans need nothing beyond the signed-in account, so the traveller
+// shows as one row. Matrix plans (requiresKYC) also need DOB, travel dates,
+// passport number and a billing address BEFORE the order is created — the
+// server rejects the order without them — so those fields appear inline.
+// Passport PHOTOS are uploaded after payment on the order screen: the server
+// only accepts them once the eSIM has been issued.
 
 // The REAL bundle shape (GET /esim/bundles/:name, and data.bundles[] in the
 // catalogue). The previous type here described the old mock data — `bundleName`,
@@ -104,9 +102,13 @@ export default function ESimCheckoutScreen() {
   const bundleName = params.bundle;
   const originCountry = (params.country || '').toUpperCase();
   const { user } = useAuth();
-  const { themeColors } = useTheme();
+  const { themeColors, isDarkMode } = useTheme();
 
-  const [step, setStep] = useState<CheckoutStep>('review');
+  // The traveller row starts collapsed when the account already gives us a
+  // usable name and email; Edit (or a validation error) opens it.
+  const [editContact, setEditContact] = useState(false);
+  const [priceOpen, setPriceOpen] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
   const [bundle, setBundle] = useState<Bundle | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -145,7 +147,6 @@ export default function ESimCheckoutScreen() {
 
   // Identity / KYC
   const [passportNo, setPassportNo] = useState('');
-  const [passportImage, setPassportImage] = useState<string | null>(null);
 
   // Order id once created
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -172,11 +173,15 @@ export default function ESimCheckoutScreen() {
       // Pass the country the customer clicked through from, so a regional plan
       // is priced (and discounted) exactly as the card showed it.
       let found: Bundle | null = null;
-      try {
-        const res: any = await esimAPI.getBundleDetails(bundleName, originCountry || undefined);
-        found = res?.data || res?.bundle || null;
-      } catch {
-        // Fall through to the catalogue lookup below.
+      // A name with "/" can't go through /esim/bundles/:name (see below), so
+      // don't send a request that is bound to fail and log an error.
+      if (!bundleName.includes('/')) {
+        try {
+          const res: any = await esimAPI.getBundleDetails(bundleName, originCountry || undefined);
+          found = res?.data || res?.bundle || null;
+        } catch {
+          // Fall through to the catalogue lookup below.
+        }
       }
 
       // Most bundle names contain a literal "/" ("... - 10 Days / Data Only"),
@@ -236,6 +241,19 @@ export default function ESimCheckoutScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // Phone sign-ins carry no email: reuse the one from the last eSIM order.
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    esimAPI.getMyOrders().then((res: any) => {
+      const data = res?.data;
+      const list: any[] = Array.isArray(data) ? data : (data?.orders ?? []);
+      const last = list.find((o) => o?.customerEmail && o?.bookedVia?.channel !== 'reseller');
+      if (!cancelled && last) setEmail((v) => v || last.customerEmail);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [user]);
+
   // Pre-fill what the Identity Vault already holds, so a user who has saved
   // their passport is not asked for the same details twice. The vault returns
   // the number MASKED (numberLast4 only) by design, so the number itself still
@@ -269,6 +287,8 @@ export default function ESimCheckoutScreen() {
           setState((v) => v || addr.state || '');
           setPincode((v) => v || addr.pincode || addr.postalCode || '');
         }
+        const savedEmail = d.email || d.personalInfo?.email;
+        if (savedEmail) setEmail((v) => v || String(savedEmail));
         const birth = d.dateOfBirth || d.personalInfo?.dateOfBirth;
         if (birth) setDob((v) => v || String(birth).slice(0, 10));
       } catch {
@@ -279,17 +299,29 @@ export default function ESimCheckoutScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  const contactOk = () =>
+    !!firstName.trim() && !!lastName.trim() && /^\S+@\S+\.\S+$/.test(email.trim());
+
   const validateContact = () => {
     if (!firstName.trim() || !lastName.trim()) {
-      Toast.show({ type: 'error', text1: 'Name required' });
+      setEditContact(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Toast.show({ type: 'error', text1: 'Add your name', text2: 'As it is on your passport.' });
       return false;
     }
     if (!/^\S+@\S+\.\S+$/.test(email.trim())) {
-      Toast.show({ type: 'error', text1: 'Valid email required' });
+      setEditContact(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Toast.show({ type: 'error', text1: 'Add a valid email', text2: 'We send your QR code there too.' });
       return false;
     }
-    if (phone.replace(/\D/g, '').length < 10) {
-      Toast.show({ type: 'error', text1: 'Valid phone required' });
+    // Only Matrix forwards a mobile number to the provider; standard plans do
+    // not need one. A number that IS typed must still look like one.
+    const digits = phone.replace(/\D/g, '').length;
+    if ((requiresMatrixKyc && digits < 10) || (digits > 0 && digits < 10)) {
+      setEditContact(true);
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      Toast.show({ type: 'error', text1: 'Add a valid phone number' });
       return false;
     }
     return true;
@@ -333,50 +365,7 @@ export default function ESimCheckoutScreen() {
     return true;
   };
 
-  const pickPassportImage = async () => {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) {
-      Toast.show({
-        type: 'error',
-        text1: 'Permission needed',
-        text2: 'Please allow photo access to upload your passport.',
-      });
-      return;
-    }
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.7,
-      allowsEditing: false,
-    });
-    if (!res.canceled && res.assets?.[0]?.uri) {
-      setPassportImage(res.assets[0].uri);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    }
-  };
-
-  const handleNext = () => {
-    if (step === 'review') {
-      Haptics.selectionAsync();
-      setStep('contact');
-    } else if (step === 'contact') {
-      if (!validateContact()) return;
-      Haptics.selectionAsync();
-      // Travel & Passport only exists for Matrix plans; standard plans skip
-      // straight to payment.
-      setStep(requiresMatrixKyc ? 'travel' : 'pay');
-    } else if (step === 'travel') {
-      if (!validateKyc()) return;
-      Haptics.selectionAsync();
-      setStep('pay');
-    }
-  };
-
-  const handleBack = () => {
-    if (step === 'contact') return setStep('review');
-    if (step === 'travel') return setStep('contact');
-    if (step === 'pay') return setStep(requiresMatrixKyc ? 'travel' : 'contact');
-    goBack();
-  };
+  const handleBack = () => goBack();
 
   const handlePay = async () => {
     if (!bundle) return;
@@ -396,6 +385,8 @@ export default function ESimCheckoutScreen() {
       return;
     }
 
+    if (!validateContact() || !validateKyc()) return;
+    Haptics.selectionAsync();
     setSubmitting(true);
 
     try {
@@ -457,22 +448,6 @@ export default function ESimCheckoutScreen() {
         }
         currentOrderId = newOrderId;
         setOrderId(currentOrderId);
-
-        // Optional: upload passport image to KYC endpoint if user picked one
-        if (requiresMatrixKyc && passportImage) {
-          try {
-            const fd = new FormData();
-            // RN FormData accepts an object with uri/name/type; cast to any to satisfy TS.
-            fd.append('passport', {
-              uri: passportImage,
-              name: 'passport.jpg',
-              type: 'image/jpeg',
-            } as any);
-            await esimAPI.uploadKYC(currentOrderId!, fd);
-          } catch (err: any) {
-            console.warn('[eSIM] KYC upload non-fatal:', err?.message);
-          }
-        }
       }
 
       // Step 2: Server creates Razorpay order
@@ -523,12 +498,9 @@ export default function ESimCheckoutScreen() {
 
       if (verifyRes?.success) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Toast.show({
-          type: 'success',
-          text1: 'eSIM purchased',
-          text2: 'Your QR code is ready in My eSIM Orders.',
-        });
-        router.replace('/esim/my-orders');
+        // Straight to the order: it shows "creating your eSIM", then the
+        // install button, on one screen.
+        router.replace({ pathname: '/esim/order/[orderId]', params: { orderId: currentOrderId!, paid: '1' } });
       } else {
         Toast.show({
           type: 'error',
@@ -560,11 +532,18 @@ export default function ESimCheckoutScreen() {
     }
   };
 
+  // Details changed after an order was made (e.g. payment cancelled, then the
+  // name fixed): drop that order so the next Pay creates one with the new data.
+  useEffect(() => {
+    setOrderId(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstName, lastName, email, phone, dob, travelStart, travelEnd, passportNo, addressLine1, city, state, pincode, country]);
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
         <View style={styles.center}>
-          <ActivityIndicator color={colors.primary[500]} size="large" />
+          <ActivityIndicator color={ESIM_RED} size="large" />
         </View>
       </SafeAreaView>
     );
@@ -576,506 +555,367 @@ export default function ESimCheckoutScreen() {
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
           <Text style={[styles.errorTitle, { color: themeColors.text }]}>Plan not found</Text>
-          <Button
-            title="Browse plans"
-            onPress={() => router.replace('/esim')}
-            variant="primary"
-            size="md"
-          />
+          <Button title="Browse plans" onPress={() => router.replace('/esim')} variant="primary" size="md" />
         </View>
       </SafeAreaView>
     );
   }
 
-  // Labels + index match the web's STEPS_MATRIX / STEPS_STANDARD.
-  const stepLabels = requiresMatrixKyc
-    ? ['Review', 'Contact', 'Travel', 'Payment']
-    : ['Review', 'Contact', 'Payment'];
-  const stepOrder: CheckoutStep[] = requiresMatrixKyc
-    ? ['review', 'contact', 'travel', 'pay']
-    : ['review', 'contact', 'pay'];
-  const stepIndex = Math.max(0, stepOrder.indexOf(step));
+  const total = payable(bundle.sellingPrice, coupon);
+  const mrp = bundle.originalPrice && bundle.originalPrice > (bundle.sellingPrice ?? 0) ? bundle.originalPrice : 0;
+  const saved = (mrp ? mrp - (bundle.sellingPrice ?? 0) : 0) + (coupon?.discount ?? 0);
+  const vip = isBundleEligible(bundle);
+  const iso = (originCountry || bundle.country || '').toUpperCase() || undefined;
+  const img = countryImage(iso, 900);
+  const showContactForm = editContact || !contactOk();
+  const pageBg = isDarkMode ? themeColors.background : '#F5F6F8';
+  const card = [styles.card, { backgroundColor: themeColors.surface, borderColor: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)' }];
+  const fullName = `${firstName} ${lastName}`.trim();
+  const step = (n: number, title: string, sub: string | null, icon: keyof typeof Ionicons.glyphMap, tint: { bg: string; ink: string }) => (
+    <View style={styles.stepHead}>
+      <View style={[styles.stepIcon, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : tint.bg }]}>
+        <Ionicons name={icon} size={18} color={isDarkMode ? '#fff' : tint.ink} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.stepKicker, { color: isDarkMode ? themeColors.textSecondary : tint.ink }]}>STEP {n}</Text>
+        <Text style={[styles.sectionTitle, { color: themeColors.text }]}>{title}</Text>
+        {sub ? <Text style={[styles.muted, { color: themeColors.textSecondary }]}>{sub}</Text> : null}
+      </View>
+    </View>
+  );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
-      {/* Top bar */}
-      <View style={[styles.topBar, { backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={handleBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-          <Ionicons name="chevron-back" size={26} color={themeColors.text} />
+    <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: pageBg }]}>
+        <TouchableOpacity onPress={handleBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} style={[styles.round, { backgroundColor: themeColors.surface }]} accessibilityRole="button" accessibilityLabel="Go back">
+          <Ionicons name="chevron-back" size={21} color={themeColors.text} />
         </TouchableOpacity>
-        <Text style={[styles.topBarTitle, { color: themeColors.text }]}>Checkout</Text>
-        <View style={{ width: 26 }} />
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.topBarTitle, { color: themeColors.text }]}>Checkout</Text>
+          <Text style={[styles.topBarSub, { color: themeColors.textSecondary }]}>One page · about a minute</Text>
+        </View>
+        <View style={styles.lockPill}>
+          <Ionicons name="lock-closed" size={12} color="#047857" />
+          <Text style={styles.lockText}>Secure</Text>
+        </View>
       </View>
 
-      <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
-        <Stepper steps={stepLabels} currentStep={stepIndex} />
-      </View>
-
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}
-      >
+      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
         <ScrollView
+          ref={scrollRef}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           // edgeToEdgeEnabled stops Android resizing the window for the
-          // keyboard, so the focused field could sit underneath it. Let the
-          // ScrollView inset itself and keep the field on screen.
+          // keyboard, so let the ScrollView keep the focused field on screen.
           automaticallyAdjustKeyboardInsets
         >
-          {/* Plan summary card — real provider fields only. */}
-          <Card style={styles.summaryCard}>
-            <View style={styles.summaryHeader}>
-              <Text style={styles.summaryTitle}>{bundle.name}</Text>
-              {bundle.provider ? (
-                <Badge label={bundle.provider.toUpperCase()} variant="primary" size="sm" />
-              ) : null}
+          {/* The plan, as a ticket: photo, then a perforated stub of facts. */}
+          <View style={[card, styles.ticket]}>
+            <View style={styles.hero}>
+              <LinearGradient colors={[ESIM_RED, '#7F1D1D']} style={StyleSheet.absoluteFill} />
+              {img ? <Image source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={200} /> : null}
+              <LinearGradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.78)']} locations={[0, 0.35, 1]} style={StyleSheet.absoluteFill} />
+              <View style={styles.heroTop}>
+                <View style={styles.glass}><Ionicons name="cellular" size={12} color="#fff" /><Text style={styles.glassText}>eSIM</Text></View>
+                <TouchableOpacity onPress={handleBack} hitSlop={8} style={styles.glass} accessibilityRole="button" accessibilityLabel="Change plan">
+                  <Ionicons name="swap-horizontal" size={13} color="#fff" />
+                  <Text style={styles.glassText}>Change</Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.heroBottom}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.heroName}>
+                    {iso ? <View style={styles.heroFlag}><CountryFlag countryCode={iso} size={20} /></View> : null}
+                    <Text style={styles.heroTitle} numberOfLines={1}>{coverageLabel(bundle)}</Text>
+                  </View>
+                  <Text style={styles.heroSub} numberOfLines={1}>{capabilityFor(bundle).label} · starts when you land</Text>
+                </View>
+                <View style={{ alignItems: 'flex-end' }}>
+                  {mrp ? <Text style={styles.heroMrp}>{inr(mrp)}</Text> : null}
+                  <Text style={styles.heroPrice}>{inr(bundle.sellingPrice || 0)}</Text>
+                </View>
+              </View>
             </View>
-            <Text style={styles.summaryMeta}>
-              {coverageLabel(bundle)} · {dataLabelFor(bundle)} · {bundle.durationDays} days
-            </Text>
-            <View style={styles.summaryPriceRow}>
-              <Text style={styles.summaryPriceLabel}>Total</Text>
-              <View style={styles.summaryPriceStack}>
-                {(bundle.discountPercent ?? 0) > 0 && !!bundle.originalPrice && (
-                  <Text style={styles.summaryPriceWas}>
-                    ₹{bundle.originalPrice.toLocaleString('en-IN')}
-                  </Text>
-                )}
-                {coupon && coupon.discount > 0 ? (
-                  <Text style={styles.summaryPriceWas}>
-                    ₹{(bundle.sellingPrice || 0).toLocaleString('en-IN')}
-                  </Text>
+            <PassTear background={pageBg} />
+            <View style={styles.facts}>
+              {([
+                { icon: 'cellular-outline', label: 'Data', value: dataLabelFor(bundle), tint: '#1D4ED8', bg: '#E5F1FF' },
+                { icon: 'calendar-outline', label: 'Validity', value: `${bundle.durationDays} days`, tint: '#C2410C', bg: '#FFF0E5' },
+                { icon: 'speedometer-outline', label: 'Network', value: speedLabelFor(bundle), tint: '#047857', bg: '#E6F7EF' },
+              ] as const).map((f) => (
+                <View key={f.label} style={styles.fact}>
+                  <View style={[styles.factIcon, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : f.bg }]}>
+                    <Ionicons name={f.icon} size={16} color={isDarkMode ? '#fff' : f.tint} />
+                  </View>
+                  <Text style={[styles.factLabel, { color: themeColors.textSecondary }]}>{f.label}</Text>
+                  <Text style={[styles.factValue, { color: themeColors.text }]} numberOfLines={1}>{f.value}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {/* Step 1: who it's for */}
+          <View style={[card, styles.section]}>
+            {step(1, "Who's travelling?", showContactForm ? 'Name as on your passport' : null, 'person-outline', { bg: '#E5F1FF', ink: '#1D4ED8' })}
+            {showContactForm ? (
+              <View style={{ gap: spacing.sm }}>
+                <View style={styles.row2}>
+                  <View style={{ flex: 1 }}>
+                    <TextInput label="First name" value={firstName} onChangeText={setFirstName} placeholder="As on passport" />
+                  </View>
+                  <View style={{ width: spacing.md }} />
+                  <View style={{ flex: 1 }}>
+                    <TextInput label="Last name" value={lastName} onChangeText={setLastName} placeholder="Last name" />
+                  </View>
+                </View>
+                <TextInput label="Email · we send the QR here too" value={email} onChangeText={setEmail}
+                  placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" />
+                <TextInput label={requiresMatrixKyc ? 'Phone' : 'Phone (optional)'} value={phone}
+                  onChangeText={phoneChange(setPhone, { allowPlus: true })} placeholder="+91 98xxx xxxxx" keyboardType="phone-pad" />
+                {contactOk() ? (
+                  <TouchableOpacity onPress={() => setEditContact(false)} style={{ alignSelf: 'flex-end' }} hitSlop={8}>
+                    <Text style={styles.link}>Done</Text>
+                  </TouchableOpacity>
                 ) : null}
-                <Text style={styles.summaryPriceValue}>
-                  ₹{payable(bundle.sellingPrice, coupon).toLocaleString('en-IN')}
-                </Text>
               </View>
-            </View>
-          </Card>
-
-          {/* ─── STEP 1: REVIEW PLAN ─── */}
-          {step === 'review' && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Plan details</Text>
-
-              <View style={styles.reviewRows}>
-                <ReviewRow label="Coverage" value={coverageLabel(bundle)} />
-                <ReviewRow label="Data" value={dataLabelFor(bundle)} />
-                <ReviewRow label="Validity" value={`${bundle.durationDays} days`} />
-                <ReviewRow
-                  label="Plan type"
-                  value={capabilityLabel(bundle)}
-                />
-                <ReviewRow
-                  label="Activation"
-                  value="Starts when the eSIM connects to a supported network"
-                />
-                {requiresMatrixKyc && (
-                  <ReviewRow label="KYC" value="Passport required before activation" />
-                )}
+            ) : (
+              <View style={[styles.person, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.05)' : '#F6F8FB' }]}>
+                <LinearGradient colors={['#60A5FA', '#2563EB']} style={styles.avatar}>
+                  <Text style={styles.avatarText}>{((firstName[0] || '') + (lastName[0] || '')).toUpperCase()}</Text>
+                </LinearGradient>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowValue, { color: themeColors.text }]} numberOfLines={1}>{fullName}</Text>
+                  <Text style={[styles.muted, { color: themeColors.textSecondary }]} numberOfLines={1}>QR goes to {email}</Text>
+                </View>
+                <TouchableOpacity onPress={() => setEditContact(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Edit traveller details">
+                  <Text style={styles.link}>Edit</Text>
+                </TouchableOpacity>
               </View>
-
-              {/* Free VIP bundle — a real server-granted perk on plans >= ₹500. */}
-              {(bundle.sellingPrice ?? 0) >= 500 && (
-                <View style={styles.bonusBox}>
-                  <View style={styles.bonusHead}>
-                    <View style={styles.freePill}>
-                      <Text style={styles.freePillText}>FREE</Text>
-                    </View>
-                    <Text style={[styles.bonusHeadText, { color: themeColors.text }]}>
-                      INCLUDED WITH THIS eSIM
-                    </Text>
-                  </View>
-                  <View style={styles.bonusRow}>
-                    <Ionicons name="ribbon-outline" size={15} color={themeColors.text} />
-                    <Text style={[styles.bonusItem, { color: themeColors.text }]}>1 Month VIP</Text>
-                    <View style={styles.worthChip}>
-                      <Text style={styles.worthText}>worth ₹999</Text>
-                    </View>
-                  </View>
-                  <View style={styles.bonusRow}>
-                    <Ionicons name="wallet-outline" size={15} color={themeColors.text} />
-                    <Text style={[styles.bonusItem, { color: themeColors.text }]}>
-                      +50 Planner Credits
-                    </Text>
-                  </View>
-                </View>
-              )}
-            </View>
-          )}
-
-          {step === 'contact' && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Your details</Text>
-              <View style={styles.row2}>
-                <View style={{ flex: 1 }}>
-                  <TextInput
-                    label="First name"
-                    value={firstName}
-                    onChangeText={setFirstName}
-                    placeholder="First name"
-                  />
-                </View>
-                <View style={{ width: spacing.md }} />
-                <View style={{ flex: 1 }}>
-                  <TextInput
-                    label="Last name"
-                    value={lastName}
-                    onChangeText={setLastName}
-                    placeholder="Last name"
-                  />
-                </View>
-              </View>
-              <TextInput
-                label="Email"
-                value={email}
-                onChangeText={setEmail}
-                placeholder="you@example.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-              <TextInput
-                label="Phone"
-                value={phone}
-                onChangeText={phoneChange(setPhone, { allowPlus: true })}
-                placeholder="+91 98xxx xxxxx"
-                keyboardType="phone-pad"
-              />
-              {/* Real calendars. These were free-text "YYYY-MM-DD" boxes, which
-                  is how a purchase silently fails: Matrix validates the format,
-                  so a single typo — or an untouched field — rejects the order. */}
-              <DateField
-                label="Date of birth"
-                value={dob}
-                onChange={setDob}
-                placeholder="Select your date of birth"
-                minimumDate={MIN_DOB}
-                maximumDate={MAX_DOB}
-                editable={!submitting}
-              />
-              <View style={styles.row2}>
-                <View style={{ flex: 1 }}>
-                  <DateField
-                    label="Travel start"
-                    value={travelStart}
-                    onChange={(iso) => {
-                      setTravelStart(iso);
-                      // A return before departure is not a date range. Clear it
-                      // rather than posting an impossible trip to the provider.
-                      if (travelEnd && travelEnd < iso) setTravelEnd('');
-                    }}
-                    placeholder="Departure"
-                    minimumDate={TODAY}
-                    editable={!submitting}
-                  />
-                </View>
-                <View style={{ width: spacing.md }} />
-                <View style={{ flex: 1 }}>
-                  <DateField
-                    label="Travel end"
-                    value={travelEnd}
-                    onChange={setTravelEnd}
-                    placeholder="Return"
-                    minimumDate={parseISODate(travelStart) ?? TODAY}
-                    editable={!submitting}
-                  />
-                </View>
-              </View>
-            </View>
-          )}
-
-          {step === 'travel' && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Identity & address</Text>
-              <Text style={[styles.sectionHint, { color: themeColors.textTertiary }]}>
-                Required by Matrix Cellular regulations for international eSIM activation.
+            )}
+            <View style={[styles.hint, { backgroundColor: isDarkMode ? 'rgba(16,185,129,0.12)' : '#ECFDF5' }]}>
+              <Ionicons name="phone-portrait-outline" size={16} color="#047857" />
+              <Text style={[styles.hintText, { color: isDarkMode ? '#A7F3D0' : '#065F46' }]}>
+                Works on eSIM phones: iPhone XS+, Pixel 3+, Galaxy S20+ and most new phones.
               </Text>
+            </View>
+          </View>
 
-              {/* Tell the user what we already hold. The vault masks the number
-                  itself, so it still has to be typed — but saying so is better
-                  than appearing to have forgotten it. */}
+          {/* Step 2 (Matrix plans only): what the network needs before it can issue the eSIM */}
+          {requiresMatrixKyc ? (
+            <View style={[card, styles.section]}>
+              {step(2, 'Trip & passport', "This country's network needs these by law. Passport photos come after paying.", 'airplane-outline', { bg: '#FFF0E5', ink: '#C2410C' })}
               {vaultHint ? (
                 <View style={[styles.vaultHint, { borderColor: colors.primary[300], backgroundColor: colors.primary[50] }]}>
                   <Ionicons name="shield-checkmark-outline" size={14} color={colors.primary[600]} />
                   <Text style={[styles.vaultHintText, { color: colors.primary[700] }]}>{vaultHint}</Text>
                 </View>
               ) : null}
-
-              <TextInput
-                label="Passport number"
-                value={passportNo}
-                onChangeText={setPassportNo}
-                placeholder="A1234567"
-                autoCapitalize="characters"
-              />
-
-              <TouchableOpacity
-                style={styles.uploadBox}
-                onPress={pickPassportImage}
-                activeOpacity={0.7}
-              >
-                <Ionicons
-                  name={passportImage ? 'checkmark-circle' : 'cloud-upload-outline'}
-                  size={28}
-                  color={passportImage ? colors.success : colors.primary[500]}
-                />
-                <Text style={styles.uploadText}>
-                  {passportImage ? 'Passport photo selected' : 'Upload passport photo'}
-                </Text>
-                <Text style={styles.uploadHint}>
-                  JPG/PNG, clear image of the bio page
-                </Text>
-              </TouchableOpacity>
-
-              <TextInput
-                label="Address line"
-                value={addressLine1}
-                onChangeText={setAddressLine1}
-                placeholder="Building, street"
-              />
               <View style={styles.row2}>
                 <View style={{ flex: 1 }}>
-                  <TextInput label="City" value={city} onChangeText={setCity} placeholder="Bengaluru" />
+                  <DateField label="Leaving" value={travelStart}
+                    onChange={(iso2) => { setTravelStart(iso2); if (travelEnd && travelEnd < iso2) setTravelEnd(''); }}
+                    placeholder="Departure" minimumDate={TODAY} editable={!submitting} />
                 </View>
                 <View style={{ width: spacing.md }} />
+                <View style={{ flex: 1 }}>
+                  <DateField label="Coming back" value={travelEnd} onChange={setTravelEnd} placeholder="Return"
+                    minimumDate={parseISODate(travelStart) ?? TODAY} editable={!submitting} />
+                </View>
+              </View>
+              <TextInput label="Passport number" value={passportNo} onChangeText={setPassportNo} placeholder="A1234567" autoCapitalize="characters" />
+              <DateField label="Date of birth" value={dob} onChange={setDob} placeholder="Select your date of birth"
+                minimumDate={MIN_DOB} maximumDate={MAX_DOB} editable={!submitting} />
+              <TextInput label="Home address" value={addressLine1} onChangeText={setAddressLine1} placeholder="Building, street" />
+              <View style={styles.row2}>
+                <View style={{ flex: 1.3 }}>
+                  <TextInput label="City" value={city} onChangeText={setCity} placeholder="Bengaluru" />
+                </View>
+                <View style={{ width: spacing.sm }} />
                 <View style={{ flex: 1 }}>
                   <TextInput label="State" value={state} onChangeText={setState} placeholder="KA" />
                 </View>
-              </View>
-              <View style={styles.row2}>
+                <View style={{ width: spacing.sm }} />
                 <View style={{ flex: 1 }}>
-                  <TextInput
-                    label="Pincode"
-                    value={pincode}
-                    onChangeText={setPincode}
-                    placeholder="560001"
-                    keyboardType="number-pad"
-                  />
-                </View>
-                <View style={{ width: spacing.md }} />
-                <View style={{ flex: 1 }}>
-                  <TextInput label="Country" value={country} onChangeText={setCountry} placeholder="India" />
+                  <TextInput label="PIN" value={pincode} onChangeText={setPincode} placeholder="560001" keyboardType="number-pad" />
                 </View>
               </View>
             </View>
-          )}
+          ) : null}
 
-          {step === 'pay' && (
-            <View style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Review & pay</Text>
-              <Card style={styles.reviewCard}>
-                <ReviewRow label="Name" value={`${firstName} ${lastName}`.trim()} />
-                <ReviewRow label="Email" value={email} />
-                <ReviewRow label="Phone" value={phone} />
-                {requiresMatrixKyc && passportNo ? (
-                  <ReviewRow label="Passport" value={passportNo} />
-                ) : null}
-                {travelStart ? (
-                  <ReviewRow label="Travel" value={`${travelStart} → ${travelEnd}`} />
-                ) : null}
-              </Card>
-              <EsimCouponBox
-                orderAmount={bundle.sellingPrice || 0}
-                productId={bundle.providerBundleId}
-                userId={user?.uid}
-                applied={coupon}
-                onApply={changeCoupon}
-                onRemove={() => changeCoupon(null)}
-              />
-              <Text style={[styles.sectionHint, { color: themeColors.textTertiary }]}>
-                You'll be charged ₹
-                {payable(bundle.sellingPrice, coupon).toLocaleString('en-IN')}. The eSIM
-                QR code arrives instantly on success.
-              </Text>
-              <Text style={[styles.sectionHint, { color: themeColors.textTertiary }]}>
-                eSIMs are non-refundable once activated. See our{' '}
-                <Text
-                  style={{ color: colors.primary[600], fontWeight: fontWeight.semibold, textDecorationLine: 'underline' }}
-                  onPress={() => router.push('/esim/refund-policy')}
-                  accessibilityRole="link"
-                >
-                  Refund & Cancellation Policy
+          {/* What comes free with it */}
+          {vip ? (
+            <LinearGradient colors={isDarkMode ? ['#064E3B', '#065F46'] : ['#ECFDF5', '#D1FAE5']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.perk}>
+              <View style={styles.perkIcon}><Ionicons name="gift" size={20} color="#047857" /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.perkTitle, { color: isDarkMode ? '#fff' : '#064E3B' }]}>Included free</Text>
+                <Text style={[styles.perkText, { color: isDarkMode ? '#A7F3D0' : '#065F46' }]}>
+                  1 month Prayana VIP + {BUNDLE_PLANNER_CREDITS} planner credits · ₹999 value
                 </Text>
-                .
-              </Text>
+              </View>
+            </LinearGradient>
+          ) : null}
+
+          {/* Price */}
+          <View style={[card, styles.section]}>
+            {step(requiresMatrixKyc ? 3 : 2, 'Price', null, 'receipt-outline', { bg: '#FFE8EE', ink: '#BE185D' })}
+            <View style={{ gap: 8 }}>
+              <PriceLine label="Plan price" value={inr(mrp || bundle.sellingPrice || 0)} />
+              {mrp ? <PriceLine label="Discount" value={`−${inr(mrp - (bundle.sellingPrice ?? 0))}`} good /> : null}
+              {coupon?.discount ? <PriceLine label={`Promo ${coupon.code}`} value={`−${inr(coupon.discount)}`} good /> : null}
+              {vip ? <PriceLine label="Prayana VIP · 1 month" value="Free" good /> : null}
+              <PriceLine label="Taxes" value="Included" />
             </View>
-          )}
+            <View style={[styles.totalRow, { borderTopColor: isDarkMode ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.08)' }]}>
+              <Text style={[styles.totalLabel, { color: themeColors.text }]}>You pay</Text>
+              <Text style={[styles.totalValue, { color: themeColors.text }]}>{inr(total)}</Text>
+            </View>
+            {saved > 0 ? (
+              <View style={styles.savedPill}><Ionicons name="pricetag" size={12} color="#047857" /><Text style={styles.savedText}>You save {inr(saved)}</Text></View>
+            ) : null}
+          </View>
+
+          <EsimCouponBox
+            orderAmount={bundle.sellingPrice || 0}
+            productId={bundle.providerBundleId}
+            userId={user?.uid}
+            applied={coupon}
+            onApply={changeCoupon}
+            onRemove={() => changeCoupon(null)}
+          />
+
+          {/* Trust */}
+          <View style={styles.trust}>
+            {([
+              { icon: 'flash', text: 'QR in minutes', c: '#C2410C', bg: '#FFF0E5' },
+              { icon: 'shield-checkmark', text: 'UPI · cards · netbanking', c: '#1D4ED8', bg: '#E5F1FF' },
+              { icon: 'refresh', text: 'Refund if unused (7 days)', c: '#047857', bg: '#E6F7EF' },
+            ] as const).map((x) => (
+              <View key={x.text} style={[styles.trustChip, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.06)' : x.bg }]}>
+                <Ionicons name={x.icon} size={13} color={isDarkMode ? '#fff' : x.c} />
+                <Text style={[styles.trustText, { color: isDarkMode ? '#fff' : x.c }]}>{x.text}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={[styles.fine, { color: themeColors.textTertiary }]}>
+            Once installed and active, eSIMs can't be refunded.{' '}
+            <Text style={styles.fineLink} onPress={() => router.push('/esim/refund-policy')} accessibilityRole="link">
+              Refund policy
+            </Text>
+          </Text>
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Footer lives OUTSIDE the KeyboardAvoidingView. It is absolutely
-          positioned at bottom:0, so while it sat inside, behavior="height"
-          shrank the container and the footer rode up with it — landing on top
-          of the phone field the user was typing into. */}
+      {/* Outside the KeyboardAvoidingView, and hidden while typing, so it never
+          covers the field being typed into. */}
       {keyboardUp ? null : (
-      <View style={[styles.footer, { backgroundColor: themeColors.background, borderTopColor: themeColors.border }]}>
-          <Button
-            title={
-              step === 'pay'
-                ? `Pay ₹${payable(bundle.sellingPrice, coupon).toLocaleString('en-IN')}`
-                : step === 'review'
-                  ? 'Continue'
-                  : step === 'contact'
-                    ? requiresMatrixKyc
-                      ? 'Continue to Travel Details'
-                      : 'Continue to Payment'
-                    : 'Continue to Payment'
-            }
-            onPress={step === 'pay' ? handlePay : handleNext}
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={submitting}
-            disabled={submitting}
-            icon={<Ionicons name={step === 'pay' ? 'lock-closed' : 'arrow-forward'} size={18} color="#fff" />}
-          />
-      </View>
+        <View style={[styles.footer, { backgroundColor: themeColors.surface, borderTopColor: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)' }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.footTotal, { color: themeColors.text }]}>{inr(total)}</Text>
+            <Text style={[styles.footSub, { color: themeColors.textSecondary }]} numberOfLines={1}>
+              {saved > 0 ? `Saved ${inr(saved)} · ` : ''}all taxes in
+            </Text>
+          </View>
+          <TouchableOpacity onPress={handlePay} disabled={submitting} activeOpacity={0.9} accessibilityRole="button" accessibilityLabel={`Pay ${inr(total)}`}>
+            <View style={[styles.payBtn, { backgroundColor: bookColors(isDarkMode).bg }, submitting && { opacity: 0.7 }]}>
+              {submitting ? <ActivityIndicator color={bookColors(isDarkMode).fg} /> : (
+                <>
+                  <Ionicons name="lock-closed" size={16} color={bookColors(isDarkMode).fg} />
+                  <Text style={[styles.payText, { color: bookColors(isDarkMode).fg }]}>Pay securely</Text>
+                </>
+              )}
+            </View>
+          </TouchableOpacity>
+        </View>
       )}
     </SafeAreaView>
   );
 }
 
-function ReviewRow({ label, value }: { label: string; value: string }) {
-  if (!value) return null;
+function PriceLine({ label, value, good, bold }: { label: string; value: string; good?: boolean; bold?: boolean }) {
+  const { themeColors } = useTheme();
   return (
-    <View style={styles.reviewRow}>
-      <Text style={styles.reviewLabel}>{label}</Text>
-      <Text style={styles.reviewValue} numberOfLines={1}>
-        {value}
-      </Text>
+    <View style={styles.priceLine}>
+      <Text style={[styles.priceLabel, { color: themeColors.textSecondary }, bold && { color: themeColors.text, fontWeight: '800' }]} numberOfLines={2}>{label}</Text>
+      <Text style={[styles.priceValue, { color: good ? '#047857' : themeColors.text }, bold && { fontWeight: '800' }]}>{value}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.backgroundSecondary },
+  container: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.lg },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.background,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  topBarTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
-  scroll: { paddingHorizontal: spacing.lg, paddingBottom: 120 },
-  summaryCard: {
-    marginTop: spacing.lg,
-    padding: spacing.lg,
-  },
-  summaryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  summaryTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
-    color: colors.text,
-    flex: 1,
-    marginRight: spacing.sm,
-  },
-  summaryMeta: {
-    marginTop: spacing.xs,
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-  },
-  summaryPriceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.lg,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  summaryPriceLabel: { fontSize: fontSize.md, color: colors.textSecondary },
-  summaryPriceStack: { alignItems: 'flex-end' },
-  summaryPriceWas: {
-    fontSize: fontSize.sm,
-    color: colors.textSecondary,
-    textDecorationLine: 'line-through',
-  },
-  // eSIM is a brand-red surface (the logo's secondary), not the app's orange.
-  summaryPriceValue: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: '#E61417' },
-  section: { marginTop: spacing.xl, gap: spacing.md },
+  topBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: spacing.lg, paddingTop: 6, paddingBottom: 10 },
+  round: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#0f172a', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  topBarTitle: { fontSize: 20, fontWeight: '900', letterSpacing: -0.5 },
+  topBarSub: { fontSize: 12, fontWeight: '600', marginTop: 1 },
+  lockPill: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#ECFDF5', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  lockText: { color: '#047857', fontSize: 12, fontWeight: '800' },
+  scroll: { paddingHorizontal: spacing.lg, paddingTop: 4, gap: 14, paddingBottom: 130 },
+  card: { borderRadius: 22, borderWidth: 1, overflow: 'hidden',
+    shadowColor: '#0f172a', shadowOpacity: 0.05, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 1 },
+  section: { padding: spacing.md, gap: 12 },
 
-  // Review Plan step
-  reviewRows: { gap: 0 },
-  bonusBox: {
-    marginTop: spacing.md,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: 'rgba(230,20,23,0.16)',
-    backgroundColor: 'rgba(230,20,23,0.05)',
-    gap: spacing.sm,
-  },
-  bonusHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  freePill: { backgroundColor: '#E61417', paddingHorizontal: 5, paddingVertical: 2, borderRadius: 4 },
-  freePillText: { color: '#FFFFFF', fontSize: 9, fontWeight: fontWeight.bold, letterSpacing: 0.8 },
-  bonusHeadText: { fontSize: 9, fontWeight: fontWeight.bold, letterSpacing: 0.6 },
-  bonusRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  bonusItem: { flexShrink: 1, fontSize: fontSize.xs, fontWeight: fontWeight.semibold },
-  worthChip: { backgroundColor: 'rgba(230,20,23,0.10)', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999 },
-  worthText: { fontSize: 9, fontWeight: fontWeight.bold, color: '#E61417' },
+  ticket: {},
+  hero: { height: 168, justifyContent: 'space-between', padding: 14 },
+  heroTop: { flexDirection: 'row', justifyContent: 'space-between' },
+  glass: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,0.22)', borderColor: 'rgba(255,255,255,0.35)', borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  glassText: { color: '#fff', fontSize: 12, fontWeight: '800' },
+  heroBottom: { flexDirection: 'row', alignItems: 'flex-end', gap: 10 },
+  heroName: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  heroFlag: { borderRadius: 4, overflow: 'hidden' },
+  heroTitle: { color: '#fff', fontSize: 26, fontWeight: '900', letterSpacing: -0.6, flexShrink: 1 },
+  heroSub: { color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '600', marginTop: 2 },
+  heroMrp: { color: 'rgba(255,255,255,0.7)', fontSize: 12.5, fontWeight: '700', textDecorationLine: 'line-through' },
+  heroPrice: { color: '#fff', fontSize: 24, fontWeight: '900', letterSpacing: -0.5 },
+  facts: { flexDirection: 'row', paddingHorizontal: 10, paddingTop: 6, paddingBottom: 14 },
+  fact: { flex: 1, alignItems: 'center', gap: 4 },
+  factIcon: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
+  factLabel: { fontSize: 11.5, fontWeight: '600' },
+  factValue: { fontSize: 14.5, fontWeight: '800' },
 
-  sectionTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
-  vaultHint: {
-    flexDirection: 'row', alignItems: 'center', gap: 6,
-    borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10,
-  },
-  vaultHintText: { flex: 1, fontSize: 12, fontWeight: '600' },
-  sectionHint: { fontSize: fontSize.sm, color: colors.textTertiary, lineHeight: 20 },
+  stepHead: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  stepIcon: { width: 40, height: 40, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  stepKicker: { fontSize: 10.5, fontWeight: '900', letterSpacing: 1 },
+  sectionTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3 },
+  muted: { fontSize: 12.5, lineHeight: 17, marginTop: 1 },
+  link: { color: ESIM_RED, fontSize: 14, fontWeight: '800' },
   row2: { flexDirection: 'row', alignItems: 'flex-end' },
-  uploadBox: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: colors.primary[300],
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    alignItems: 'center',
-    backgroundColor: colors.primary[50],
-    gap: spacing.xs,
-  },
-  uploadText: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.semibold,
-    color: colors.text,
-  },
-  uploadHint: { fontSize: fontSize.xs, color: colors.textTertiary },
-  reviewCard: { padding: spacing.lg, gap: spacing.sm },
-  reviewRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.xs,
-  },
-  reviewLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  reviewValue: {
-    fontSize: fontSize.sm,
-    fontWeight: fontWeight.semibold,
-    color: colors.text,
-    flexShrink: 1,
-    textAlign: 'right',
-    marginLeft: spacing.md,
-  },
-  footer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: spacing.lg,
-    backgroundColor: colors.background,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  errorTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.semibold,
-    color: colors.text,
-  },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 16, padding: 12 },
+  avatar: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#fff', fontSize: 15, fontWeight: '900' },
+  rowValue: { fontSize: 15.5, fontWeight: '800' },
+  hint: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  hintText: { flex: 1, fontSize: 12.5, lineHeight: 17, fontWeight: '600' },
+  vaultHint: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderRadius: 10, padding: 10 },
+  vaultHintText: { flex: 1, fontSize: 12, fontWeight: '600' },
+
+  perk: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 20, padding: 14 },
+  perkIcon: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  perkTitle: { fontSize: 15, fontWeight: '900' },
+  perkText: { fontSize: 12.5, fontWeight: '600', marginTop: 2 },
+
+  priceLine: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
+  priceLabel: { flex: 1, fontSize: 14 },
+  priceValue: { fontSize: 14, fontWeight: '700' },
+  totalRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', borderTopWidth: 1, borderStyle: 'dashed', paddingTop: 12 },
+  totalLabel: { fontSize: 16, fontWeight: '800' },
+  totalValue: { fontSize: 24, fontWeight: '900', letterSpacing: -0.5 },
+  savedPill: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', backgroundColor: '#ECFDF5', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  savedText: { color: '#047857', fontSize: 12.5, fontWeight: '800' },
+
+  trust: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  trustChip: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6 },
+  trustText: { fontSize: 12, fontWeight: '700' },
+  fine: { fontSize: 12, lineHeight: 18 },
+  fineLink: { color: ESIM_RED, fontWeight: '700' },
+
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 14,
+    paddingHorizontal: spacing.lg, paddingTop: 12, paddingBottom: 18, borderTopWidth: 1,
+    shadowColor: '#0f172a', shadowOpacity: 0.08, shadowRadius: 12, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
+  footTotal: { fontSize: 24, fontWeight: '900', letterSpacing: -0.5 },
+  footSub: { fontSize: 12, fontWeight: '600' },
+  payBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 26, height: 54, minWidth: 180 },
+  payText: { color: '#fff', fontSize: 16.5, fontWeight: '900' },
+  errorTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold },
 });

@@ -7,13 +7,14 @@
 //
 // A hotel change switches package option, which the server prices. Activities
 // and meals are sent as requests the team confirms (see lib/tripRequests).
+import { optionLabel } from './StayPicker';
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Modal, ScrollView, ActivityIndicator } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { makeAPICall } from '@prayana/shared-services';
 import { useTheme } from '@prayana/shared-ui';
-import { useTripRequests, requestCount, type MealKey } from '../../lib/tripRequests';
+import { useTripRequests, requestCount, MEAL_PRICE, type MealKey } from '../../lib/tripRequests';
 
 const BLUE = '#ea580c';
 const PURPLE = '#7c3aed';
@@ -53,7 +54,7 @@ const RequestNote = () => (
   <View style={s.note}>
     <Ionicons name="information-circle-outline" size={15} color="#0369a1" />
     <Text style={s.noteText}>
-      Sent to our team with your booking. They confirm it, and any change in price, before you travel — nothing extra is charged now.
+      Added meals and activities are added to your trip total at checkout. Skips and swaps go to our team to confirm.
     </Text>
   </View>
 );
@@ -84,7 +85,7 @@ function HotelSheet({ visible, onClose, variants, current, onPick }: {
           >
             <View style={s.optionHead}>
               <View style={{ flex: 1 }}>
-                <Text style={[s.optionTitle, { color: themeColors.text }]}>{v.displayName || v.name}</Text>
+                <Text style={[s.optionTitle, { color: themeColors.text }]}>{optionLabel(v, variants)}</Text>
                 {!!v.hotelCategory && (
                   <Text style={[s.optionSub, { color: themeColors.textSecondary }]}>
                     {v.hotelCategory.charAt(0).toUpperCase() + v.hotelCategory.slice(1)} hotels
@@ -170,7 +171,7 @@ function AddSheet({ visible, onClose, day, city }: { visible: boolean; onClose: 
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[s.actTitle, { color: themeColors.text }]} numberOfLines={2}>{a.title}</Text>
               <Text style={[s.actMeta, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                {[a.price ? `from ${inr(a.price)}` : null, a.duration, a.rating ? `★ ${a.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
+                {[a.price ? `${inr(a.price)} per person` : 'Price on request', a.duration, a.rating ? `★ ${a.rating.toFixed(1)}` : null].filter(Boolean).join(' · ')}
               </Text>
             </View>
             <Pressable
@@ -212,7 +213,9 @@ function MealSheet({ visible, onClose, day, meals }: { visible: boolean; onClose
             <View style={{ flex: 1 }}>
               <Text style={[s.mealName, { color: themeColors.text }]}>{m.charAt(0).toUpperCase() + m.slice(1)}</Text>
               <Text style={[s.actMeta, { color: changed ? '#b45309' : themeColors.textSecondary }]}>
-                {changed ? (wanted ? 'Requested' : 'Skip requested') : original ? 'Included' : 'Not included'}
+                {changed
+                  ? (wanted ? `Added · ${inr(MEAL_PRICE[m])} per person` : 'Skip requested')
+                  : original ? 'Included' : `Not included · ${inr(MEAL_PRICE[m])} per person to add`}
               </Text>
             </View>
             <Pressable
@@ -288,7 +291,7 @@ export function DayCustomise({ day, city, meals, variants, currentVariant, onPic
             <View key={a.title} style={s.addedRow}>
               <Ionicons name="add-circle" size={15} color={BLUE} />
               <Text style={s.addedText} numberOfLines={1}>{a.title}</Text>
-              <Text style={s.addedTag}>REQUESTED</Text>
+              <Text style={s.addedTag}>{a.fromPrice ? `${inr(a.fromPrice)} pp` : 'ON REQUEST'}</Text>
               <Pressable onPress={() => removeAdded(day, a.title)} hitSlop={8} accessibilityLabel={`Remove ${a.title}`}>
                 <Ionicons name="close" size={15} color="#64748b" />
               </Pressable>
@@ -299,18 +302,18 @@ export function DayCustomise({ day, city, meals, variants, currentVariant, onPic
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.dayBtns}>
         {hotelChoice && (
           <Pressable onPress={() => setSheet('hotel')} style={[s.dayBtn, { borderColor: themeColors.border }]} accessibilityRole="button">
-            <Ionicons name="bed-outline" size={14} color={PURPLE} />
-            <Text style={s.dayBtnText}>Change hotel</Text>
+            <Ionicons name="bed-outline" size={14} color={themeColors.text} />
+            <Text style={[s.dayBtnText, { color: themeColors.text }]}>Change hotel</Text>
           </Pressable>
         )}
-        <Pressable onPress={() => setSheet('add')} style={[s.dayBtn, s.dayBtnDashed]} accessibilityRole="button">
-          <Ionicons name="add" size={15} color={BLUE} />
-          <Text style={[s.dayBtnText, { color: BLUE }]}>Add activity</Text>
+        <Pressable onPress={() => setSheet('add')} style={[s.dayBtn, s.dayBtnDashed, { borderColor: themeColors.textTertiary }]} accessibilityRole="button">
+          <Ionicons name="add" size={15} color={themeColors.text} />
+          <Text style={[s.dayBtnText, { color: themeColors.text }]}>Add activity</Text>
         </Pressable>
         {!!meals && (
           <Pressable onPress={() => setSheet('meals')} style={[s.dayBtn, { borderColor: mealChanges ? '#fcd34d' : themeColors.border }]} accessibilityRole="button">
-            <Ionicons name="restaurant-outline" size={14} color={PURPLE} />
-            <Text style={s.dayBtnText}>{mealChanges ? `Meals · ${mealChanges} change${mealChanges > 1 ? 's' : ''}` : 'Edit meals'}</Text>
+            <Ionicons name="restaurant-outline" size={14} color={themeColors.text} />
+            <Text style={[s.dayBtnText, { color: themeColors.text }]}>{mealChanges ? `Meals · ${mealChanges} change${mealChanges > 1 ? 's' : ''}` : 'Edit meals'}</Text>
           </Pressable>
         )}
       </ScrollView>
@@ -334,8 +337,8 @@ export function RequestsSummary({ cardStyle }: { cardStyle: any }) {
       <View style={s.summaryHead}>
         <View style={s.summaryIcon}><Ionicons name="create-outline" size={16} color="#fff" /></View>
         <View style={{ flex: 1 }}>
-          <Text style={[s.summaryTitle, { color: themeColors.text }]}>Your requested changes ({n})</Text>
-          <Text style={[s.actMeta, { color: themeColors.textSecondary }]}>Sent with your booking for our team to confirm</Text>
+          <Text style={[s.summaryTitle, { color: themeColors.text }]}>Your trip changes ({n})</Text>
+          <Text style={[s.actMeta, { color: themeColors.textSecondary }]}>Added meals and activities are in your total</Text>
         </View>
         <Pressable onPress={state.reset} hitSlop={8} accessibilityRole="button">
           <Text style={s.reset}>Clear</Text>
@@ -387,7 +390,7 @@ const s = StyleSheet.create({
   dayBar: { marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   dayBtns: { gap: 8 },
   dayBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
-  dayBtnDashed: { borderStyle: 'dashed', borderColor: '#fdba74', backgroundColor: '#fff7ed' },
+  dayBtnDashed: { borderStyle: 'dashed' },
   dayBtnText: { fontSize: 12.5, fontWeight: '700', color: PURPLE },
   addedRow: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 10, backgroundColor: '#fff7ed', paddingHorizontal: 10, paddingVertical: 8 },
   addedText: { flex: 1, fontSize: 12.5, fontWeight: '600', color: '#7c2d12' },

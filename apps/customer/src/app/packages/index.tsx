@@ -3,25 +3,21 @@ import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
   ScrollView,
   TextInput as RNTextInput,
   ActivityIndicator,
   RefreshControl,
   Pressable,
+  Modal,
+  Linking,
 } from 'react-native';
 import { Image } from 'expo-image';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { getRecentPackages, RecentPackage } from '../../lib/recentlyViewedPackages';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { FlashList } from '@shopify/flash-list';
 import {
-  Card,
-  Badge,
   EmptyState,
-  StarRating,
   colors,
   spacing,
   fontSize,
@@ -29,6 +25,7 @@ import {
   borderRadius,
   shadow,
   useTheme,
+  fonts,
 } from '@prayana/shared-ui';
 import { holidayPackagesAPI } from '@prayana/shared-services';
 import Toast from 'react-native-toast-message';
@@ -36,9 +33,16 @@ import { clearCompare, toggleCompare, useComparePicks, MAX_COMPARE } from '../..
 import { PackageFilterSheet, PackageFilters } from '../../components/packages/PackageFilterSheet';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { GroupDeparturesTab } from '../../components/packages/GroupDeparturesTab';
-import { HolidayCard, DealPoster, DealTile, ThemeTiles, THEMES, pkgPrice } from '../../components/packages/HolidayCards';
-import { FULL_W, RAIL_GAP, RAIL_PAD, TWO_UP_SNAP, usePairSnap } from '../../lib/railLayout';
+import { DealTile, THEMES, pkgPrice, uniqueCovers } from '../../components/packages/HolidayCards';
+import { RAIL_GAP, RAIL_PAD, TWO_UP_SNAP, usePairSnap } from '../../lib/railLayout';
 import { goBack } from '../../lib/goBack';
+import { bookColors } from '../../lib/bookButton';
+import { useSavedPackages, loadSavedPackages } from '../../lib/savedPackages';
+import { ENV } from '../../config/env';
+import { BrowseHeader, DestinationCircles, buildOffers, RowSkeleton, Chip, PackageRow, browseColors, pickDestinations } from '../../components/packages/PackagesBrowse';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const WA_NUMBER = (ENV.enquiryWhatsapp || '919449753920').replace(/\D/g, '');
 
 // Packages use the theme's blue accent rather than the app-wide orange, so the
 // holiday-package flow reads as its own product. Aliased once here: every
@@ -73,12 +77,10 @@ const CATEGORIES: { key: PackageCategory; label: string; icon: keyof typeof Ioni
 type Scope = 'all' | 'domestic' | 'international';
 const SCOPES: { key: Scope; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'domestic', label: 'In India' },
+  { key: 'domestic', label: 'India' },
   { key: 'international', label: 'International' },
 ];
 
-// Full-bleed hero photo — the same Himalayan landscape the PWA uses.
-const HERO_IMAGE = 'https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1200&q=80';
 // The app's orange (packages used their own blue).
 const BLUE = '#f97316';
 
@@ -88,8 +90,23 @@ const QUICK = [
   { key: 'wknd', label: 'Weekend · 1–3 nights', icon: 'sunny', filters: { minNights: 1, maxNights: 3 } },
   { key: 'week', label: 'Week-long', icon: 'airplane', filters: { minNights: 5 } },
 ] as const;
+// One-tap Duration and Budget choices under the list heading.
+const DURATIONS: { label: string; min?: number; max?: number }[] = [
+  { label: '1–3 nights', min: 1, max: 3 },
+  { label: '4–6 nights', min: 4, max: 6 },
+  { label: '7–9 nights', min: 7, max: 9 },
+  { label: '10+ nights', min: 10 },
+];
+const BUDGETS: { label: string; short: string; min?: number; max?: number }[] = [
+  { label: 'Under ₹15,000', short: 'Under ₹15k', max: 15000 },
+  { label: '₹15,000 – ₹30,000', short: '₹15k–30k', min: 15000, max: 30000 },
+  { label: '₹30,000 – ₹50,000', short: '₹30k–50k', min: 30000, max: 50000 },
+  { label: 'Above ₹50,000', short: '₹50k+', min: 50000 },
+];
 const inrText = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const PAGE_SIZE = 30;
+const BROWSE_CACHE = 'packages.browse.v1';
+const OFFERS_CACHE = 'packages.offers.v1';
 
 // Sort options (server keys — see /packages/search sort mapping).
 const SORTS: { key: string; label: string }[] = [
@@ -144,6 +161,7 @@ export default function PackagesScreen() {
   const [featured, setFeatured] = useState<HolidayPackage[]>([]);
   const [deals, setDeals] = useState<HolidayPackage[]>([]);
   const [loading, setLoading] = useState(true);
+  const [reloading, setReloading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   // The catalogue is paged (30 at a time, 180+ in all): the rest load as you
   // scroll, and the header quotes the server's total, not the page size.
@@ -155,6 +173,27 @@ export default function PackagesScreen() {
   const [facets, setFacets] = useState<any>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [filters, setFilters] = useState<PackageFilters>({});
+  // "Saved · 3": the trips hearted on cards or the detail page, loaded by id.
+  const savedIds = useSavedPackages((st) => st.ids);
+  useEffect(() => { loadSavedPackages(); }, []);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const savedCache = useRef(new Map<string, HolidayPackage>());
+  const [savedList, setSavedList] = useState<HolidayPackage[] | null>(null);
+  // Choosing a filter, place or India / International goes back to all trips.
+  useEffect(() => { setSavedOnly(false); }, [filters, search, scope, sort]);
+  useEffect(() => {
+    if (!savedOnly) return;
+    if (!savedIds.length) { setSavedOnly(false); return; }
+    let alive = true;
+    const show = () => alive && setSavedList(savedIds.map((id) => savedCache.current.get(id)).filter(Boolean) as HolidayPackage[]);
+    const missing = savedIds.filter((id) => !savedCache.current.has(id));
+    if (!missing.length) { show(); return; }
+    Promise.all(missing.map((id) => holidayPackagesAPI.getById(id)
+      .then((r: any) => { if (r?.data?._id) savedCache.current.set(id, r.data); })
+      .catch(() => {})))
+      .then(show);
+    return () => { alive = false; };
+  }, [savedOnly, savedIds]);
   const activeFilterCount =
     (filters.minBudget != null || filters.maxBudget != null ? 1 : 0) +
     (filters.minNights != null || filters.maxNights != null ? 1 : 0) +
@@ -186,11 +225,18 @@ export default function PackagesScreen() {
         // Facets once (for the filter sheet bounds/cities).
         !facets ? holidayPackagesAPI.getFacets().catch(() => null) : Promise.resolve(null),
       ]);
-      setPackages(searchRes?.data || searchRes?.packages || []);
+      const list = searchRes?.data || searchRes?.packages || [];
+      const count = searchRes?.pagination?.total ?? list.length;
+      setPackages(list);
       setPage(1);
-      setTotal(searchRes?.pagination?.total ?? (searchRes?.data || []).length);
-      if (featuredRes) setFeatured(featuredRes?.data || featuredRes?.packages || []);
-      if (dealsRes) setDeals(dealsRes?.data || dealsRes?.packages || []);
+      setTotal(count);
+      const feat = featuredRes ? featuredRes?.data || featuredRes?.packages || [] : null;
+      const dl = dealsRes ? dealsRes?.data || dealsRes?.packages || [] : null;
+      if (feat) setFeatured(feat);
+      if (dl) setDeals(dl);
+      if (initial && list.length) {
+        AsyncStorage.setItem(BROWSE_CACHE, JSON.stringify({ list, count, feat: feat || [], deals: dl || [] })).catch(() => {});
+      }
       if (facetsRes?.data) setFacets(facetsRes.data);
     } catch (err: any) {
       console.warn('[Packages] load failed:', err?.message);
@@ -200,10 +246,47 @@ export default function PackagesScreen() {
     }
   }, [search, activeCategory, scope, sort, filters, activeFilterCount, facets]);
 
+  // India and abroad pools for the place circles, fetched once (saved for next time).
+  const [pools, setPools] = useState<{ dom: HolidayPackage[]; intl: HolidayPackage[] }>({ dom: [], intl: [] });
   useEffect(() => {
-    setLoading(true);
-    load();
-  }, [load]);
+    AsyncStorage.getItem(OFFERS_CACHE).then((raw) => {
+      if (raw) setPools((cur) => (cur.dom.length || cur.intl.length ? cur : JSON.parse(raw)));
+    }).catch(() => {});
+    Promise.all([
+      holidayPackagesAPI.search({ scope: 'domestic', sort: 'rating', limit: 60, page: 1 }),
+      holidayPackagesAPI.search({ scope: 'international', sort: 'rating', limit: 60, page: 1 }),
+    ]).then(([d, i]: any[]) => {
+      const next = { dom: d?.data || d?.packages || [], intl: i?.data || i?.packages || [] };
+      if (next.dom.length || next.intl.length) {
+        setPools(next);
+        AsyncStorage.setItem(OFFERS_CACHE, JSON.stringify(next)).catch(() => {});
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Last visit's first page, shown at once while the fresh one loads.
+  const cacheTried = useRef(false);
+  useEffect(() => {
+    if (cacheTried.current) return;
+    cacheTried.current = true;
+    AsyncStorage.getItem(BROWSE_CACHE).then((raw) => {
+      if (!raw) return;
+      const c = JSON.parse(raw);
+      setPackages((cur) => (cur.length ? cur : c.list || []));
+      setTotal((t) => t || c.count || 0);
+      setFeatured((cur) => (cur.length ? cur : c.feat || []));
+      setDeals((cur) => (cur.length ? cur : c.deals || []));
+      setLoading(false);
+    }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    // Keep showing the cached or previous list while a filter loads; the
+    // skeleton is only for a first visit with nothing to show.
+    setLoading((was) => was && packages.length === 0);
+    setReloading(true);
+    load().finally(() => setReloading(false));
+  }, [load]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || packages.length >= total) return;
@@ -251,31 +334,60 @@ export default function PackagesScreen() {
   }, [featured, packages]);
   const quickKey = QUICK.find((q) => JSON.stringify(q.filters) === JSON.stringify(filters))?.key ?? null;
 
-  // One tile per destination country (India: per state), its cheapest package.
-  const destinations = useMemo(() => {
-    const by = new Map<string, { name: string; from: number; image?: string }>();
-    for (const p of packages as any[]) {
-      const d = p?.destinations?.[0];
-      const name = d?.country && d.country !== 'India' ? d.country : d?.state || d?.city;
-      const { price } = pkgPrice(p);
-      if (!name || !price) continue;
-      const cur = by.get(name);
-      if (!cur || price < cur.from) by.set(name, { name, from: price, image: pkgImage(p) || cur?.image });
-    }
-    return [...by.values()].filter((x) => x.image).slice(0, 10);
-  }, [packages]);
-
   const dealList = useMemo(() => {
     const seen = new Set<string>();
     return deals.filter((p) => (seen.has(p._id) ? false : (seen.add(p._id), true)));
   }, [deals]);
   const browsing = !search.trim() && activeCategory === 'all' && scope === 'all' && activeFilterCount === 0 && sort === 'rating';
   // The rails above already show these; don't repeat them first thing below.
-  const listPackages = useMemo(() => {
+  // Rails ride inside the list so the first cards show on the first screen:
+  // last-minute deals after card 4.
+  type Row = HolidayPackage | { _id: '__deals' };
+  const listRows: Row[] = useMemo(() => {
+    if (savedOnly) return savedList || [];
     if (!browsing) return packages;
-    const shown = new Set([...heroFeatured, ...dealList].map((p) => p._id));
-    return packages.filter((p) => !shown.has(p._id));
-  }, [browsing, packages, heroFeatured, dealList]);
+    const rows: Row[] = [...packages];
+    if (dealList.length && rows.length >= 4) rows.splice(4, 0, { _id: '__deals' as const });
+    return rows;
+  }, [browsing, packages, dealList, savedOnly, savedList]);
+  // One photo per card: no two trips in the list show the same picture.
+  const covers = useMemo(() => uniqueCovers(listRows.filter((r: any) => r._id !== '__deals')), [listRows]);
+  // Places to start from, following India / International and themes. Held
+  // while a search is on, so tapping one (which searches for it) doesn't
+  // shrink the row to that one place.
+  // Whether a trip passes the Duration / Budget / theme choices. The circles
+  // and the deal cards use it so they only offer places that have such trips.
+  const fits = useCallback((p: HolidayPackage) => {
+    const price = pkgPrice(p).price;
+    const n = p.duration?.nights ?? Math.max(0, (p.duration?.days || 1) - 1);
+    if (filters.minBudget != null && price < filters.minBudget) return false;
+    if (filters.maxBudget != null && price > filters.maxBudget) return false;
+    if (filters.minNights != null && n < filters.minNights) return false;
+    if (filters.maxNights != null && n > filters.maxNights) return false;
+    if (filters.category && p.category !== filters.category) return false;
+    return true;
+  }, [filters]);
+  const destCache = useRef<ReturnType<typeof pickDestinations>>([]);
+  const searching = !!search.trim();
+  const destinations = useMemo(() => {
+    if (!searching || !destCache.current.length) {
+      // The India / abroad pools too, so a place's "from" price is its lowest
+      // across all trips (and matches the deal cards), not just page one's.
+      const extra = (scope === 'international' ? pools.intl : scope === 'domestic' ? pools.dom : [...pools.intl, ...pools.dom]).filter(fits);
+      destCache.current = pickDestinations([...(browsing ? heroFeatured : []), ...packages.filter(fits), ...extra]);
+    }
+    return destCache.current;
+  }, [searching, browsing, heroFeatured, packages, pools, scope, fits]);
+  const pickedPlace = destinations.find((d) => d.name.toLowerCase() === search.trim().toLowerCase())?.name;
+  // The header speaks for the whole catalogue, not the filtered list (the
+  // list heading already says "9 found").
+  const [catalogTotal, setCatalogTotal] = useState(0);
+  useEffect(() => { if (browsing && total) setCatalogTotal(total); }, [browsing, total]);
+  const fromPrice = useMemo(() => {
+    const all = pools.dom.length || pools.intl.length ? [...pools.dom, ...pools.intl] : packages;
+    const ps = all.map((p) => pkgPrice(p).price).filter((n) => n > 0);
+    return ps.length ? Math.min(...ps) : 0;
+  }, [pools, packages]);
   const open = (pkg: HolidayPackage) => router.push(`/packages/${encodeURIComponent(pkg._id)}` as any);
   const picks = useComparePicks();
   const onCompare = (pkgId: string) => {
@@ -283,231 +395,210 @@ export default function PackagesScreen() {
       Toast.show({ type: 'info', text1: `You can compare up to ${MAX_COMPARE} packages`, text2: 'Remove one to add another.' });
     }
   };
-  const featSnap = usePairSnap(FULL_W + RAIL_GAP);
   const dealSnap = usePairSnap(TWO_UP_SNAP);
-  const [featAt, setFeatAt] = useState(0);
-  const onFeatEnd = (e: any) => setFeatAt(Math.round(e.nativeEvent.contentOffset.x / (FULL_W + RAIL_GAP)));
 
-  const top = (
-    <View>
-      {/* Hero — photo, title, search; scrolls away with the page. */}
-      <View style={styles.hero}>
-        <Image source={{ uri: HERO_IMAGE }} style={StyleSheet.absoluteFillObject} contentFit="cover" transition={200} cachePolicy="memory-disk" />
-        <LinearGradient colors={['rgba(5,20,40,0.45)', 'rgba(5,20,40,0.2)', 'rgba(5,20,40,0.75)']} style={StyleSheet.absoluteFill} />
-        <View style={styles.heroTop}>
-          <TouchableOpacity onPress={() => goBack()} style={styles.heroBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Ionicons name="chevron-back" size={22} color="#fff" />
-          </TouchableOpacity>
-          <View style={styles.heroBadge}>
-            <Ionicons name="pricetags" size={11} color="#FBBF24" />
-            <Text style={styles.heroBadgeText}>HOLIDAY DEALS</Text>
-          </View>
-          <View style={{ width: 36 }} />
-        </View>
-        <View style={styles.heroBody}>
-          <Text style={styles.heroTitle}>Holidays that{'\n'}feel <Text style={{ color: '#FBBF24' }}>effortless</Text></Text>
-          <Text style={styles.heroSub}>Stays, transfers & sightseeing — one price, one booking</Text>
-        </View>
-        <View style={styles.heroSearch}>
-          <Ionicons name="search" size={18} color="#6B7280" />
-          <RNTextInput
-            style={styles.heroSearchInput}
-            placeholder="Where do you want to go?"
-            placeholderTextColor="#9CA3AF"
-            value={search}
-            onChangeText={setSearch}
-            returnKeyType="search"
-          />
-          {search ? (
-            <TouchableOpacity onPress={() => setSearch('')}>
-              <Ionicons name="close-circle" size={18} color="#9CA3AF" />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      </View>
+  const insets = useSafeAreaInsets();
+  const { isDarkMode } = useTheme();
+  const C = browseColors(isDarkMode, themeColors);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [pickOpen, setPickOpen] = useState<null | 'duration' | 'budget'>(null);
+  const durPick = DURATIONS.find((d) => d.min === filters.minNights && d.max === filters.maxNights);
+  const budPick = BUDGETS.find((b) => b.min === filters.minBudget && b.max === filters.maxBudget);
+  const durOn = filters.minNights != null || filters.maxNights != null;
+  const budOn = filters.minBudget != null || filters.maxBudget != null;
+  // "No trips under ₹15,000 for 10+ nights in India": says which choices
+  // emptied the list, so people know what to loosen.
+  const emptyTitle = (() => {
+    const bits: string[] = [];
+    if (search.trim()) bits.push(`for “${search.trim()}”`);
+    if (budPick) bits.push(budPick.label.replace(/^Under/, 'under').replace(/^Above/, 'above').replace(/^₹/, 'at ₹'));
+    else if (budOn) bits.push('in your budget');
+    if (durPick) bits.push(`for ${durPick.label}`);
+    else if (durOn) bits.push('for that length');
+    if (scope === 'domestic') bits.push('in India');
+    if (scope === 'international') bits.push('abroad');
+    return bits.length ? `No trips ${bits.join(' ')}` : 'No trips found';
+  })();
+  const pickRows = pickOpen === 'duration' ? DURATIONS : BUDGETS;
+  const sortLabel = SORTS.find((x) => x.key === sort)?.label || 'Sort';
 
-      {/* Packages | Group Tours */}
-      <View style={[styles.tabStrip, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-        {([['packages', 'Packages', 'briefcase'], ['departures', 'Group Tours', 'people']] as const).map(([key, label, icon]) => {
-          const active = browseTab === key;
-          return (
-            <TouchableOpacity key={key} onPress={() => setBrowseTab(key)} style={[styles.tabBtn, active && styles.tabBtnOn]} activeOpacity={0.85}>
-              <Ionicons name={icon} size={15} color={active ? '#fff' : themeColors.textSecondary} />
-              <Text style={[styles.tabText, { color: active ? '#fff' : themeColors.textSecondary }]}>{label}</Text>
-            </TouchableOpacity>
-          );
-        })}
+  // Group Tours: its own body, under a slim header with the way back.
+  const departuresTop = (
+    <View style={[styles.slimTop, { paddingTop: 8 }]}>
+      <Pressable onPress={() => setBrowseTab('packages')} style={[styles.roundBtn, { backgroundColor: C.card, borderColor: C.line }]} accessibilityRole="button" accessibilityLabel="Back to packages" hitSlop={6}>
+        <Ionicons name="chevron-back" size={22} color={themeColors.text} />
+      </Pressable>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.slimTitle, { color: themeColors.text }]}>Group tours</Text>
+        <Text style={[styles.slimSub, { color: themeColors.textSecondary }]}>Fixed dates, travel with others</Text>
       </View>
     </View>
   );
 
-  // The Filters + sort chips, shown in the list header and, once scrolled
+  // Filters, sort and one-tap budgets: in the list header and, once scrolled
   // past, pinned at the top so filtering never means scrolling back up.
+  // India | International, the same switch as Monuments' Indian | Foreign
+  // national. Tap the chosen half again to see both.
   const sortChips = (
-    <>
-        <TouchableOpacity
-          onPress={() => setFilterOpen(true)}
-          style={[styles.sortChip, styles.filterChip, { borderColor: activeFilterCount ? BLUE : themeColors.border, backgroundColor: activeFilterCount ? BLUE + '18' : themeColors.surface }]}
-        >
-          <Ionicons name="options-outline" size={14} color={activeFilterCount ? BLUE : themeColors.text} />
-          <Text style={[styles.sortChipText, { color: activeFilterCount ? BLUE : themeColors.text }]}>Filters{activeFilterCount ? ` · ${activeFilterCount}` : ''}</Text>
-        </TouchableOpacity>
-        {SORTS.map((so) => {
-          const active = sort === so.key;
-          return (
-            <TouchableOpacity key={so.key} onPress={() => setSort(so.key)} style={[styles.sortChip, { borderColor: active ? BLUE : themeColors.border, backgroundColor: active ? BLUE : themeColors.surface }]}>
-              <Text style={[styles.sortChipText, { color: active ? '#fff' : themeColors.textSecondary }]}>{so.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-    </>
+    <View style={[styles.seg, { backgroundColor: isDarkMode ? '#232733' : '#E9E9E3', borderColor: isDarkMode ? 'rgba(255,255,255,0.10)' : 'rgba(17,24,39,0.06)' }]} accessibilityRole="radiogroup">
+      {SCOPES.filter((o) => o.key !== 'all').map((o) => {
+        const on = scope === o.key;
+        return (
+          <Pressable
+            key={o.key}
+            onPress={() => setScope(on ? 'all' : o.key)}
+            style={[styles.segBtn, on && { backgroundColor: bookColors(isDarkMode).bg }]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+          >
+            <Text style={[styles.segText, { color: on ? bookColors(isDarkMode).fg : isDarkMode ? '#D1D5DB' : '#4B5563' }]}>{o.label}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
   );
-  const sortRowY = useRef(0);
-  const [recentPkgs, setRecentPkgs] = useState<RecentPackage[]>([]);
-  useFocusEffect(useCallback(() => { getRecentPackages().then(setRecentPkgs); }, []));
-  const insets = useSafeAreaInsets();
+  // Where the filter chips under the list title sit: the switch and chips pin
+  // only once that row reaches the slim top bar, so the in-page copies never
+  // peek out from under a taller pinned bar (and the chips never show twice).
+  const chipsY = useRef(0);
+  const listRef = useRef<any>(null);
+  // The bar pins exactly when the in-page switch reaches the bar's own switch,
+  // so the two line up and only one is ever seen. Measured, not guessed.
+  const segRowY = useRef(0);
+  const barRow = useRef<{ y: number; h: number } | null>(null);
   const [pinSort, setPinSort] = useState(false);
+  const [compact, setCompact] = useState(false);
+  const lastY = useRef(0);
+  const viewH = useRef(0);
+  // Decide from the scroll position whether the slim bar (and its chips) show.
+  // Runs on scroll and whenever the page above the list changes size, so the
+  // bar's switch and the in-page one are never both on screen.
+  // Tapping a place or a deal scrolls its results up under the top bar, so
+  // people see what the tap did; again once they load, in case the page above
+  // changed height.
+  const listHeadY = useRef(0);
+  const jumpPending = useRef(false);
+  // Instant, not animated: Android sends no scroll events during an animated
+  // jump the app starts, so the top bar couldn't follow it and the page's own
+  // switch showed under the bar's for a moment.
+  const scrollToResults = () => {
+    if (!listHeadY.current) return;
+    const barY = barRow.current?.y ?? insets.top + 6 + 46;
+    const barH = barRow.current?.h ?? 70;
+    const offset = Math.max(0, listHeadY.current - (barY + barH) - 4);
+    listRef.current?.scrollToOffset({ offset, animated: false });
+    updateBar(offset);
+  };
+  const showResults = () => { jumpPending.current = true; scrollToResults(); };
+  useEffect(() => {
+    if (reloading || !jumpPending.current) return;
+    jumpPending.current = false;
+    // Let the new list lay out first.
+    const t = setTimeout(scrollToResults, 60);
+    return () => clearTimeout(t);
+  }, [reloading]); // eslint-disable-line react-hooks/exhaustive-deps
+  const updateBar = (y: number) => {
+    lastY.current = y;
+    // Bar row top on screen (slim bar is 46 high) until it's measured.
+    const barY = barRow.current?.y ?? insets.top + 6 + 46;
+    const barH = barRow.current?.h ?? 70;
+    // In-page row has 2 of top padding, the pinned row 10.
+    const small = segRowY.current > 0 && y >= segRowY.current + 2 - (barY + 10);
+    const pin = small && chipsY.current > 0 && y >= chipsY.current - (barY + barH);
+    setCompact(small);
+    setPinSort(pin);
+  };
+  const themeLabel = activeCategory === 'all' ? undefined : THEMES.find((t) => t.key === activeCategory)?.label || CATEGORIES.find((c) => c.key === activeCategory)?.label;
+
+  // Filter · Duration · Budget, under the list heading and pinned on scroll.
+  const filterChips = (pinned: boolean) => (
+    // Chips fill the width on most phones; on narrow ones the row scrolls instead of cutting labels.
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.filterRow, pinned && styles.filterRowPinned]}>
+        {savedIds.length ? (
+          <Chip label={String(savedIds.length)} icon={savedOnly ? 'heart' : 'heart-outline'} on={savedOnly} onPress={() => setSavedOnly((v) => !v)} a11yLabel={`Saved trips, ${savedIds.length}`} />
+        ) : null}
+        <Chip grow label={activeFilterCount ? `Filter · ${activeFilterCount}` : 'Filter'} icon="options-outline" on={activeFilterCount > 0} onPress={() => setFilterOpen(true)} />
+        <Chip grow label={durPick?.label || (durOn ? 'Nights · set' : 'Duration')} caret on={durOn} onPress={() => setPickOpen('duration')} />
+        <Chip grow label={budPick?.short || (budOn ? 'Budget · set' : 'Budget')} caret on={budOn} onPress={() => setPickOpen('budget')} />
+    </ScrollView>
+  );
+  // "Where to?" — full size in the header, slim in the bar that pins on scroll.
+  const searchBox = (slim: boolean) => (
+    <View style={[styles.search, slim && styles.searchSlim, { backgroundColor: C.card, borderColor: C.line }]}>
+      <Ionicons name="search" size={slim ? 18 : 20} color={themeColors.text} />
+      <RNTextInput
+        style={[styles.searchField, slim && { fontSize: 14.5 }, { color: themeColors.text }]}
+        placeholder={slim ? 'Where to?' : 'Where to? Bali, Kerala, Manali…'}
+        placeholderTextColor={themeColors.textTertiary}
+        value={search}
+        onChangeText={setSearch}
+        returnKeyType="search"
+        accessibilityLabel="Search packages"
+      />
+      {search ? (
+        <Pressable onPress={() => setSearch('')} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+          <Ionicons name="close-circle" size={20} color={themeColors.textTertiary} />
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  const pickedOffer = [...buildOffers(pools.dom, 'India', 20), ...buildOffers(pools.intl, 'International', 20)].find((o) => o.query.toLowerCase() === search.trim().toLowerCase())?.label;
+  const listTitle = savedOnly ? 'Saved trips' : search.trim()
+    ? pickedPlace ? `${pickedPlace} holidays` : pickedOffer ? `${pickedOffer} holidays` : 'Results'
+    : themeLabel ? `${themeLabel} holidays` : scope === 'international' ? 'Holidays abroad' : scope === 'domestic' ? 'Holidays in India' : 'All holidays';
 
   const browseHeader = (
     <View>
-      {top}
-
-      {/* India / International */}
-      <View style={[styles.scopeRow, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-        {SCOPES.map((sc) => {
-          const active = scope === sc.key;
-          return (
-            <TouchableOpacity key={sc.key} onPress={() => setScope(sc.key)} style={[styles.scopePill, active && styles.scopePillOn]} activeOpacity={0.8}>
-              <Text style={[styles.scopePillText, { color: active ? BLUE : themeColors.textSecondary }]}>{sc.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
+      <View>
+        <BrowseHeader
+          subtitle={(catalogTotal || total) ? `${catalogTotal || total} trips${fromPrice ? ` · from ${inrText(fromPrice)}` : ''}` : 'Flights, stays & transfers'}
+          topInset={insets.top}
+          onBack={() => goBack()}
+          onGroupTours={() => setBrowseTab('departures')}
+          onExpert={() => Linking.openURL(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent('Hi, I need help choosing a holiday package')}`).catch(() => {})}
+        />
       </View>
 
-      {/* One-tap budget and length: no typing, no filter sheet. */}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.quickRow}>
-        {QUICK.map((q) => {
-          const on = quickKey === q.key;
-          return (
-            <TouchableOpacity
-              key={q.key}
-              onPress={() => setFilters(on ? {} : (q.filters as PackageFilters))}
-              activeOpacity={0.8}
-              style={[styles.quickChip, { borderColor: on ? BLUE : themeColors.border, backgroundColor: on ? BLUE : themeColors.surface }]}
-              accessibilityRole="button"
-              accessibilityState={{ selected: on }}
-            >
-              <Ionicons name={q.icon as any} size={14} color={on ? '#fff' : BLUE} />
-              <Text style={[styles.quickText, { color: on ? '#fff' : themeColors.text }]}>{q.label}</Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
+      {searchBox(false)}
 
-      {/* Recently viewed packages: back to one in a tap. */}
-      {browsing && recentPkgs.length > 0 ? (
-        <View>
-          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Recently viewed</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: RAIL_PAD, gap: 10 }}>
-            {recentPkgs.map((r) => (
-              <TouchableOpacity key={r.id} activeOpacity={0.85} onPress={() => router.push(`/packages/${encodeURIComponent(r.id)}` as any)}
-                style={[styles.recentPkg, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
-                {r.image ? <Image source={{ uri: r.image }} style={styles.recentPkgImg} contentFit="cover" cachePolicy="memory-disk" /> : <View style={styles.recentPkgImg} />}
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.recentPkgTitle, { color: themeColors.text }]} numberOfLines={2}>{r.title.split(/\s+[—–]\s+/)[0]}</Text>
-                  {r.price ? <Text style={[styles.recentPkgPrice, { color: themeColors.text }]}>{inrText(r.price)}{r.nights ? <Text style={{ color: themeColors.textTertiary, fontWeight: '600' }}>{`  ·  ${r.nights}N`}</Text> : null}</Text> : null}
-                </View>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
+      <View style={styles.sortRow} onLayout={(e) => { segRowY.current = e.nativeEvent.layout.y; updateBar(lastY.current); }}>{sortChips}</View>
 
-      {/* Popular destinations, cheapest price first in each */}
-      {browsing && destinations.length > 1 ? (
-        <View>
-          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Popular destinations</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: RAIL_PAD, gap: 10 }}>
-            {destinations.map((d) => (
-              <TouchableOpacity key={d.name} activeOpacity={0.85} onPress={() => setSearch(d.name)} style={styles.destTile} accessibilityRole="button" accessibilityLabel={`${d.name} from ${inrText(d.from)}`}>
-                {d.image ? <Image source={{ uri: d.image }} style={StyleSheet.absoluteFill} contentFit="cover" cachePolicy="memory-disk" transition={200} /> : null}
-                <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.8)']} locations={[0.3, 1]} style={StyleSheet.absoluteFill} />
-                <Text style={styles.destName} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>{d.name}</Text>
-                <Text style={styles.destFrom}>from {inrText(d.from)}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
-
-      {/* Holidays by theme */}
-      <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Holidays by theme</Text>
-      <ThemeTiles active={activeCategory} onPick={setActiveCategory} />
-
-      {browsing && heroFeatured.length > 0 ? (
-        <View>
-          <View style={styles.sectionHead}>
-            <Text style={[styles.sectionTitleInline, { color: themeColors.text }]}>Handpicked for you</Text>
+      {/* Hidden when the filters leave no place to offer (placeholders show only while loading). */}
+      {destinations.length || loading || !(budOn || durOn || activeFilterCount) ? (
+        <>
+          <View style={styles.trendHead}>
+            <Text style={[styles.sectionTitleInline, { color: themeColors.text }]}>Popular places</Text>
           </View>
-          <ScrollView
-            horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast"
-            contentContainerStyle={{ paddingHorizontal: RAIL_PAD, gap: RAIL_GAP, paddingBottom: 6 }}
-            ref={featSnap.setRef}
-            {...featSnap.props}
-            onScrollEndDrag={(e) => { featSnap.props.onScrollEndDrag(e); onFeatEnd(e); }}
-            onMomentumScrollEnd={(e) => { featSnap.props.onMomentumScrollEnd(e); onFeatEnd(e); }}
-          >
-            {heroFeatured.map((pkg) => <DealPoster key={`f-${pkg._id}`} pkg={pkg} onPress={() => open(pkg)} />)}
-          </ScrollView>
-          <View style={styles.dots}>
-            {heroFeatured.map((p, i) => <View key={p._id} style={[styles.dot, i === featAt && styles.dotOn]} />)}
-          </View>
-        </View>
+          <DestinationCircles
+            items={destinations}
+            selected={search}
+            onPick={(d) => { setSearch(pickedPlace === d.name ? '' : d.name); showResults(); }}
+          />
+        </>
       ) : null}
 
-      {browsing && dealList.length > 0 ? (
-        <View>
-          <View style={styles.sectionHead}>
-            <LinearGradient colors={['#ef4444', '#b91c1c']} style={styles.sectionIcon}><Ionicons name="flame" size={14} color="#fff" /></LinearGradient>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.sectionTitleInline, { color: themeColors.text }]}>Last-minute deals</Text>
-              <Text style={[styles.sectionSub, { color: themeColors.textSecondary }]}>Lowest prices for trips leaving soon</Text>
-            </View>
-          </View>
-          <ScrollView
-            horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast"
-            contentContainerStyle={{ paddingHorizontal: RAIL_PAD, gap: RAIL_GAP, paddingBottom: 6 }}
-            ref={dealSnap.setRef}
-            {...dealSnap.props}
-          >
-            {dealList.map((pkg) => <DealTile key={`d-${pkg._id}`} pkg={pkg} onPress={() => open(pkg)} />)}
-          </ScrollView>
-        </View>
-      ) : null}
 
-      {/* All packages: count, Filters and sort */}
-      <View style={styles.sectionHead}>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.sectionTitleInline, { color: themeColors.text }]}>
-            {search.trim() ? 'Results' : activeCategory !== 'all' ? (THEMES.find((t) => t.key === activeCategory)?.label || CATEGORIES.find((c) => c.key === activeCategory)?.label) + ' holidays' : 'All holidays'}
-          </Text>
-          <Text style={[styles.sectionSub, { color: themeColors.textSecondary }]}>{loading ? 'Finding the best prices…' : `${total || packages.length} packages`}</Text>
-        </View>
+      <View style={styles.listHead} onLayout={(e) => { listHeadY.current = e.nativeEvent.layout.y; }}>
+        <Text style={[styles.sectionTitleInline, { color: themeColors.text }]} numberOfLines={1}>{listTitle}</Text>
+        <Text style={[styles.sectionSub, { color: themeColors.textSecondary }]}>{savedOnly ? (savedList ? `${savedList.length} saved` : 'Loading…') : loading || reloading ? 'Updating…' : `${total || packages.length} found`}</Text>
       </View>
-      <View onLayout={(e) => { sortRowY.current = e.nativeEvent.layout.y; }}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.chipRail} contentContainerStyle={styles.sortRow}>
-          {sortChips}
-        </ScrollView>
+      <View onLayout={(e) => { chipsY.current = e.nativeEvent.layout.y; updateBar(lastY.current); }}>
+        {filterChips(false)}
       </View>
-      {loading ? <View style={styles.loadingBox}><ActivityIndicator size="large" color={BLUE} /></View> : null}
+      {loading ? (
+        <View style={{ paddingHorizontal: 16, gap: 16 }}>
+          <RowSkeleton /><RowSkeleton />
+        </View>
+      ) : null}
     </View>
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+    <View style={[styles.container, { backgroundColor: C.page }]}>
       {browseTab === 'departures' ? (
-        <>
-          {top}
+        <View style={{ flex: 1, paddingTop: insets.top }}>
+          {departuresTop}
           <GroupDeparturesTab
             onOpenPackage={(pkg, dateISO) =>
               router.push({
@@ -516,24 +607,53 @@ export default function PackagesScreen() {
               } as any)
             }
           />
-        </>
+        </View>
       ) : (
         <FlashList
-          data={loading ? [] : listPackages}
+          ref={listRef}
+          // FlashList keeps a visible card in place when the data changes, which
+          // jumps the page (silently) when a search or the saved view swaps the
+          // list. New pages only ever add to the end, so it isn't needed here.
+          maintainVisibleContentPosition={{ disabled: true }}
+          data={loading ? [] : listRows}
           extraData={picks}
           keyExtractor={(item) => item._id}
-          renderItem={({ item }) => (
+          getItemType={(item) => (item._id === '__deals' ? item._id : 'pkg')}
+          renderItem={({ item }) => item._id === '__deals' ? (
+            <View style={{ paddingTop: 12, paddingBottom: 24 }}>
+              <View style={[styles.sectionHead, { marginTop: 0 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.sectionTitleInline, { color: themeColors.text }]}>Leaving soon, lowest prices</Text>
+                  <Text style={[styles.sectionSub, { color: themeColors.textSecondary }]}>Last-minute deals</Text>
+                </View>
+              </View>
+              <ScrollView
+                horizontal showsHorizontalScrollIndicator={false} decelerationRate="fast"
+                contentContainerStyle={{ paddingHorizontal: RAIL_PAD, gap: RAIL_GAP, paddingBottom: 6 }}
+                ref={dealSnap.setRef}
+                {...dealSnap.props}
+              >
+                {dealList.map((pkg) => <DealTile key={`d-${pkg._id}`} pkg={pkg} onPress={() => open(pkg)} />)}
+              </ScrollView>
+            </View>
+          ) : (
             <View style={{ paddingHorizontal: 16, paddingBottom: 16 }}>
               {/* Open by _id, not slug: some slugs collide with empty duplicates. */}
-              <HolidayCard pkg={item} onPress={() => open(item)} compareOn={picks.includes(item._id)} onCompare={() => onCompare(item._id)} />
+              <PackageRow pkg={item} cover={covers.get(item._id)} onPress={() => open(item as HolidayPackage)} compareOn={picks.includes(item._id)} onCompare={() => onCompare(item._id)} />
             </View>
           )}
           ListHeaderComponent={browseHeader}
-          onScroll={(e: any) => {
-            const pin = e.nativeEvent.contentOffset.y > sortRowY.current;
-            if (pin !== pinSort) setPinSort(pin);
+          onScroll={(e: any) => updateBar(e.nativeEvent.contentOffset.y)}
+          onScrollEndDrag={(e: any) => updateBar(e.nativeEvent.contentOffset.y)}
+          onMomentumScrollEnd={(e: any) => updateBar(e.nativeEvent.contentOffset.y)}
+          onLayout={(e: any) => { viewH.current = e.nativeEvent.layout.height; }}
+          // A search or filter can shorten the list; Android then moves it up
+          // without any scroll event, so check the bar again here too.
+          onContentSizeChange={(_w: number, h: number) => {
+            const maxY = Math.max(0, h - viewH.current);
+            updateBar(Math.min(lastY.current, maxY));
           }}
-          scrollEventThrottle={64}
+          scrollEventThrottle={16}
           onEndReached={loadMore}
           onEndReachedThreshold={0.6}
           ListFooterComponent={
@@ -546,26 +666,52 @@ export default function PackagesScreen() {
             ) : null
           }
           ListEmptyComponent={
-            loading ? null : (
-              <EmptyState
-                icon={<Ionicons name="airplane-outline" size={56} color={colors.gray[300]} />}
-                title="No packages found"
-                description={search.trim() ? `No packages match "${search}"` : 'Try a different theme or filter.'}
-                actionLabel="Clear filters"
-                onAction={() => { setSearch(''); setActiveCategory('all'); setScope('all'); setFilters({}); }}
-              />
+            loading || (savedOnly && !savedList) ? null : (
+              <View style={styles.empty}>
+                <Ionicons name="search-outline" size={40} color={themeColors.textTertiary} />
+                <Text style={[styles.emptyTitle, { color: themeColors.text }]}>{emptyTitle}</Text>
+                <Text style={[styles.emptySub, { color: themeColors.textSecondary }]}>
+                  {budOn || durOn ? 'Try a bigger budget or a different trip length.' : 'Try another place or clear your choices.'}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setSearch(''); setActiveCategory('all'); setScope('all'); setFilters({}); setSort('rating');
+                    // Start again from the top: the top bar only updates on scroll.
+                    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+                    updateBar(0);
+                  }}
+                  style={[styles.emptyBtn, { backgroundColor: bookColors(isDarkMode).bg }]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.emptyBtnText, { color: bookColors(isDarkMode).fg }]}>Clear filters</Text>
+                </Pressable>
+              </View>
             )
           }
-          contentContainerStyle={{ paddingBottom: spacing['3xl'] }}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={BLUE} />}
+          contentContainerStyle={{ paddingBottom: insets.bottom + 96 }}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={themeColors.text} progressViewOffset={insets.top + 40} />}
         />
       )}
 
-      {pinSort && browseTab !== 'departures' ? (
-        <View style={[styles.pinnedSort, { top: insets.top, backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sortRow}>
-            {sortChips}
-          </ScrollView>
+      {/* Solid strip behind the clock and battery so the page never scrolls under them. */}
+      {browseTab !== 'departures' ? (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: C.page }} />
+      ) : null}
+      {compact && browseTab !== 'departures' ? (
+        <View style={[styles.pinnedSort, { paddingTop: insets.top + 6, backgroundColor: C.page, borderBottomColor: C.line }]}>
+          <View style={styles.slimBar}>
+            <Pressable onPress={() => goBack()} style={[styles.roundBtn, styles.roundSlim, { backgroundColor: C.card, borderColor: C.line }]} accessibilityRole="button" accessibilityLabel="Back" hitSlop={6}>
+              <Ionicons name="chevron-back" size={20} color={themeColors.text} />
+            </Pressable>
+            <View style={{ flex: 1 }}>{searchBox(true)}</View>
+          </View>
+          {/* The switch sticks as soon as the bar does, so the in-page one is
+              never seen half-cut under it; the chips join at their own row. */}
+          <View
+            style={[styles.sortRow, styles.sortRowPinned]}
+            onLayout={(e) => { barRow.current = { y: e.nativeEvent.layout.y, h: e.nativeEvent.layout.height }; }}
+          >{sortChips}</View>
+          {pinSort ? filterChips(true) : null}
         </View>
       ) : null}
       {picks.length > 0 && browseTab !== 'departures' ? (
@@ -586,6 +732,52 @@ export default function PackagesScreen() {
           </Pressable>
         </View>
       ) : null}
+      <Modal visible={pickOpen != null} transparent animationType="fade" onRequestClose={() => setPickOpen(null)}>
+        <Pressable style={styles.sheetScrim} onPress={() => setPickOpen(null)} accessibilityLabel="Close">
+          <Pressable style={[styles.sheet, { backgroundColor: C.card, paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
+            <View style={styles.sheetGrab} />
+            <Text style={[styles.sheetTitle, { color: themeColors.text }]}>{pickOpen === 'duration' ? 'How many nights?' : 'Budget per person'}</Text>
+            {[{ label: pickOpen === 'duration' ? 'Any length' : 'Any budget' } as { label: string; min?: number; max?: number }, ...pickRows].map((o, k) => {
+              const isDur = pickOpen === 'duration';
+              const on = k === 0
+                ? (isDur ? !durOn : !budOn)
+                : isDur ? filters.minNights === o.min && filters.maxNights === o.max : filters.minBudget === o.min && filters.maxBudget === o.max;
+              return (
+                <Pressable
+                  key={o.label}
+                  onPress={() => {
+                    setFilters((f) => (isDur ? { ...f, minNights: o.min, maxNights: o.max } : { ...f, minBudget: o.min, maxBudget: o.max }));
+                    setPickOpen(null);
+                  }}
+                  style={[styles.sheetRow, { borderBottomColor: C.line }]}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Text style={[styles.sheetRowText, { color: themeColors.text, fontFamily: on ? fonts.extrabold : fonts.medium }]}>{o.label}</Text>
+                  {on ? <Ionicons name="checkmark-circle" size={22} color={bookColors(isDarkMode).bg} /> : null}
+                </Pressable>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
+      <Modal visible={sortOpen} transparent animationType="fade" onRequestClose={() => setSortOpen(false)}>
+        <Pressable style={styles.sheetScrim} onPress={() => setSortOpen(false)} accessibilityLabel="Close sort">
+          <Pressable style={[styles.sheet, { backgroundColor: C.card, paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
+            <View style={styles.sheetGrab} />
+            <Text style={[styles.sheetTitle, { color: themeColors.text }]}>Sort by</Text>
+            {SORTS.map((so) => {
+              const on = sort === so.key;
+              return (
+                <Pressable key={so.key} onPress={() => { setSort(so.key); setSortOpen(false); }} style={[styles.sheetRow, { borderBottomColor: C.line }]} accessibilityRole="radio" accessibilityState={{ selected: on }}>
+                  <Text style={[styles.sheetRowText, { color: themeColors.text, fontFamily: on ? fonts.extrabold : fonts.medium }]}>{so.label}</Text>
+                  {on ? <Ionicons name="checkmark-circle" size={22} color={bookColors(isDarkMode).bg} /> : null}
+                </Pressable>
+              );
+            })}
+          </Pressable>
+        </Pressable>
+      </Modal>
       <PackageFilterSheet
         open={filterOpen}
         facets={facets}
@@ -593,8 +785,11 @@ export default function PackagesScreen() {
         resultCount={total || packages.length}
         onClose={() => setFilterOpen(false)}
         onApply={(f) => setFilters(f)}
+        sorts={SORTS}
+        sort={sort}
+        onSort={setSort}
       />
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -608,6 +803,47 @@ const styles = StyleSheet.create({
   compareBtn: { backgroundColor: BLUE, borderRadius: 12, paddingHorizontal: 18, paddingVertical: 10 },
   compareBtnText: { color: '#fff', fontSize: 14, fontWeight: '800' },
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
+  slimTop: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 8 },
+  roundBtn: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  slimTitle: { fontSize: 22, fontFamily: fonts.extrabold, letterSpacing: -0.3 },
+  slimSub: { fontSize: 13, fontFamily: fonts.medium, marginTop: 1 },
+  search: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 2, marginBottom: 12,
+    borderRadius: 999, borderWidth: 1, paddingLeft: 18, paddingRight: 16, height: 54,
+    shadowColor: '#0f172a', shadowOpacity: 0.1, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 3,
+  },
+  searchSlim: { height: 46, marginHorizontal: 0, marginTop: 0, marginBottom: 0, paddingLeft: 14, paddingRight: 14, shadowOpacity: 0, elevation: 0 },
+  searchFilterSlim: { width: 38, height: 38, borderRadius: 19 },
+  slimBar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
+  roundSlim: { width: 42, height: 42, borderRadius: 21 },
+  sortRowPinned: { paddingTop: 10, paddingBottom: 10 },
+  chipDivider: { width: 1, height: 24, marginHorizontal: 2 },
+  searchField: { flex: 1, fontSize: 15.5, fontFamily: fonts.semibold, paddingVertical: 0 },
+  searchFilter: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  filterDot: { position: 'absolute', top: 9, right: 10, width: 10, height: 10, borderRadius: 5, backgroundColor: '#f97316', borderWidth: 2 },
+  trendHead: { paddingHorizontal: 16, marginTop: 16, marginBottom: 8 },
+  filterRow: { flexGrow: 1, paddingHorizontal: 16, gap: 8, paddingBottom: 12, alignItems: 'center' },
+  filterRowPinned: { paddingBottom: 10 },
+  empty: { alignItems: 'center', paddingHorizontal: 32, paddingTop: 28, paddingBottom: 40, gap: 8 },
+  emptyTitle: { fontSize: 18, lineHeight: 24, fontFamily: fonts.extrabold, textAlign: 'center', marginTop: 4 },
+  emptySub: { fontSize: 14, lineHeight: 20, fontFamily: fonts.medium, textAlign: 'center' },
+  emptyBtn: { marginTop: 10, height: 46, paddingHorizontal: 26, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  emptyBtnText: { fontSize: 15, fontFamily: fonts.bold },
+  listHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, marginTop: 16, marginBottom: 10 },
+  expert: {
+    position: 'absolute', right: 16, height: 52, borderRadius: 26, paddingLeft: 8, paddingRight: 18,
+    flexDirection: 'row', alignItems: 'center', gap: 10,
+    shadowColor: '#0f172a', shadowOpacity: 0.3, shadowRadius: 16, shadowOffset: { width: 0, height: 8 }, elevation: 8,
+  },
+  expertSmall: { paddingRight: 8 },
+  expertIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#16A34A', alignItems: 'center', justifyContent: 'center' },
+  expertText: { fontSize: 15, fontFamily: fonts.extrabold },
+  sheetScrim: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
+  sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 20, paddingTop: 10 },
+  sheetGrab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D4D4D4', marginBottom: 12 },
+  sheetTitle: { fontSize: 18, fontFamily: fonts.extrabold, marginBottom: 4 },
+  sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54, borderBottomWidth: StyleSheet.hairlineWidth },
+  sheetRowText: { fontSize: 16 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   topBar: {
     flexDirection: 'row',
@@ -667,11 +903,7 @@ const styles = StyleSheet.create({
   },
   tabBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: 14 },
   tabBtnOn: { backgroundColor: BLUE },
-  recentPkg: { width: 240, flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 14, padding: 8 },
-  recentPkgImg: { width: 56, height: 56, borderRadius: 10, backgroundColor: '#e5e7eb' },
-  recentPkgTitle: { fontSize: 13.5, fontWeight: '800', lineHeight: 17 },
-  recentPkgPrice: { fontSize: 13, fontWeight: '900', marginTop: 3 },
-  pinnedSort: { position: 'absolute', top: 0, left: 0, right: 0, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, elevation: 4, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
+  pinnedSort: { position: 'absolute', top: 0, left: 0, right: 0, paddingBottom: 0, borderBottomWidth: StyleSheet.hairlineWidth, elevation: 4, shadowColor: '#000', shadowOpacity: 0.08, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } },
   quickRow: { gap: 8, paddingHorizontal: 16, marginTop: 14 },
   quickChip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 13, paddingVertical: 8 },
   quickText: { fontSize: 13, fontWeight: '700' },
@@ -685,8 +917,8 @@ const styles = StyleSheet.create({
   scopePillText: { fontSize: 13, fontWeight: '800' },
   sectionHead: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, marginTop: 26, marginBottom: 12 },
   sectionIcon: { width: 30, height: 30, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  sectionTitleInline: { fontSize: 20, fontWeight: '900', letterSpacing: -0.4 },
-  sectionSub: { fontSize: 12.5, marginTop: 1 },
+  sectionTitleInline: { fontSize: 20, fontFamily: fonts.extrabold, letterSpacing: -0.4 },
+  sectionSub: { fontSize: 13, fontFamily: fonts.medium, marginTop: 1 },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: 5, marginTop: 10 },
   dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(148,163,184,0.5)' },
   dotOn: { width: 18, backgroundColor: BLUE },
@@ -698,7 +930,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     alignItems: 'center', // keep chips content-height (else they stretch to tall ovals)
   },
-  sortRow: { paddingHorizontal: 16, paddingBottom: 16, gap: 8, alignItems: 'center' },
+  sortRow: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 4 },
+  seg: { flexDirection: 'row', borderRadius: 999, padding: 4, borderWidth: 1 },
+  segBtn: { flex: 1, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  segText: { fontSize: 14, fontFamily: fonts.bold },
   sortChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8, alignSelf: 'center' },
   filterChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   sortChipText: { fontSize: fontSize.xs, fontWeight: fontWeight.bold },
@@ -732,7 +967,7 @@ const styles = StyleSheet.create({
   featuredSection: { paddingTop: spacing.md },
   sectionTitle: {
     fontSize: 20,
-    fontWeight: '900',
+    fontFamily: fonts.extrabold,
     letterSpacing: -0.4,
     color: colors.text,
     paddingHorizontal: 16,

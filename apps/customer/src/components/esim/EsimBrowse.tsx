@@ -121,19 +121,24 @@ export function EsimCountryListRow({ iso, name, deal, onPress }: {
 }
 
 export function EsimGuideCard({ onPress }: { onPress: () => void }) {
+  const { isDarkMode } = useTheme();
   return (
     <Pressable onPress={onPress} accessibilityRole="button" style={({ pressed }) => [pressed && { opacity: 0.92 }]}>
-      <LinearGradient colors={['#111827', '#1f2937']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.guide}>
-        <LinearGradient colors={['rgba(230,20,23,0.55)', 'rgba(230,20,23,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.3, y: 1 }} style={StyleSheet.absoluteFill} />
-        <View style={s.guideIcon}>
-          <Ionicons name="phone-portrait-outline" size={22} color="#fff" />
+      <LinearGradient
+        colors={isDarkMode ? ['rgba(59,130,246,0.18)', 'rgba(59,130,246,0.08)'] : ['#EFF6FF', '#DBEAFE']}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={[s.guide, isDarkMode && { borderColor: 'rgba(96,165,250,0.28)' }]}
+      >
+        <View style={[s.guideIcon, isDarkMode && { backgroundColor: 'rgba(255,255,255,0.08)' }]}>
+          <Ionicons name="phone-portrait-outline" size={22} color={isDarkMode ? '#93C5FD' : '#1D4ED8'} />
           <View style={s.guideIconDot}><Ionicons name="wifi" size={9} color="#fff" /></View>
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={s.guideTitle}>New to eSIM?</Text>
-          <Text style={s.guideSub}>How it works, which phones support it, and answers in 60 seconds.</Text>
+          <Text style={[s.guideTitle, isDarkMode && { color: '#F8FAFC' }]}>New to eSIM?</Text>
+          <Text style={[s.guideSub, isDarkMode && { color: '#CBD5E1' }]}>How it works, which phones support it, and answers in 60 seconds.</Text>
         </View>
-        <View style={s.guideBtn}><Ionicons name="arrow-forward" size={16} color="#111827" /></View>
+        <View style={[s.guideBtn, isDarkMode && { backgroundColor: '#F9FAFB' }]}><Ionicons name="arrow-forward" size={16} color={isDarkMode ? '#111827' : '#fff'} /></View>
       </LinearGradient>
     </Pressable>
   );
@@ -180,12 +185,12 @@ const s = StyleSheet.create({
   listFrom: { fontSize: 9, fontWeight: '800', letterSpacing: 1 },
   listPrice: { fontSize: 15, fontWeight: '800' },
 
-  guide: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 22, padding: 18, overflow: 'hidden' },
-  guideIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.12)', alignItems: 'center', justifyContent: 'center' },
+  guide: { flexDirection: 'row', alignItems: 'center', gap: 14, borderRadius: 22, padding: 18, overflow: 'hidden', borderWidth: 1, borderColor: '#BFDBFE' },
+  guideIcon: { width: 48, height: 48, borderRadius: 15, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
   guideIconDot: { position: 'absolute', right: -3, top: -3, width: 18, height: 18, borderRadius: 9, backgroundColor: ESIM_RED, alignItems: 'center', justifyContent: 'center' },
-  guideTitle: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  guideSub: { color: 'rgba(255,255,255,0.75)', fontSize: 12.5, marginTop: 3, lineHeight: 17 },
-  guideBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  guideTitle: { color: '#0f172a', fontSize: 17, fontWeight: '800' },
+  guideSub: { color: '#334155', fontSize: 12.5, marginTop: 3, lineHeight: 17 },
+  guideBtn: { width: 36, height: 36, borderRadius: 18, backgroundColor: '#111827', alignItems: 'center', justifyContent: 'center' },
 
   guideSheet: { flex: 1 },
   guideSheetHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 12 },

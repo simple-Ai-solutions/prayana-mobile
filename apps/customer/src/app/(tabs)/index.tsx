@@ -44,6 +44,7 @@ import { SpotlightRail } from '../../components/home/SpotlightRail';
 import { CategoryGrid } from '../../components/home/CategoryGrid';
 import { HomeSearchBar } from '../../components/home/HomeSearchBar';
 import { TopIndiaRail } from '../../components/home/TopIndiaRail';
+import { ResumeBookingCard } from '../../components/home/ResumeBookingCard';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 // 4 "More ways" cards fit the viewport at once (web-mobile parity): row padding
@@ -539,6 +540,8 @@ export default function HomeScreen() {
           />
         ) : (
         <>
+        {/* An unfinished holiday checkout, one tap to pick it up. */}
+        <ResumeBookingCard />
         {/* First screen: quick actions, hotspots as round photos, then the
             big trek cards and the bookable island deals. */}
         <PlacesStrip />

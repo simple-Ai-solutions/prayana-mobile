@@ -6,33 +6,116 @@
 //     icons, the per-person price with MRP struck through, and View deal.
 // Prices: the platform's own selling price / MRP / discount where set (what
 // the checkout charges), else pricing.startingFrom.
+import { isBlockedPhoto } from '../../data/photoBlocklist';
 import React, { useState } from 'react';
+import { PACKAGE_COVERS } from '../../data/packageCovers';
 import { CARD_TITLE } from '../../lib/typeScale';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '@prayana/shared-ui';
-import { normalizeImageUrl } from '../../lib/imageUrl';
+import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { FULL_W, TWO_UP_W } from '../../lib/railLayout';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
+
+// Photos known to be taller than wide, so a re-mounted card frames them
+// right away instead of jumping after load.
+const TALL = new Set<string>();
+
+// The smallest size the image server makes (240px, ~7 KB): shown stretched
+// while the card's real photo loads, so slow networks see a soft picture
+// instead of a grey box.
+function previewUrl(uri: string): string | undefined {
+  if (/[?&]w=\d+/.test(uri)) {
+    const p = uri.replace(/([?&]w=)\d+/, '$1240');
+    return p !== uri ? p : undefined;
+  }
+  const p = sizedImageUrl(uri, 1);
+  return p && p !== uri ? p : undefined;
+}
+
+/**
+ * A card photo that fills its box. Tall photos (temple idols, towers) keep
+ * their top in view: centring them cuts off the face or the spire.
+ */
+export function CoverImage({ uri, ...rest }: React.ComponentProps<typeof Image> & { uri: string }) {
+  // Read from the set each render: list cards are recycled across photos.
+  const [, bump] = useState(0);
+  const isTall = TALL.has(uri);
+  return (
+    <Image
+      {...rest}
+      // Android only frames a photo when it loads, so a photo found to be tall
+      // is drawn again (from memory) with its top in view.
+      key={isTall ? 'tall' : 'wide'}
+      source={{ uri }}
+      placeholder={previewUrl(uri) ? { uri: previewUrl(uri) } : undefined}
+      placeholderContentFit="cover"
+      contentFit="cover"
+      contentPosition={isTall ? 'top' : 'center'}
+      onLoad={(e) => {
+        const { width, height } = e.source || ({} as any);
+        if (width && height && height > width * 1.05 && !TALL.has(uri)) {
+          TALL.add(uri);
+          bump((n) => n + 1);
+        }
+      }}
+    />
+  );
+}
 
 export // The app's orange (packages used their own blue).
 const BLUE = '#f97316';
 const NAVY = '#0b2a4a';
 
 export function pkgImage(pkg: any): string | undefined {
+  // Every listed package has its own cover, never shared with another card.
+  const cover = PACKAGE_COVERS[pkg?._id];
+  if (cover) return normalizeImageUrl(cover);
   const imgs = pkg?.images || [];
-  const primary = imgs.find((i: any) => i?.isPrimary && i.url);
-  const url = (primary || imgs.find((i: any) => i?.url))?.url;
+  const primary = imgs.find((i: any) => i?.isPrimary && i.url && !isBlockedPhoto(i.url, pkg?._id));
+  const url = (primary || imgs.find((i: any) => i?.url && !isBlockedPhoto(i.url, pkg?._id)))?.url;
   return url ? normalizeImageUrl(url) : undefined;
 }
 
+/**
+ * Cover per package for a list, with no photo used twice: a package whose
+ * cover is already on an earlier card takes its next unused photo. Guards
+ * packages added after the PACKAGE_COVERS pick.
+ */
+export function uniqueCovers(list: any[]): Map<string, string> {
+  const used = new Set<string>();
+  const out = new Map<string, string>();
+  for (const pkg of list) {
+    if (!pkg?._id) continue;
+    const options = [pkgImage(pkg), ...(pkg.images || []).map((i: any) => i?.url && !isBlockedPhoto(i.url, pkg._id) && normalizeImageUrl(i.url))]
+      .filter(Boolean) as string[];
+    const pick = options.find((u) => !used.has(u));
+    if (pick) { used.add(pick); out.set(pkg._id, pick); }
+  }
+  return out;
+}
+
+/**
+ * The per-person price checkout charges: the cheapest bookable option's price
+ * (what /packages/calculate-price bills before tax). The package-level
+ * startingFrom / platformSellingPrice can be stale or carry a platform discount
+ * that checkout doesn't apply, so they're only a fallback when the options
+ * aren't in the payload. MRP is shown only when that option has a real one.
+ */
 export function pkgPrice(pkg: any) {
-  const price = pkg?.platformSellingPrice || pkg?.pricing?.startingFrom || 0;
-  const mrpRaw = pkg?.platformMRP || pkg?.pricing?.mrp || 0;
+  let best: { a: number; mrp: number } | null = null;
+  for (const v of pkg?.variants || []) {
+    const pr = v?.pricing;
+    if (!pr || pr.isOnRequest) continue;
+    const a = Number(pr.display?.amount ?? pr.basePrice) || 0;
+    if (a > 0 && (!best || a < best.a)) best = { a, mrp: Number(pr.mrp) || 0 };
+  }
+  const price = best ? best.a : pkg?.platformSellingPrice || pkg?.pricing?.startingFrom || 0;
+  const mrpRaw = best ? best.mrp : pkg?.pricing?.mrp || 0;
   const mrp = mrpRaw > price ? mrpRaw : 0;
-  const off = pkg?.platformDiscountPercent || (mrp ? Math.round((1 - price / mrp) * 100) : 0);
+  const off = mrp ? Math.round((1 - price / mrp) * 100) : 0;
   return { price, mrp, off };
 }
 
@@ -125,7 +208,7 @@ export function DealPoster({ pkg, onPress }: { pkg: any; onPress: () => void }) 
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={pkg.title} style={({ pressed }) => [s.poster, pressed && { transform: [{ scale: 0.985 }] }]}>
       <LinearGradient colors={['#1e3a5f', NAVY]} style={StyleSheet.absoluteFill} />
-      {img ? <Image source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" /> : null}
+      {img ? <CoverImage uri={img} style={StyleSheet.absoluteFill} transition={250} cachePolicy="memory-disk" /> : null}
       <LinearGradient colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0)', 'rgba(5,20,40,0.92)']} locations={[0, 0.35, 1]} style={StyleSheet.absoluteFill} />
       <View style={s.posterTop}>
         {nightsDays(pkg) ? <View style={s.whitePill}><Ionicons name="moon" size={10} color={BLUE} /><Text style={s.whitePillText}>{nightsDays(pkg)}</Text></View> : null}
@@ -154,14 +237,15 @@ export function DealPoster({ pkg, onPress }: { pkg: any; onPress: () => void }) 
 export function DealTile({ pkg, onPress }: { pkg: any; onPress: () => void }) {
   const { themeColors, isDarkMode } = useTheme();
   const { price, mrp, off } = pkgPrice(pkg);
-  const img = pkgImage(pkg) || fallbackPhoto(pkg);
+  const own = pkgImage(pkg);
+  const img = own ? sizedImageUrl(own, TWO_UP_W) : fallbackPhoto(pkg);
   const leaves = leavesIn(pkg);
   return (
     <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={pkg.title}
       style={({ pressed }) => [s.tile, { backgroundColor: themeColors.surface, borderColor: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.07)' }, pressed && { transform: [{ scale: 0.98 }] }]}>
       <View style={s.tileImg}>
         <LinearGradient colors={['#fdba74', BLUE]} style={StyleSheet.absoluteFill} />
-        {img ? <Image source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" /> : null}
+        {img ? <CoverImage uri={img} style={StyleSheet.absoluteFill} transition={250} cachePolicy="memory-disk" /> : null}
         {off > 0 ? (
           <LinearGradient colors={['#ef4444', '#b91c1c']} style={s.tileOff}><Text style={s.tileOffText}>{off}% OFF</Text></LinearGradient>
         ) : null}
@@ -189,32 +273,56 @@ export function DealTile({ pkg, onPress }: { pkg: any; onPress: () => void }) {
   );
 }
 
-/** "Leaves in 5 days" / "Leaves tomorrow" for a departure within 3 weeks. */
+/**
+ * The first date checkout will accept, using the same rule as
+ * packages/checkout: a fixed-departure trip needs an open departure with seats
+ * that starts after the booking notice (advanceBookingDays); any other trip can
+ * start any day from the end of that notice (and not before availableFrom).
+ * Badges built from this never offer a date the booking would refuse.
+ */
+export function firstBookable(pkg: any): { date: Date; fixed: boolean; left: number | null } | null {
+  const notice = Number(pkg?.availability?.advanceBookingDays) || 0;
+  const earliest = new Date();
+  earliest.setHours(0, 0, 0, 0);
+  earliest.setDate(earliest.getDate() + notice);
+  if (pkg?.packageType === 'fixed') {
+    const d = (Array.isArray(pkg?.departures) ? pkg.departures : [])
+      .filter((x: any) => x?.status === 'open'
+        && (Number(x.bookedSlots) || 0) < (Number(x.availableSlots) || 0)
+        && new Date(x.startDate) >= earliest)
+      .sort((x: any, y: any) => +new Date(x.startDate) - +new Date(y.startDate))[0];
+    if (!d) return null;
+    return { date: new Date(d.startDate), fixed: true, left: (Number(d.availableSlots) || 0) - (Number(d.bookedSlots) || 0) };
+  }
+  const from = pkg?.availability?.availableFrom ? new Date(pkg.availability.availableFrom) : null;
+  return { date: from && from > earliest ? from : earliest, fixed: false, left: null };
+}
+
+const dayMonth = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+/** The card's date line: "Next departure 16 Dec · 4 seats left" or "Any day from 24 Dec". */
+export function dateLine(pkg: any): string | null {
+  const b = firstBookable(pkg);
+  if (!b) return null;
+  if (!b.fixed) return `Any day from ${dayMonth(b.date)}`;
+  const seats = b.left != null && b.left <= 10 ? ` · ${b.left} seat${b.left === 1 ? '' : 's'} left` : '';
+  return `Next departure ${dayMonth(b.date)}${seats}`;
+}
+
+/** "Leaves in 5 days" / "Leaves tomorrow" for a bookable departure within 3 weeks. */
 function leavesIn(pkg: any): string | null {
-  const n = nextDeparture(pkg);
-  if (!n) return null;
-  const d = (Array.isArray(pkg?.departures) ? pkg.departures : [])
-    .map((x: any) => new Date(x?.startDate).getTime())
-    .filter((t: number) => t > Date.now())
-    .sort((a: number, b: number) => a - b)[0];
-  const days = Math.ceil((d - Date.now()) / 86400000);
+  const b = firstBookable(pkg);
+  if (!b?.fixed) return null;
+  const days = Math.ceil((b.date.getTime() - Date.now()) / 86400000);
   if (days > 21) return null;
   return days <= 1 ? 'Leaves tomorrow' : `Leaves in ${days} days`;
 }
 
-/** The next open departure: "Next: 12 Dec" and seats left when few. */
+/** The next bookable departure of a fixed-date trip: "Next: 12 Dec" and seats left when few. */
 export function nextDeparture(pkg: any): { label: string; seats: number | null } | null {
-  const now = Date.now();
-  const deps = (Array.isArray(pkg?.departures) ? pkg.departures : [])
-    .filter((d: any) => d?.status !== 'closed' && d?.status !== 'cancelled' && new Date(d?.startDate).getTime() > now)
-    .sort((x: any, y: any) => +new Date(x.startDate) - +new Date(y.startDate));
-  const d = deps[0];
-  if (!d) return null;
-  const left = Number(d.availableSlots ?? 0) - Number(d.bookedSlots ?? 0);
-  return {
-    label: new Date(d.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
-    seats: left > 0 && left <= 10 ? left : null,
-  };
+  const b = firstBookable(pkg);
+  if (!b?.fixed) return null;
+  return { label: dayMonth(b.date), seats: b.left != null && b.left <= 10 ? b.left : null };
 }
 
 /* ─── List card ─── */
@@ -242,7 +350,7 @@ export function HolidayCard({ pkg, onPress, compareOn, onCompare }: {
       style={({ pressed }) => [s.card, { backgroundColor: themeColors.surface, borderColor: line }, pressed && { transform: [{ scale: 0.99 }] }]}>
       <View style={s.cardImg}>
         <LinearGradient colors={['#fdba74', BLUE]} style={StyleSheet.absoluteFill} />
-        {img ? <Image source={{ uri: img }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" onError={() => own && setFailed(own)} /> : null}
+        {img ? <CoverImage uri={img} style={StyleSheet.absoluteFill} transition={250} cachePolicy="memory-disk" onError={() => own && setFailed(own)} /> : null}
         <LinearGradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.6)']} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
         <View style={s.cardTop}>
           {nightsDays(pkg) ? <View style={s.whitePill}><Ionicons name="moon" size={10} color={BLUE} /><Text style={s.whitePillText}>{nightsDays(pkg)}</Text></View> : null}

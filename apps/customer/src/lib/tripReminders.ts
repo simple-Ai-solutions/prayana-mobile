@@ -19,11 +19,19 @@ export type TripForReminders = {
   pickupPlace?: string | null;
   durationDays?: number;
   carry?: string[];
+  /** Where a tap on the reminder opens (default: the activity booking). */
+  route?: string;
+  reviewRoute?: string;
 };
 
 /** The trip's calendar day at local midnight (the date part, not shifted by time zone). */
 export function tripDay(iso: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ''));
+  // Timestamps are India days ("2026-12-14T18:30:00Z" is 15 Dec), as on the
+  // server; cutting at the "T" scheduled reminders a day early.
+  const raw = String(iso || '');
+  const t = /T\d{2}:\d{2}/.test(raw) ? Date.parse(raw) : NaN;
+  const day = Number.isNaN(t) ? raw : new Date(t + 330 * 60000).toISOString();
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day);
   return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : null;
 }
 
@@ -65,7 +73,7 @@ export async function scheduleTripReminders(trip: TripForReminders): Promise<boo
   const where = trip.pickupPlace ? ` at ${trip.pickupPlace}` : '';
   const time = clock12(trip.pickupTime);
   const pack = (trip.carry || []).slice(0, 3).join(', ');
-  const route = `/bookings/${trip.bookingId}`;
+  const route = trip.route || `/bookings/${trip.bookingId}`;
 
   const eve = new Date(day); eve.setDate(eve.getDate() - 1); eve.setHours(18, 0, 0, 0);
   await at(`trip-${trip.bookingId}-eve`, eve,
@@ -83,7 +91,29 @@ export async function scheduleTripReminders(trip: TripForReminders): Promise<boo
   await at(`trip-${trip.bookingId}-review`, end,
     `How was ${trip.title}?`,
     'Rate your trip in a few seconds. It helps other travellers choose.',
-    `/bookings?reviewBookingId=${trip.bookingId}`).catch(() => {});
+    trip.reviewRoute || `/bookings?reviewBookingId=${trip.bookingId}`).catch(() => {});
 
   return true;
+}
+
+/** Part-payment reminders: 10 AM two days before each unpaid part is due. */
+export async function schedulePaymentReminders(
+  bookingId: string, title: string,
+  installments: { installmentNumber: number; amount: number; dueDate?: string; status?: string }[],
+  route: string,
+): Promise<void> {
+  if (!(await ensureNotificationPermission())) return;
+  for (const x of installments || []) {
+    const id = `pay-${bookingId}-${x.installmentNumber}`;
+    const due = tripDay(String(x.dueDate || ''));
+    if (x.status === 'paid' || !due) {
+      await ExpoNotifications.cancelScheduledNotificationAsync(id).catch(() => {});
+      continue;
+    }
+    const when = new Date(due); when.setDate(when.getDate() - 2); when.setHours(10, 0, 0, 0);
+    await at(id, when,
+      `Payment due soon: ${title}`,
+      `Part ${x.installmentNumber} of ₹${Math.round(x.amount).toLocaleString('en-IN')} is due on ${due.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}. Pay in one tap.`,
+      route).catch(() => {});
+  }
 }

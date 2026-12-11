@@ -212,6 +212,9 @@ export function ReviewsCard({ rating, reviews, cardStyle }: {
   rating?: any; reviews: any[]; cardStyle: any;
 }) {
   const { themeColors } = useTheme();
+  // One review up front; the rest open on tap, so six reviews don't stack
+  // down the page.
+  const [showAll, setShowAll] = useState(false);
   const count = rating?.count || 0;
   const dist = rating?.distribution || {};
   const bars = [
@@ -243,7 +246,7 @@ export function ReviewsCard({ rating, reviews, cardStyle }: {
             </View>
           </View>
           <View style={{ gap: 8, marginTop: spacing.md }}>
-            {reviews.map((r, i) => {
+            {(showAll ? reviews : reviews.slice(0, 1)).map((r, i) => {
               const who = r.reviewer?.name || 'Traveller';
               return (
                 <View key={r._id || i} style={[s.review, { borderColor: themeColors.border }]}>
@@ -266,6 +269,19 @@ export function ReviewsCard({ rating, reviews, cardStyle }: {
                 </View>
               );
             })}
+            {reviews.length > 1 ? (
+              <Pressable
+                onPress={() => setShowAll((v) => !v)}
+                style={({ pressed }) => [s.moreBtn, { borderColor: themeColors.border }, pressed && { opacity: 0.7 }]}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: showAll }}
+              >
+                <Text style={[s.small, s.bold, { color: themeColors.text }]}>
+                  {showAll ? 'Show fewer reviews' : `Read all ${reviews.length} reviews`}
+                </Text>
+                <Ionicons name={showAll ? 'chevron-up' : 'chevron-down'} size={16} color={themeColors.text} />
+              </Pressable>
+            ) : null}
           </View>
         </>
       ) : (
@@ -286,6 +302,7 @@ const s = StyleSheet.create({
   headTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold },
   headSub: { fontSize: 12, marginTop: 2, marginLeft: 12 },
   small: { fontSize: 13 },
+  moreBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderWidth: 1, borderRadius: 999, paddingVertical: 10 },
   tiny: { fontSize: 11 },
   bold: { fontWeight: '600' },
   lh: { lineHeight: 19 },

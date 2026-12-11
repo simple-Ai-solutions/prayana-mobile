@@ -7,6 +7,7 @@ import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
+import { bookColors } from '../../lib/bookButton';
 import { useTheme } from '@prayana/shared-ui';
 import { EsimBundle, capabilityFor, coverageCountFor, dataLabelFor, speedLabelFor } from '../../lib/esim';
 import { isBundleEligible } from './EsimBundleBonus';
@@ -26,7 +27,8 @@ export function EsimPlanRow({ plan, popular, selected, onPress, showCoverage }: 
   const mrp = plan.originalPrice && plan.originalPrice > price ? plan.originalPrice : 0;
   const off = plan.discountPercent || (mrp ? Math.round((1 - price / mrp) * 100) : 0);
   const coverage = coverageCountFor(plan);
-  const border = selected ? ESIM_RED : isDarkMode ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.08)';
+  const bk = bookColors(isDarkMode);
+  const border = selected ? bk.border : isDarkMode ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.08)';
 
   const features = [
     { icon: 'cellular-outline' as const, text: speedLabelFor(plan) || '4G LTE' },
@@ -59,13 +61,13 @@ export function EsimPlanRow({ plan, popular, selected, onPress, showCoverage }: 
               <Text style={[s.tagText, { color: themeColors.textSecondary }]}>{plan.durationDays} days</Text>
             </View>
             {showCoverage && coverage ? (
-              <View style={[s.tag, { backgroundColor: 'rgba(37,99,235,0.1)' }]}>
-                <Ionicons name="globe-outline" size={11} color="#1d4ed8" />
-                <Text style={[s.tagText, { color: '#1d4ed8' }]}>{coverage} countries</Text>
+              <View style={[s.tag, { backgroundColor: isDarkMode ? 'rgba(96,165,250,0.16)' : 'rgba(37,99,235,0.1)' }]}>
+                <Ionicons name="globe-outline" size={11} color={isDarkMode ? '#93C5FD' : '#1d4ed8'} />
+                <Text style={[s.tagText, { color: isDarkMode ? '#93C5FD' : '#1d4ed8' }]}>{coverage} countries</Text>
               </View>
             ) : null}
-            <View style={[s.tag, { backgroundColor: cap.voice ? 'rgba(230,20,23,0.08)' : 'rgba(22,163,74,0.1)' }]}>
-              <Text style={[s.tagText, { color: cap.voice ? ESIM_RED : '#15803d' }]}>{cap.label}</Text>
+            <View style={[s.tag, { backgroundColor: cap.voice ? (isDarkMode ? 'rgba(248,113,113,0.16)' : 'rgba(230,20,23,0.08)') : (isDarkMode ? 'rgba(74,222,128,0.14)' : 'rgba(22,163,74,0.1)') }]}>
+              <Text style={[s.tagText, { color: cap.voice ? (isDarkMode ? '#FCA5A5' : ESIM_RED) : (isDarkMode ? '#86EFAC' : '#15803d') }]}>{cap.label}</Text>
             </View>
           </View>
         </View>
@@ -80,8 +82,8 @@ export function EsimPlanRow({ plan, popular, selected, onPress, showCoverage }: 
           <Text style={[s.price, { color: themeColors.text }]}>{inr(price)}</Text>
         </View>
 
-        <View style={[s.radio, { borderColor: selected ? ESIM_RED : themeColors.border }]}>
-          {selected ? <View style={s.radioDot} /> : null}
+        <View style={[s.radio, { borderColor: selected ? bk.border : themeColors.border }]}>
+          {selected ? <View style={[s.radioDot, { backgroundColor: bk.bg }]} /> : null}
         </View>
       </View>
 
@@ -94,9 +96,9 @@ export function EsimPlanRow({ plan, popular, selected, onPress, showCoverage }: 
             </View>
           ))}
           {isBundleEligible(plan) ? (
-            <View style={s.bonus}>
-              <Ionicons name="gift" size={14} color={ESIM_RED} />
-              <Text style={s.bonusText}>
+            <View style={[s.bonus, isDarkMode && { backgroundColor: 'rgba(16,185,129,0.14)' }]}>
+              <Ionicons name="gift" size={14} color={isDarkMode ? '#6EE7B7' : '#047857'} />
+              <Text style={[s.bonusText, isDarkMode && { color: '#A7F3D0' }]}>
                 Free with this eSIM: 1 month VIP <Text style={{ fontWeight: '800' }}>worth ₹999</Text> + 50 Planner credits
               </Text>
             </View>
@@ -110,7 +112,7 @@ export function EsimPlanRow({ plan, popular, selected, onPress, showCoverage }: 
 const s = StyleSheet.create({
   row: { borderWidth: 1.5, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 14 },
   rowOn: {
-    shadowColor: ESIM_RED, shadowOpacity: 0.16, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3,
+    shadowColor: '#0f172a', shadowOpacity: 0.12, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3,
   },
   popular: {
     position: 'absolute', top: -9, left: 14, flexDirection: 'row', alignItems: 'center', gap: 3,
@@ -129,10 +131,10 @@ const s = StyleSheet.create({
   offText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   price: { fontSize: 19, fontWeight: '800', letterSpacing: -0.4 },
   radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  radioDot: { width: 11, height: 11, borderRadius: 6, backgroundColor: ESIM_RED },
+  radioDot: { width: 11, height: 11, borderRadius: 6 },
   more: { marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, gap: 7 },
   feat: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   featText: { fontSize: 13 },
-  bonus: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(230,20,23,0.06)', borderRadius: 10, padding: 9, marginTop: 3 },
-  bonusText: { flex: 1, color: '#b91c1c', fontSize: 12.5 },
+  bonus: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#ECFDF5', borderRadius: 10, padding: 9, marginTop: 3 },
+  bonusText: { flex: 1, color: '#065F46', fontSize: 12.5 },
 });

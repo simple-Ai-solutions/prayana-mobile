@@ -13,9 +13,10 @@ import { ScrollView } from 'react-native-gesture-handler';
 import { TouchableOpacity } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, spacing, fontSize, fontWeight, borderRadius } from '@prayana/shared-ui';
+import { bookColors } from '../../lib/bookButton';
 
-// The app's orange (packages used their own blue).
-const BLUE = '#f97316';
+// Black and white like the Book button (midnight by day, white at night),
+// not the old orange: one calm accent across the packages screens.
 
 export interface PackageFilters {
   minBudget?: number;
@@ -39,6 +40,10 @@ interface Props {
   onClose: () => void;
   onApply: (f: PackageFilters) => void; // called live on each change
   resultCount?: number;
+  /** Sort lives here too: one place for "how should the list look". */
+  sorts?: { key: string; label: string }[];
+  sort?: string;
+  onSort?: (key: string) => void;
 }
 
 // ── Pure-JS dual-thumb range slider (no native dependency) ──
@@ -50,6 +55,8 @@ function RangeSlider({
   onChange: (lo: number, hi: number) => void;
   format: (v: number) => string;
 }) {
+  const { isDarkMode } = useTheme();
+  const ink = bookColors(isDarkMode).bg;
   const [w, setW] = useState(0);
   const span = Math.max(1, max - min);
   const clampStep = (v: number) => Math.round(Math.round(v / step) * step);
@@ -81,9 +88,9 @@ function RangeSlider({
   return (
     <View>
       <View style={sl.track} onLayout={onLayout}>
-        <View style={[sl.fill, { left: lowX, width: Math.max(0, highX - lowX) }]} />
-        <View {...lowPan.panHandlers} style={[sl.thumb, { left: lowX - 11 }]} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} />
-        <View {...highPan.panHandlers} style={[sl.thumb, { left: highX - 11 }]} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} />
+        <View style={[sl.fill, { left: lowX, width: Math.max(0, highX - lowX), backgroundColor: ink }]} />
+        <View {...lowPan.panHandlers} style={[sl.thumb, { left: lowX - 11, borderColor: ink }]} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} />
+        <View {...highPan.panHandlers} style={[sl.thumb, { left: highX - 11, borderColor: ink }]} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} />
       </View>
       <View style={sl.labels}>
         <Text style={sl.labelText}>{format(low)}</Text>
@@ -107,8 +114,10 @@ function Accordion({ title, defaultOpen = true, children }: { title: string; def
   );
 }
 
-export function PackageFilterSheet({ open, facets, value, onClose, onApply, resultCount }: Props) {
-  const { themeColors } = useTheme();
+export function PackageFilterSheet({ open, facets, value, onClose, onApply, resultCount, sorts, sort, onSort }: Props) {
+  const { themeColors, isDarkMode } = useTheme();
+  const bk = bookColors(isDarkMode);
+  const INK = bk.bg;
   const [draft, setDraft] = useState<PackageFilters>(value);
   useEffect(() => { if (open) setDraft(value); }, [open, value]);
 
@@ -143,7 +152,7 @@ export function PackageFilterSheet({ open, facets, value, onClose, onApply, resu
     patch({ cities: next.join(',') || undefined });
   };
 
-  const clearAll = () => { setDraft({}); onApply({}); };
+  const clearAll = () => { setDraft({}); onApply({}); if (onSort && sorts?.length) onSort(sorts[0].key); };
 
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
@@ -152,15 +161,28 @@ export function PackageFilterSheet({ open, facets, value, onClose, onApply, resu
         <View style={styles.handle} />
         <View style={styles.header}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <Ionicons name="options-outline" size={16} color={BLUE} />
+            <Ionicons name="options-outline" size={16} color={themeColors.text} />
             <Text style={[styles.title, { color: themeColors.text }]}>Filters</Text>
           </View>
           <TouchableOpacity onPress={clearAll} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-            <Text style={styles.clear}>Clear all</Text>
+            <Text style={[styles.clear, { color: themeColors.text }]}>Clear all</Text>
           </TouchableOpacity>
         </View>
 
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.body}>
+          {sorts?.length && onSort ? (
+            <Accordion title="SORT BY">
+              {sorts.map((o) => {
+                const active = sort === o.key;
+                return (
+                  <TouchableOpacity key={o.key} style={styles.optRow} onPress={() => onSort(o.key)} activeOpacity={0.7} accessibilityRole="radio" accessibilityState={{ selected: active }}>
+                    <View style={[styles.radio, active && { borderColor: INK }]}>{active && <View style={[styles.radioDot, { backgroundColor: INK }]} />}</View>
+                    <Text style={[styles.optLabel, { color: themeColors.text }, active && styles.optOn]} numberOfLines={1}>{o.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </Accordion>
+          ) : null}
           <Accordion title="DURATION (IN NIGHTS)">
             <RangeSlider
               min={nightsBounds[0]} max={nightsBounds[1]} step={1}
@@ -195,10 +217,10 @@ export function PackageFilterSheet({ open, facets, value, onClose, onApply, resu
                     const checked = selectedCities.includes(city);
                     return (
                       <TouchableOpacity key={city} style={styles.optRow} onPress={() => toggleCity(city)} activeOpacity={0.7}>
-                        <View style={[styles.checkbox, checked && { backgroundColor: BLUE, borderColor: BLUE }]}>
-                          {checked && <Ionicons name="checkmark" size={12} color="#fff" />}
+                        <View style={[styles.checkbox, checked && { backgroundColor: INK, borderColor: INK }]}>
+                          {checked && <Ionicons name="checkmark" size={12} color={bk.fg} />}
                         </View>
-                        <Text style={[styles.optLabel, { color: checked ? BLUE : themeColors.text }]} numberOfLines={1}>{city}</Text>
+                        <Text style={[styles.optLabel, { color: themeColors.text }, checked && styles.optOn]} numberOfLines={1}>{city}</Text>
                         <Text style={[styles.optCount, { color: themeColors.textTertiary }]}>{n}</Text>
                       </TouchableOpacity>
                     );
@@ -216,8 +238,8 @@ export function PackageFilterSheet({ open, facets, value, onClose, onApply, resu
                   const count = c === 'All' ? (resultCount ?? undefined) : (catCounts[c] || 0);
                   return (
                     <TouchableOpacity key={c} style={styles.optRow} onPress={() => patch({ category: c === 'All' ? undefined : c })} activeOpacity={0.7}>
-                      <View style={[styles.radio, active && { borderColor: BLUE }]}>{active && <View style={styles.radioDot} />}</View>
-                      <Text style={[styles.optLabel, { color: active ? BLUE : themeColors.text }]} numberOfLines={1}>{c}</Text>
+                      <View style={[styles.radio, active && { borderColor: INK }]}>{active && <View style={[styles.radioDot, { backgroundColor: INK }]} />}</View>
+                      <Text style={[styles.optLabel, { color: themeColors.text }, active && styles.optOn]} numberOfLines={1}>{c}</Text>
                       {count != null && <Text style={[styles.optCount, { color: themeColors.textTertiary }]}>{count}</Text>}
                     </TouchableOpacity>
                   );
@@ -228,8 +250,8 @@ export function PackageFilterSheet({ open, facets, value, onClose, onApply, resu
         </ScrollView>
 
         <View style={[styles.footer, { borderTopColor: themeColors.border }]}>
-          <TouchableOpacity style={styles.showBtn} onPress={onClose}>
-            <Text style={styles.showBtnText}>
+          <TouchableOpacity style={[styles.showBtn, { backgroundColor: INK }]} onPress={onClose}>
+            <Text style={[styles.showBtnText, { color: bk.fg }]}>
               Show{resultCount != null ? ` ${resultCount}` : ''} package{resultCount === 1 ? '' : 's'}
             </Text>
           </TouchableOpacity>
@@ -241,8 +263,8 @@ export function PackageFilterSheet({ open, facets, value, onClose, onApply, resu
 
 const sl = StyleSheet.create({
   track: { height: 4, borderRadius: 2, backgroundColor: '#E5E7EB', marginTop: 14, marginBottom: 6, justifyContent: 'center' },
-  fill: { position: 'absolute', height: 4, borderRadius: 2, backgroundColor: BLUE },
-  thumb: { position: 'absolute', top: -9, width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', borderWidth: 2, borderColor: BLUE, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
+  fill: { position: 'absolute', height: 4, borderRadius: 2 },
+  thumb: { position: 'absolute', top: -9, width: 22, height: 22, borderRadius: 11, backgroundColor: '#fff', borderWidth: 2, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 3 },
   labels: { flexDirection: 'row', justifyContent: 'space-between' },
   labelText: { fontSize: 12, color: '#6B7280', fontWeight: '600' },
 });
@@ -253,7 +275,7 @@ const styles = StyleSheet.create({
   handle: { width: 40, height: 4, borderRadius: 2, backgroundColor: '#9CA3AF', alignSelf: 'center', marginBottom: spacing.md },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   title: { fontSize: fontSize.lg, fontWeight: fontWeight.bold },
-  clear: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: BLUE },
+  clear: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, textDecorationLine: 'underline' },
   body: { paddingHorizontal: spacing.lg, paddingBottom: spacing.md },
   accordion: { borderBottomWidth: StyleSheet.hairlineWidth, paddingVertical: spacing.md },
   accHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
@@ -261,12 +283,13 @@ const styles = StyleSheet.create({
   optRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8 },
   checkbox: { width: 18, height: 18, borderRadius: 4, borderWidth: 1.5, borderColor: '#9CA3AF', alignItems: 'center', justifyContent: 'center' },
   radio: { width: 18, height: 18, borderRadius: 9, borderWidth: 1.5, borderColor: '#9CA3AF', alignItems: 'center', justifyContent: 'center' },
-  radioDot: { width: 9, height: 9, borderRadius: 5, backgroundColor: BLUE },
+  radioDot: { width: 9, height: 9, borderRadius: 5 },
   optLabel: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+  optOn: { fontWeight: fontWeight.bold },
   optCount: { fontSize: 12 },
   footer: { padding: spacing.lg, borderTopWidth: StyleSheet.hairlineWidth },
-  showBtn: { backgroundColor: BLUE, borderRadius: borderRadius.lg, paddingVertical: 14, alignItems: 'center' },
-  showBtnText: { color: '#fff', fontSize: fontSize.md, fontWeight: fontWeight.bold },
+  showBtn: { borderRadius: 999, paddingVertical: 15, alignItems: 'center' },
+  showBtnText: { fontSize: fontSize.md, fontWeight: fontWeight.bold },
 });
 
 export default PackageFilterSheet;

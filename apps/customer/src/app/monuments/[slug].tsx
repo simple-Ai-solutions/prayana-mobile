@@ -249,7 +249,7 @@ export default function MonumentDetailScreen() {
               onScroll={onPhotoScroll}
               scrollEventThrottle={32}
               renderItem={({ item }) => (
-                <Image source={{ uri: item.url }} style={{ width, height: heroH }} contentFit="cover" transition={200} />
+                <Image source={{ uri: item.url }} style={{ width, height: heroH }} contentFit="cover" transition={200} cachePolicy="memory-disk" />
               )}
             />
           ) : (
@@ -450,7 +450,7 @@ export default function MonumentDetailScreen() {
                       style={({ pressed }) => [s.near, { backgroundColor: cardBg, opacity: pressed ? 0.9 : 1 }]}
                     >
                       <View style={[s.nearPhoto, { backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
-                        {photoOf(x) ? <Image source={{ uri: photoOf(x) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
+                        {photoOf(x) ? <Image source={{ uri: photoOf(x) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" /> : null}
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={[s.nearName, { color: c.text }]} numberOfLines={1}>{x.name}</Text>

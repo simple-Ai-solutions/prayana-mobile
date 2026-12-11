@@ -1,8 +1,7 @@
 // EsimInstallGuide — RN port of components/esim/EsimInstallGuide.jsx.
 // Platform toggle (iPhone/iPad vs Android) over the web's six steps each.
 import React, { useState } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { TouchableOpacity } from 'react-native-gesture-handler';
+import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, spacing, fontSize, fontWeight, borderRadius } from '@prayana/shared-ui';
@@ -49,41 +48,36 @@ export const EsimInstallGuide: React.FC = () => {
         ).map((t) => {
           const active = platform === t.key;
           return (
-            <TouchableOpacity
+            <Pressable
               key={t.key}
               onPress={() => setPlatform(t.key)}
-              style={[styles.tab, active && { backgroundColor: ACCENT_RED }]}
+              style={[styles.tab, { flex: 1, justifyContent: 'center' }, active && { backgroundColor: themeColors.surface, borderWidth: 1.5, borderColor: isDarkMode ? '#F9FAFB' : '#111827' }]}
               accessibilityRole="button"
               accessibilityState={{ selected: active }}
             >
               <Ionicons
                 name={t.icon}
                 size={14}
-                color={active ? '#FFFFFF' : themeColors.textSecondary}
+                color={active ? themeColors.text : themeColors.textSecondary}
               />
               <Text
                 style={[
                   styles.tabText,
-                  { color: active ? '#FFFFFF' : themeColors.textSecondary },
+                  { color: active ? themeColors.text : themeColors.textSecondary, fontWeight: active ? '900' : '700' },
                 ]}
               >
                 {t.label}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           );
         })}
       </View>
 
       {STEPS[platform].map((s, i) => (
         <View key={s.title} style={styles.step}>
-          <LinearGradient
-            colors={['#FF3344', '#E61417', '#C30E11']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.badge}
-          >
-            <Text style={styles.badgeText}>{i + 1}</Text>
-          </LinearGradient>
+          <View style={[styles.badge, { backgroundColor: isDarkMode ? 'rgba(96,165,250,0.18)' : '#E5F1FF' }]}>
+            <Text style={[styles.badgeText, { color: isDarkMode ? '#BFDBFE' : '#1D4ED8' }]}>{i + 1}</Text>
+          </View>
           <View style={styles.stepBody}>
             <Text style={[styles.stepTitle, { color: themeColors.text }]}>{s.title}</Text>
             <Text style={[styles.stepDesc, { color: themeColors.textSecondary }]}>{s.desc}</Text>
@@ -111,7 +105,7 @@ export const EsimInstallGuide: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  card: { borderRadius: borderRadius.xl, borderWidth: 1, padding: spacing.lg },
+  card: { borderRadius: 22, borderWidth: 1, padding: spacing.lg },
   title: {
     fontSize: fontSize.lg,
     fontWeight: fontWeight.bold,

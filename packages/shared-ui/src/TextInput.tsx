@@ -111,10 +111,13 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     minHeight: 48,
   },
+  // A clear gap between the icon and the text (it used to sit flush).
   iconLeft: {
     paddingLeft: spacing.md,
+    paddingRight: 10,
   },
   iconRight: {
+    paddingLeft: 10,
     paddingRight: spacing.md,
   },
   error: {

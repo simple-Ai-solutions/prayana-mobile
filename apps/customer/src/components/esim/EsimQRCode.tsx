@@ -8,6 +8,7 @@ import React, { useState } from 'react';
 import { View, Text, StyleSheet, Image, ActivityIndicator } from 'react-native';
 import { TouchableOpacity } from 'react-native-gesture-handler';
 import { Ionicons } from '@expo/vector-icons';
+import QRCode from 'react-native-qrcode-svg';
 import * as Clipboard from 'expo-clipboard';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
@@ -46,6 +47,11 @@ export const EsimQRCode: React.FC<Props> = ({
   };
 
   const hasManual = !!smdpAddress || !!activationCode;
+  // eSIM Go sends no QR picture, only the LPA string. That string IS what the
+  // QR encodes, so draw it — otherwise those customers never saw a QR at all.
+  const lpa = installUrl && /^LPA:/i.test(installUrl)
+    ? installUrl
+    : smdpAddress && activationCode ? `LPA:1$${smdpAddress}$${activationCode}` : null;
 
   return (
     <View
@@ -57,6 +63,15 @@ export const EsimQRCode: React.FC<Props> = ({
         <>
           <View style={styles.qrFrame}>
             <Image source={{ uri: qrUri }} style={styles.qr} resizeMode="contain" />
+          </View>
+          <Text style={[styles.caption, { color: themeColors.textSecondary }]}>
+            Go to Settings → Cellular → Add eSIM and scan this code.
+          </Text>
+        </>
+      ) : lpa ? (
+        <>
+          <View style={styles.qrFrame}>
+            <QRCode value={lpa} size={220} color="#111827" backgroundColor="#FFFFFF" quietZone={0} ecl="M" />
           </View>
           <Text style={[styles.caption, { color: themeColors.textSecondary }]}>
             Go to Settings → Cellular → Add eSIM and scan this code.

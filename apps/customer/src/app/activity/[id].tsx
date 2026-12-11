@@ -798,6 +798,13 @@ export default function ActivityDetailScreen() {
           .map((r: any) => r.dayOfWeek),
       )].sort((x, y) => x - y)
     : [];
+  // The bus's departure, for stops the organiser listed without a time.
+  const schedRows: any[] = Array.isArray(activity.availabilitySchedule)
+    ? activity.availabilitySchedule.filter((r: any) => !r?.isBlocked && r?.startTime)
+    : [];
+  const departTimes = [...new Set(schedRows.map((r: any) =>
+    r.endTime && r.endTime !== r.startTime ? `${clock12(r.startTime)} – ${clock12(r.endTime)}` : clock12(r.startTime)))];
+  const departLabel = departTimes.length === 1 ? departTimes[0] : null;
   const runs: string | null = scheduleLine(
     activity.weeklySchedule?.days?.length || !openDays.length
       ? activity
@@ -1222,6 +1229,15 @@ export default function ActivityDetailScreen() {
           {/* Boarding points with pickup times */}
           {boardingPoints.length > 0 && (
             <Section title="Boarding points">
+              {boardingPoints.some((b) => !String(b.pickupTime || '').trim()) && (
+                <View style={styles.boardNote}>
+                  <Ionicons name="time-outline" size={16} color={themeColors.text} />
+                  <Text style={[styles.boardNoteText, { color: themeColors.textSecondary }]}>
+                    {departLabel ? <Text style={{ color: themeColors.text, fontFamily: fonts.bold }}>Bus departs {departLabel}. </Text> : null}
+                    The organiser hasn't listed a time for each stop.
+                  </Text>
+                </View>
+              )}
               <View style={[styles.boardCard, cardStyle]}>
                 {boardingPoints.map((b, i) => {
                   const time = clock12(b.pickupTime);
@@ -1677,6 +1693,8 @@ const styles = StyleSheet.create({
   boardTime: { width: 72, paddingVertical: 6, borderRadius: 12, alignItems: 'center' },
   boardTimeText: { fontSize: 13, fontFamily: fonts.bold },
   boardName: { fontSize: 15, lineHeight: 21, fontFamily: fonts.semibold },
+  boardNote: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 10 },
+  boardNoteText: { flex: 1, fontSize: 13, lineHeight: 19 },
   boardAddr: { fontSize: 12, lineHeight: 16, marginTop: 1 },
 
   // Cancellation

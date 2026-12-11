@@ -1,4 +1,4 @@
-// Sticky bottom bar for monument tickets, in the checkout's visual language
+// Sticky checkout bar shared by monuments and holiday packages, in the checkout's visual language
 // (app/activity/book/[id].tsx): the amount and a short line on the left, the
 // one action on the right in the app's Book colour.
 import React from 'react';

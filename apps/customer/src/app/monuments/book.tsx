@@ -31,7 +31,7 @@ import {
 } from '../../lib/ondcCatalog';
 import { getTicketSession, clearTicketSession, markTransactionUsed } from '../../components/monuments/ticketSession';
 import { QuoteBreakdown } from '../../components/monuments/QuoteBreakdown';
-import { CheckoutBar } from '../../components/monuments/CheckoutBar';
+import { CheckoutBar } from '../../components/booking/CheckoutBar';
 import { SellerForms, contactKind, keepable, type SellerForm, type SellerFormsHandle, type Contact, type Remembered } from '../../components/monuments/SellerForms';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 

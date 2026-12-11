@@ -88,7 +88,7 @@ export function MonumentTicketCard({
     >
       <View style={s.photo}>
         {photo ? (
-          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
+          <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" />
         ) : (
           <LinearGradient colors={['#334155', '#0F172A']} style={StyleSheet.absoluteFill} />
         )}
@@ -160,7 +160,7 @@ export function MonumentTicketRow({ t, photo, cardBg }: { t: MonumentTicket; pho
     >
       <View style={[s.rowPhoto, { backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
         {photo ? (
-          <Image source={{ uri: photo }} style={[StyleSheet.absoluteFill, st === 'cancelled' && { opacity: 0.55 }]} contentFit="cover" transition={150} />
+          <Image source={{ uri: photo }} style={[StyleSheet.absoluteFill, st === 'cancelled' && { opacity: 0.55 }]} contentFit="cover" transition={150} cachePolicy="memory-disk" />
         ) : (
           <Ionicons name="business-outline" size={22} color={themeColors.textTertiary} />
         )}
