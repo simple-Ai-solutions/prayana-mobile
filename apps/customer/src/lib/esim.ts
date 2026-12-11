@@ -283,3 +283,56 @@ export function flagUrl(countryCode?: string, width: 40 | 80 | 160 | 320 = 160):
   if (!countryCode || countryCode.length !== 2) return null;
   return `https://flagcdn.com/w${width}/${countryCode.toLowerCase()}.png`;
 }
+
+// ---------------------------------------------------------------------------
+// "How much data do I need?" — the plan helper.
+//
+// Rough daily use for each profile, in GB. These are our own estimates (maps +
+// chat is light; reels and photo uploads are heavier; video and video calls are
+// the heaviest), not provider figures, so they only pick a STARTING plan — the
+// customer still sees every plan and the price before paying.
+
+export type UsageProfile = 'light' | 'medium' | 'heavy';
+
+export const USAGE_PROFILES: { key: UsageProfile; label: string; sub: string; gbPerDay: number }[] = [
+  { key: 'light', label: 'Maps & chat', sub: '~0.25 GB/day', gbPerDay: 0.25 },
+  { key: 'medium', label: 'Photos & reels', sub: '~0.6 GB/day', gbPerDay: 0.6 },
+  { key: 'heavy', label: 'Videos & calls', sub: '1.5 GB+/day', gbPerDay: 1.5 },
+];
+
+export const TRIP_LENGTHS = [7, 15, 30] as const;
+
+/**
+ * The cheapest plan that lasts the whole trip and carries enough data for it.
+ * Unlimited plans always carry enough. When nothing lasts the whole trip, the
+ * longest-lasting plan with enough data per day is returned instead (the
+ * customer can top up), flagged `short: true`.
+ */
+export function recommendPlan(
+  bundles: EsimBundle[],
+  tripDays: number,
+  gbPerDay: number,
+): { plan: EsimBundle; needGB: number; short: boolean } | null {
+  const needGB = gbPerDay * tripDays;
+  const gbOf = (b: EsimBundle) => (b.isUnlimited ? Infinity : (b.dataAmountMB ?? 0) / 1000);
+  const priced = bundles.filter((b) => (b.sellingPrice ?? 0) > 0 && (b.durationDays ?? 0) > 0);
+  const cheapest = (list: EsimBundle[]) =>
+    list.reduce<EsimBundle | null>((best, b) => (!best || (b.sellingPrice ?? 0) < (best.sellingPrice ?? 0) ? b : best), null);
+
+  const fits = priced.filter((b) => (b.durationDays ?? 0) >= tripDays && gbOf(b) >= needGB);
+  const pick = cheapest(fits);
+  if (pick) return { plan: pick, needGB, short: false };
+
+  // Nothing lasts the whole trip: the longest plan whose data covers its own days.
+  const longest = Math.max(0, ...priced.map((b) => b.durationDays ?? 0));
+  const fallback = cheapest(
+    priced.filter((b) => b.durationDays === longest && gbOf(b) >= gbPerDay * longest),
+  );
+  return fallback ? { plan: fallback, needGB, short: true } : null;
+}
+
+/** "₹60" — the plan's price spread over the days of the trip it covers. */
+export function perDayPrice(plan: EsimBundle, tripDays: number): number {
+  const days = Math.max(1, Math.min(plan.durationDays ?? tripDays, tripDays));
+  return Math.round((plan.sellingPrice ?? 0) / days);
+}

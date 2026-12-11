@@ -113,6 +113,25 @@ class EsimAPI {
   // Whether the eSIM profile is on the customer's phone yet:
   // { installed: true|false|null, statusCode }. Only Matrix reports it;
   // other providers answer statusCode "not_supported".
+  // Star ratings. Public summary per country; your own rating per order.
+  async getReviews(country) {
+    return makeAPICall(`/esim/reviews?country=${encodeURIComponent(country)}`);
+  }
+
+  async getMyReview(orderId) {
+    return makeAPICall(`/esim/orders/${orderId}/review`, {
+      headers: await getAuthHeaders(),
+    });
+  }
+
+  async submitReview(orderId, { rating, text }) {
+    return makeAPICall(`/esim/orders/${orderId}/review`, {
+      method: 'POST',
+      headers: await getAuthHeaders(),
+      body: JSON.stringify({ rating, text }),
+    });
+  }
+
   async getInstallStatus(orderId) {
     return makeAPICall(`/esim/orders/${orderId}/install-status`, {
       headers: await getAuthHeaders(),

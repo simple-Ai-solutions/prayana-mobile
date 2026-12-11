@@ -8,6 +8,7 @@
 // and regional plans are separate products and never one list; a scope or type
 // with no plans falls back to the other rather than showing nothing.
 import React, { useEffect, useMemo, useState } from 'react';
+import { EsimRatingLine } from './EsimReviews';
 import {
   View, Text, StyleSheet, Modal, Pressable, ScrollView, ActivityIndicator, useWindowDimensions,
 } from 'react-native';
@@ -15,6 +16,9 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import * as Haptics from 'expo-haptics';
+import { Animated } from 'react-native';
+import { bookColors } from '../../lib/bookButton';
 import { useTheme } from '@prayana/shared-ui';
 import {
   CoverageScope, EsimBundle, SORT_LABELS, SortKey, bundleKey, dataLabelFor, popularPlanNames, sortBundles, splitByScope,
@@ -22,6 +26,7 @@ import {
 import { countryImage } from '../../lib/countryAssets';
 import { CountryFlag } from './CountryFlag';
 import { EsimPlanRow } from './EsimPlanRow';
+import { EsimDataHelper } from './EsimDataHelper';
 import { EsimProductDetails } from './EsimProductDetails';
 import { EsimPill, ESIM_RED, dataLabel as formatData, inr } from './EsimPass';
 
@@ -39,6 +44,7 @@ export function EsimPlansSheet({ visible, countryCode, countryName, bundles, loa
   onBuy: (plan: EsimBundle) => void;
 }) {
   const { themeColors, isDarkMode } = useTheme();
+  const bk = bookColors(isDarkMode);
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
 
@@ -122,7 +128,7 @@ export function EsimPlansSheet({ visible, countryCode, countryName, bundles, loa
         </View>
 
         {loading ? (
-          <View style={s.state}><ActivityIndicator color={ESIM_RED} size="large" /><Text style={[s.stateText, { color: themeColors.textSecondary }]}>Loading plans…</Text></View>
+          <PlansSkeleton />
         ) : error ? (
           <View style={s.state}>
             <Ionicons name="cloud-offline-outline" size={36} color={themeColors.textTertiary} />
@@ -132,6 +138,7 @@ export function EsimPlansSheet({ visible, countryCode, countryName, bundles, loa
         ) : (
           <>
             <ScrollView contentContainerStyle={[s.body, { paddingBottom: 120 + insets.bottom }]} showsVerticalScrollIndicator={false}>
+              <EsimRatingLine country={countryCode} />
               {scoped.country.length > 0 && scoped.global.length > 0 ? (
                 <Seg
                   value={effScope}
@@ -145,6 +152,18 @@ export function EsimPlansSheet({ visible, countryCode, countryName, bundles, loa
               {byType.data.length > 0 && byType.unlimited.length > 0 ? (
                 <Seg value={effType} onChange={setType} items={[{ key: 'data', label: 'Standard' }, { key: 'unlimited', label: 'Unlimited', badge: 'NEW' }]} />
               ) : null}
+              <EsimDataHelper
+                bundles={inScope}
+                selectedKey={selected ? bundleKey(selected) : null}
+                onPick={(plan) => {
+                  // Clear filters so the suggested plan is in the list, selected.
+                  setType(plan.isUnlimited ? 'unlimited' : 'data');
+                  setDays(null);
+                  setDataPick(null);
+                  Haptics.selectionAsync().catch(() => {});
+                  setPicked(bundleKey(plan));
+                }}
+              />
               {effScope === 'global' ? (
                 <View style={s.warn}>
                   <Ionicons name="information-circle" size={16} color={ESIM_RED} />
@@ -185,7 +204,7 @@ export function EsimPlansSheet({ visible, countryCode, countryName, bundles, loa
                       popular={popular.has(b.name)}
                       selected={selected ? bundleKey(selected) === bundleKey(b) : false}
                       showCoverage={effScope === 'global'}
-                      onPress={() => setPicked(bundleKey(b))}
+                      onPress={() => { Haptics.selectionAsync().catch(() => {}); setPicked(bundleKey(b)); }}
                     />
                   ))}
                 </View>
@@ -214,11 +233,9 @@ export function EsimPlansSheet({ visible, countryCode, countryName, bundles, loa
                   </Text>
                   <Text style={[s.barPrice, { color: themeColors.text }]}>{inr(selected.sellingPrice ?? 0)}</Text>
                 </View>
-                <Pressable onPress={() => onBuy(selected)} accessibilityRole="button">
-                  <LinearGradient colors={['#FF3344', ESIM_RED, '#C30E11']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.buy}>
-                    <Text style={s.buyText}>Buy now</Text>
-                    <Ionicons name="arrow-forward" size={16} color="#fff" />
-                  </LinearGradient>
+                <Pressable onPress={() => onBuy(selected)} accessibilityRole="button" style={({ pressed }) => [s.buy, { backgroundColor: bk.bg }, pressed && { opacity: 0.85 }]}>
+                  <Text style={[s.buyText, { color: bk.fg }]}>Buy now</Text>
+                  <Ionicons name="arrow-forward" size={16} color={bk.fg} />
                 </Pressable>
               </View>
             ) : null}
@@ -251,11 +268,12 @@ function Chips({ label, icon, options, value, onChange }: {
   options: { value: number | 'unlimited'; label: string }[]; value: number | 'unlimited' | null; onChange: (v: any) => void;
 }) {
   const { themeColors, isDarkMode } = useTheme();
+  const bk = bookColors(isDarkMode);
   const line = isDarkMode ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.08)';
   return (
     <View style={{ gap: 7 }}>
       <View style={s.chipLabelRow}>
-        <Ionicons name={icon} size={12} color={ESIM_RED} />
+        <Ionicons name={icon} size={12} color={themeColors.textSecondary} />
         <Text style={[s.chipLabel, { color: themeColors.textSecondary }]}>{label}</Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingRight: 20 }}>
@@ -263,8 +281,8 @@ function Chips({ label, icon, options, value, onChange }: {
           const on = value === o.value;
           return (
             <Pressable key={String(o.value)} onPress={() => onChange(on && o.value != null ? null : o.value)}
-              style={[s.chip, { borderColor: on ? ESIM_RED : line, backgroundColor: on ? ESIM_RED : themeColors.surface }]}>
-              <Text style={[s.chipText, { color: on ? '#fff' : themeColors.text }]}>{o.label}</Text>
+              style={[s.chip, { borderColor: on ? bk.border : line, backgroundColor: on ? bk.bg : themeColors.surface }]}>
+              <Text style={[s.chipText, { color: on ? bk.fg : themeColors.text }]}>{o.label}</Text>
             </Pressable>
           );
         })}
@@ -312,6 +330,30 @@ const s = StyleSheet.create({
   bar: { position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth },
   barPlan: { fontSize: 12.5, fontWeight: '600' },
   barPrice: { fontSize: 22, fontWeight: '800', letterSpacing: -0.5 },
-  buy: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 14, paddingHorizontal: 24, paddingVertical: 14 },
+  buy: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, paddingHorizontal: 26, minHeight: 52, minWidth: 150 },
   buyText: { color: '#fff', fontSize: 16, fontWeight: '800' },
 });
+
+/** Grey shapes of the helper and three plan rows while the plans load. */
+function PlansSkeleton() {
+  const { isDarkMode } = useTheme();
+  const pulse = React.useRef(new Animated.Value(0.5)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(pulse, { toValue: 1, duration: 650, useNativeDriver: true }),
+      Animated.timing(pulse, { toValue: 0.5, duration: 650, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [pulse]);
+  const bg = isDarkMode ? 'rgba(255,255,255,0.08)' : '#eceef1';
+  const box = (h: number, extra?: object) => <View style={[{ height: h, borderRadius: 18, backgroundColor: bg }, extra]} />;
+  return (
+    <Animated.View style={{ opacity: pulse, padding: 16, gap: 12 }} accessibilityLabel="Loading plans">
+      <View style={{ flexDirection: 'row', gap: 8 }}>{box(44, { flex: 1, borderRadius: 14 })}{box(44, { flex: 1, borderRadius: 14 })}</View>
+      {box(150, { borderRadius: 22 })}
+      <View style={{ flexDirection: 'row', gap: 8 }}>{[52, 64, 64, 64].map((w, i) => <View key={i} style={{ width: w, height: 34, borderRadius: 999, backgroundColor: bg }} />)}</View>
+      {box(96)}{box(96)}{box(96)}
+    </Animated.View>
+  );
+}

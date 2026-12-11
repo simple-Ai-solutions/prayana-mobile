@@ -26,6 +26,7 @@ import { goBack } from '../../lib/goBack';
 import { CountryFlag } from '../../components/esim/CountryFlag';
 import { EsimDestinationHero } from '../../components/esim/EsimDestinationHero';
 import { EsimPlanCard } from '../../components/esim/EsimPlanCard';
+import { EsimDataHelper } from '../../components/esim/EsimDataHelper';
 import { EsimProductDetails } from '../../components/esim/EsimProductDetails';
 import { EsimCompatibleDevices } from '../../components/esim/EsimCompatibleDevices';
 import { EsimInstallGuide } from '../../components/esim/EsimInstallGuide';
@@ -237,6 +238,8 @@ export default function EsimCountryScreen() {
               ]}
             />
           ) : null}
+          <EsimDataHelper bundles={inScope} onPick={goToCheckout} pickLabel="Buy" />
+
           {byType.data.length > 0 && byType.unlimited.length > 0 ? (
             <Seg
               value={effType}
