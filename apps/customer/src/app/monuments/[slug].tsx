@@ -98,7 +98,9 @@ export default function MonumentDetailScreen() {
   const cardBg = isDarkMode ? themeColors.surface : '#FFFFFF';
   const c = themeColors;
 
-  const [place, setPlace] = useState<Place | null | undefined>(undefined); // undefined while loading
+  const [googlePlace, setPlace] = useState<Place | null | undefined>(undefined); // undefined while loading
+  // Google Maps has no listing for some small museums and finds another place
+  const place = m?.noGooglePlace ? null : googlePlace;
   const [nat, setNat] = useState<Nationality>('INDIAN');
   const [photoIdx, setPhotoIdx] = useState(0);
   const [distance, setDistance] = useState<number | null>(null);
@@ -107,7 +109,7 @@ export default function MonumentDetailScreen() {
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
-    if (!m) return undefined;
+    if (!m || m.noGooglePlace) return undefined;
     let live = true;
     makeAPICall(`/monuments/place?name=${encodeURIComponent(m.name)}&city=${encodeURIComponent(m.city)}`, { silent: true } as any)
       .then((r: any) => live && setPlace(r?.place || null))

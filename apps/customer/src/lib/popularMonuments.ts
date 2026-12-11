@@ -19,6 +19,8 @@ export type Monument = {
   facts?: { built?: string; unesco?: string };
   hours?: string;
   closed?: string;
+  /** Google Maps has no listing for it and matches another place: don't ask Google. */
+  noGooglePlace?: boolean;
 };
 
 // Landing-page content for /monuments. Search itself is live (ONDC); these
@@ -205,7 +207,8 @@ export const POPULAR_MONUMENTS: Monument[] = [
   MPH("District Archaeological Museum, Narmadapuram", "District Archaeological Museum, Narmadapuram", "Narmadapuram"),
   MPH("Maharaja Chhatrasal Museum, Dhubela", "Maharaja Chhatrasal Museum, Dhubela", "Dhubela", "Chhatarpur"),
   MPH("District Archaeological Museum, Mandla", "District Archaeological Museum, Mandla", "Mandla"),
-  MPH("District Archaeological Museum, Dewas", "District Archaeological Museum, Dewas", "Dewas"),
+  // Google Maps has no listing for these two: it finds Sayaji Gate and Mohanpura Dam
+  { ...MPH("District Archaeological Museum, Dewas", "District Archaeological Museum, Dewas", "Dewas"), noGooglePlace: true },
   MPH("Shaheed Ramprasad Bismil Museum, Morena", "Saheed Ramprasad Bismil District Archaeological Museum, Morena", "Morena"),
   MPH("Tirthankar Mahavir Museum, Shahdol", "Tirthankar Mahavir District Archaeological Museum, Shahdol", "Shahdol"),
   MPH("Gujari Mahal Museum, Gwalior", "Gujri Mahal Museum, Gwalior", "Gwalior"),
@@ -213,7 +216,7 @@ export const POPULAR_MONUMENTS: Monument[] = [
   MPH("Central Museum, Indore", "Central Museum, Indore", "Indore"),
   MPH("Site Museum, Rajwada, Indore", "Site Museum, Rajwada, Indore", "Indore"),
   MPH("Local Museum, Ashapuri", "Local Museum Ashapuri, Raisen", "Ashapuri", "Raisen"),
-  MPH("District Archaeological Museum, Rajgarh", "District Archaeological Museum, Rajgarh", "Rajgarh"),
+  { ...MPH("District Archaeological Museum, Rajgarh", "District Archaeological Museum, Rajgarh", "Rajgarh"), noGooglePlace: true },
   MPH("Devi Ahilya Bai Museum, Maheshwar", "Devi Ahilya Bai Local Museum Maheshwar, Khargone", "Maheshwar", "Khargone"),
 
   // Rajasthan: Jaipur and Jodhpur
