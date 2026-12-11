@@ -157,9 +157,14 @@ export default function MonumentDetailScreen() {
   }
 
   const price = fromPrice(m, nat);
-  const hours = hoursSummary(place?.hours);
-  const isOpen = openNow(place?.periods);
-  const closedDays = hours?.closed?.length ? hours.closed : m.closed ? [m.closed] : [];
+  // Our hours (from the seller's own sheet) replace Google's when we have them:
+  // Google often has other hours, or another place, for small museums
+  const weekHours: string[] = m.hours
+    ? [...DAYS.slice(1), DAYS[0]].map((d) => `${d}: ${d === m.closed ? 'Closed' : m.hours}`)
+    : place?.hours || [];
+  const hours = m.hours ? null : hoursSummary(place?.hours);
+  const isOpen = m.hours ? null : openNow(place?.periods);
+  const closedDays = m.hours ? (m.closed ? [m.closed] : []) : hours?.closed?.length ? hours.closed : m.closed ? [m.closed] : [];
   const isExperience = m.categories.includes('experiences');
   const where = place?.location || MONUMENT_COORDS[m.name] || null;
   const directions = where
@@ -175,9 +180,7 @@ export default function MonumentDetailScreen() {
     m.facts?.unesco ? { big: 'UNESCO', small: `World Heritage · ${m.facts.unesco}` } : null,
   ].filter(Boolean) as Array<{ big: string; small: string }>;
 
-  const hoursLine = hours?.hours
-    ? `${hours.hours}${hours.daily ? ' daily' : ''}`
-    : m.hours || null;
+  const hoursLine = m.hours || (hours?.hours ? `${hours.hours}${hours.daily ? ' daily' : ''}` : null);
 
   const howFar = async () => {
     if (!where) { Toast.show({ type: 'error', text1: "We can't work out the distance for this one." }); return; }
@@ -394,11 +397,11 @@ export default function MonumentDetailScreen() {
           </View>
 
           {/* Opening hours (today first; the week on tap) */}
-          {place?.hours?.length ? (
+          {weekHours.length ? (
             <>
               <Text style={[s.h2, { color: c.text }]}>Opening hours</Text>
               <View style={[s.card, { backgroundColor: cardBg, paddingVertical: 4 }]}>
-                {(allHours ? place.hours : place.hours.filter((t) => t.startsWith(todayName))).map((t, i) => {
+                {(allHours ? weekHours : weekHours.filter((t) => t.startsWith(todayName))).map((t, i) => {
                   const [day, ...rest] = t.split(': ');
                   const today = day === todayName;
                   return (

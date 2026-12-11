@@ -36,7 +36,8 @@ export type Monument = {
 // The booking page always shows the seller's live price. `moods` and `tip`
 // are ours, for the landing page's filters and cards. `facts` (year built,
 // year UNESCO listed) go on the holographic ticket card; only dates we're sure of.
-// `hours` / `closed` are for monuments Google Maps has no hours for.
+// `hours` / `closed`: when set they replace Google Maps' hours on the
+// monument page (the seller's own times; Google's are often off for small museums).
 //
 // Photos are Wikimedia Commons thumbnails (500px for tiles, 1280px for the
 // hero; Commons only serves a fixed set of widths). Tiles without one get a
@@ -92,7 +93,9 @@ const AGRA = { city: "Agra", state: "Uttar Pradesh" };
 // city code on the network (Dec 2026).
 const at = (city: string, state: string, searchCity: string, region: string) => ({ city, state, searchCity, categories: [region] });
 const MH = (city: string, hub = "Mumbai") => at(city, "Maharashtra", hub, "maharashtra");
-const MP = (city: string) => at(city, "Madhya Pradesh", "Bhopal", "madhya-pradesh");
+// A Madhya Pradesh town searches its own code and Bhopal's (the server sends
+// both): ASI lists the state under Bhopal, MP Heritage under each town
+const MP = (city: string, searchCity = city) => at(city, "Madhya Pradesh", searchCity, "madhya-pradesh");
 const RJ = (city: string, hub = "Jodhpur") => at(city, "Rajasthan", hub, "rajasthan");
 const GJ = (city: string) => at(city, "Gujarat", "Vadodara", "gujarat");
 const UP = (city: string, hub = "Varanasi") => at(city, "Uttar Pradesh", hub, "uttar-pradesh");
@@ -103,6 +106,12 @@ const TS = (city: string) => at(city, "Telangana", "Hyderabad", "south");
 const AS = (city: string) => at(city, "Assam", "Guwahati", "east");
 const ASI = (INDIAN: number, FOREIGN: number) => ({ price: { INDIAN, FOREIGN } });
 const museum = <T extends { categories: string[] }>(m: T): T => ({ ...m, categories: [...m.categories, "museums"] });
+// MP Heritage (tickets.mpheritage.com): the state's museums, one per town
+// (Dec 2026 catalog). `query` is the seller's own name for the museum. Hours
+// and closed days are from MP Heritage's ticketing sheet (Dec 2026): 10 AM to
+// 5 PM, closed on Mondays, except the museums given their own below.
+const MPH = (name: string, query: string, city: string, searchCity?: string): Monument =>
+  museum({ name, query, ...MP(city, searchCity), price: { INDIAN: 20, FOREIGN: 400 }, hours: "10:00 AM – 5:00 PM", closed: "Monday" });
 
 export const POPULAR_MONUMENTS: Monument[] = [
   // Agra — ASI
@@ -169,7 +178,7 @@ export const POPULAR_MONUMENTS: Monument[] = [
   { name: "Gawilgarh Fort", query: "Gawilgarh Fort", ...MH("Chikhaldara", "Nagpur"), ...ASI(20, 250), moods: ["hidden"] },
   { name: "Buddhist Remains, Mansar", query: "Buddhist Remains, Mansar", ...MH("Ramtek", "Nagpur"), ...ASI(20, 250), moods: ["hidden"] },
 
-  // Madhya Pradesh: ASI lists the whole state under Bhopal
+  // Madhya Pradesh: ASI lists the whole state under Bhopal, MP Heritage each town
   { name: "Sanchi Stupa", query: "Buddhist Monuments, Sanchi", ...MP("Sanchi"), ...ASI(35, 550), moods: ["insta"], facts: { unesco: "1989" } },
   { name: "Gwalior Fort", query: "Gwalior Fort ( Centrally Protected Monument )", ...MP("Gwalior"), ...ASI(20, 250), moods: ["insta"] },
   { name: "Group of Monuments, Mandu", query: "Group of Monuments, Mandu", ...MP("Mandu"), ...ASI(20, 250), moods: ["golden"] },
@@ -185,6 +194,27 @@ export const POPULAR_MONUMENTS: Monument[] = [
   museum({ name: "Archaeological Museum, Sanchi", query: "Archaeological Site Museum, Sanchi", ...MP("Sanchi"), ...ASI(5, 5) }),
   museum({ name: "Archaeological Museum, Gwalior", query: "Archaeological Site Museum, Gwalior", ...MP("Gwalior"), ...ASI(5, 5) }),
   museum({ name: "Archaeological Museum, Chanderi", query: "Archaeological Site Museum, Chanderi", ...MP("Chanderi"), ...ASI(5, 5) }),
+  { ...MPH("State Museum, Bhopal", "State Museum, Bhopal", "Bhopal"), hours: "10:30 AM – 5:30 PM" },
+  { ...MPH("Triveni Museum, Ujjain", "Triveni Museum, Ujjain", "Ujjain"), hours: "8:00 AM – 10:00 PM", closed: "Tuesday" },
+  MPH("District Archaeological Museum, Rewa", "District Archaeological Museum, Rewa", "Rewa"),
+  MPH("District Archaeological Museum, Panna", "District Archaeological Mueusm, Panna", "Panna"),
+  MPH("District Archaeological Museum, Vidisha", "District Archaeological Museum, Vidisha", "Vidisha"),
+  MPH("Tulsi Sangrahalaya Ramvan, Satna", "Tulsi Sangrahalaya Ramvan, Satna", "Satna"),
+  MPH("District Archaeological Museum, Mandsaur", "District Archaeological Museum, Mandsaur", "Mandsaur"),
+  MPH("Local Museum, Bhanpura", "Local Museum, Bhanpura (Mandsaur)", "Bhanpura", "Mandsaur"),
+  MPH("District Archaeological Museum, Narmadapuram", "District Archaeological Museum, Narmadapuram", "Narmadapuram"),
+  MPH("Maharaja Chhatrasal Museum, Dhubela", "Maharaja Chhatrasal Museum, Dhubela", "Dhubela", "Chhatarpur"),
+  MPH("District Archaeological Museum, Mandla", "District Archaeological Museum, Mandla", "Mandla"),
+  MPH("District Archaeological Museum, Dewas", "District Archaeological Museum, Dewas", "Dewas"),
+  MPH("Shaheed Ramprasad Bismil Museum, Morena", "Saheed Ramprasad Bismil District Archaeological Museum, Morena", "Morena"),
+  MPH("Tirthankar Mahavir Museum, Shahdol", "Tirthankar Mahavir District Archaeological Museum, Shahdol", "Shahdol"),
+  MPH("Gujari Mahal Museum, Gwalior", "Gujri Mahal Museum, Gwalior", "Gwalior"),
+  MPH("Chhappan Mahal Museum, Mandu", "Local Museum, Chhapan Mahal, Mandu, Dhar", "Mandu"),
+  MPH("Central Museum, Indore", "Central Museum, Indore", "Indore"),
+  MPH("Site Museum, Rajwada, Indore", "Site Museum, Rajwada, Indore", "Indore"),
+  MPH("Local Museum, Ashapuri", "Local Museum Ashapuri, Raisen", "Ashapuri", "Raisen"),
+  MPH("District Archaeological Museum, Rajgarh", "District Archaeological Museum, Rajgarh", "Rajgarh"),
+  MPH("Devi Ahilya Bai Museum, Maheshwar", "Devi Ahilya Bai Local Museum Maheshwar, Khargone", "Maheshwar", "Khargone"),
 
   // Rajasthan: Jaipur and Jodhpur
   { name: "Chittorgarh Fort", query: "Chittaurgarh Fort", ...RJ("Chittorgarh"), ...ASI(35, 550), moods: ["insta", "golden"], facts: { unesco: "2013" } },
