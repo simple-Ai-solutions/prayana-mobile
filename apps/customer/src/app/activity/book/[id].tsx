@@ -56,6 +56,9 @@ import { phoneChange } from '../../../lib/phoneInput';
 import { goBack } from '../../../lib/goBack';
 // The app's one Book colour: the picked date, the picked pickup, Continue.
 import { bookColors } from '../../../lib/bookButton';
+// What each traveller is asked for (ID for permits, gender, food…), as on the web
+import { Traveller, travellerFields, needsTravellerDetails, eligibilityProblem, travellerExtras } from '../../../lib/travellerRules';
+import { BookerTravelsRow, TravellerExtraFields } from '../../../components/booking/TravellerFields';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const TOMORROW = new Date(Date.now() + 86400000);
@@ -669,9 +672,18 @@ export default function BookingFlowScreen() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  // Shown under the field that needs attention (instead of a toast).
+  const [fieldErr, setFieldErr] = useState<{ name?: string; email?: string; phone?: string; terms?: string }>({});
   // The other travellers (everyone but the lead): name and age each. Treks
   // need everyone's name for permits and headcount; age decides adult/child.
-  const [others, setOthers] = useState<{ name: string; age: string }[]>([]);
+  // Plus gender, ID and food when the trip asks (lib/travellerRules.ts).
+  const [others, setOthers] = useState<Traveller[]>([]);
+  // Traveller 1 is the person booking unless they untick "I'm one of the
+  // travellers"; then `lead` holds traveller 1's own name and age.
+  const [bookerTravels, setBookerTravels] = useState(true);
+  const [lead, setLead] = useState<Traveller>({ name: '', age: '' });
+  // One emergency contact, for trips with a waiver
+  const [emergency, setEmergency] = useState({ name: '', phone: '' });
   const [bookingLoading, setBookingLoading] = useState(false);
 
   // Step 4: Payment & Confirmation
@@ -811,9 +823,14 @@ export default function BookingFlowScreen() {
         setPriceBreakdown(res.data || res);
         // If a coupon was applied but the server reports no discount, surface it.
         const bd = res.data || res;
+        // A code the server gives no discount for is NOT applied: put it back
+        // in the box with the reason (it used to show "CODE applied" in green
+        // right above "This code could not be applied").
         if (appliedCoupon && !(bd.coupon?.discountAmount > 0)) {
-          setCouponError('This code could not be applied.');
-        } else {
+          setCouponInput(appliedCoupon);
+          setAppliedCoupon(null);
+          setCouponError(bd.coupon?.message || bd.coupon?.reason || "This code isn't valid for this trip.");
+        } else if (appliedCoupon) {
           setCouponError('');
         }
       }
@@ -957,14 +974,30 @@ export default function BookingFlowScreen() {
   const trekAges = isTrekListing(activity);
   const ageOk = (kind: 'adult' | 'child', age: number) =>
     kind === 'adult' ? age >= (trekAges ? 15 : 13) && age <= 100 : age >= (trekAges ? 5 : 0) && age <= (trekAges ? 14 : 17);
-  const setOther = (i: number, patch: Partial<{ name: string; age: string }>) =>
+  const setOther = (i: number, patch: Partial<Traveller>) =>
     setOthers((prev) => {
       const next = [...prev];
       next[i] = { ...(next[i] || { name: '', age: '' }), ...patch };
       return next;
     });
+  const setLeadField = (patch: Partial<Traveller>) => setLead((prev) => ({ ...prev, ...patch }));
+  // What this trip asks of each traveller, and whether to show the cards at all
+  const tFields = travellerFields(activity);
+  const showTravellers = needsTravellerDetails(activity) || otherSlots.length > 0;
 
   const validateStep3 = (): boolean => {
+    // Traveller 1, when it isn't the person booking
+    if (showTravellers && !bookerTravels) {
+      if (!lead.name.trim()) {
+        Toast.show({ type: 'error', text1: 'Traveller 1: name needed', text2: 'Everyone on the trip needs a name for the operator.' });
+        return false;
+      }
+      const age = Number(lead.age);
+      if (!lead.age || !Number.isFinite(age) || !ageOk('adult', age)) {
+        Toast.show({ type: 'error', text1: 'Traveller 1: check the age', text2: `Adults are ${trekAges ? '15' : '13'} or older.` });
+        return false;
+      }
+    }
     for (let i = 0; i < otherSlots.length; i++) {
       const o = others[i] || { name: '', age: '' };
       const kind = otherSlots[i];
@@ -983,17 +1016,31 @@ export default function BookingFlowScreen() {
         return false;
       }
     }
-    if (!name.trim()) {
-      Toast.show({ type: 'error', text1: 'Name required', text2: 'Please enter your full name.' });
+    const errs: typeof fieldErr = {};
+    if (!name.trim()) errs.name = 'Enter your full name';
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errs.email = 'Enter a valid email, like name@gmail.com';
+    if (phone.replace(/\D/g, '').length < 10) errs.phone = 'Enter a 10-digit phone number';
+    setFieldErr(errs);
+    if (Object.keys(errs).length) {
+      // The contact fields are at the top of this step.
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       return false;
     }
-    if (!email.trim() || !email.includes('@')) {
-      Toast.show({ type: 'error', text1: 'Email required', text2: 'Please enter a valid email address.' });
-      return false;
-    }
-    if (!phone.trim() || phone.trim().length < 10) {
-      Toast.show({ type: 'error', text1: 'Phone required', text2: 'Please enter a valid phone number.' });
-      return false;
+    // The trip's own rules: age band, women-/men-only, permit ID, emergency contact
+    if (showTravellers) {
+      const leadP: Traveller = bookerTravels ? { ...lead, name } : lead;
+      const adultRows = [
+        { label: 'Traveller 1', p: leadP },
+        ...otherSlots.map((k, i) => ({ k, label: `Traveller ${i + 2}`, p: others[i] || { name: '', age: '' } })).filter((r) => r.k === 'adult'),
+      ];
+      const childRows = otherSlots
+        .map((k, i) => ({ k, label: `Traveller ${i + 2}`, p: others[i] || { name: '', age: '' } }))
+        .filter((r) => r.k === 'child');
+      const problem = eligibilityProblem(activity, adultRows, childRows, emergency);
+      if (problem) {
+        Toast.show({ type: 'error', text1: problem.title, text2: problem.text });
+        return false;
+      }
     }
     return true;
   };
@@ -1008,6 +1055,16 @@ export default function BookingFlowScreen() {
       return;
     }
     if (!validateStep3()) return;
+    // Terms last, after the fields above them. The button stays tappable so
+    // this says what's missing: greyed out with the hint below the fold, it
+    // looked like the optional Special requests box was blocking.
+    if (!isAcceptanceComplete(acceptedLegalDocs, 'activity', {
+      waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
+    })) {
+      setFieldErr({ terms: 'Tick the box to agree before you continue' });
+      scrollRef.current?.scrollToEnd({ animated: true });
+      return;
+    }
     setBookingLoading(true);
 
     try {
@@ -1027,10 +1084,23 @@ export default function BookingFlowScreen() {
             kind,
             ...split(others[i]?.name || ''),
             age: Number(others[i]?.age) || undefined,
+            ...travellerExtras(others[i], tFields, kind === 'adult'),
           }));
+          // Traveller 1: the person booking (with the contact details), or
+          // whoever they named when they're not going themselves
+          const first = {
+            ...(bookerTravels || !showTravellers
+              ? { ...split(name), email: email.trim(), phone: phone.trim() }
+              : split(lead.name)),
+            age: Number(lead.age) || undefined,
+            ...travellerExtras(lead, tFields, true),
+            ...(tFields.emergency && emergency.name.trim()
+              ? { emergencyContact: { name: emergency.name.trim(), phone: emergency.phone.trim() } }
+              : {}),
+          };
           return {
             adults: [
-              { ...split(name), email: email.trim(), phone: phone.trim() },
+              first,
               ...rows.filter((r) => r.kind === 'adult').map(({ kind, ...r }) => r),
             ],
             children: rows.filter((r) => r.kind === 'child').map(({ kind, ...r }) => r),
@@ -1310,13 +1380,33 @@ export default function BookingFlowScreen() {
   const basePrice = activity.pricing?.basePrice ?? activity.pricing?.adultPrice ?? activity.price ?? 0;
   const totalPrice = priceBreakdown?.totalPayable ?? (basePrice * (adults + children));
 
+  // When the bus leaves. Operators often list stops without a time each
+  // (KODACHADRI TREK: four stops, no times), but the trip still has a set
+  // departure: the chosen slot, else the weekly schedule for that weekday.
+  const departureWindow = (() => {
+    let st: string | undefined = selectedSlot?.startTime;
+    let et: string | undefined = selectedSlot?.endTime;
+    if (!st) {
+      const sched: any[] = Array.isArray(activity?.availabilitySchedule) ? activity.availabilitySchedule : [];
+      const open = sched.filter((sl) => !sl?.isBlocked && sl?.startTime);
+      const dow = selectedDate ? selectedDate.getDay() : null;
+      const row = open.find((sl) => sl.dayOfWeek === dow) || (open.length === 1 ? open[0] : null);
+      st = row?.startTime; et = row?.endTime;
+    }
+    if (!st) return '';
+    return et && et !== st ? `${formatTime(st)} – ${formatTime(et)}` : formatTime(st);
+  })();
+  const stopsMissingTime = boardingPoints.some((bp) => !String(bp?.pickupTime || '').trim());
+
   const chosenBoardingPoint = boardingPoints.find((bp) => bp._id === boardingPointId);
   const boardingSummaryRow = chosenBoardingPoint ? (
     <View style={[styles.summaryRow, { borderBottomColor: themeColors.border }]}>
       <Text style={[styles.summaryLabel, { color: themeColors.textSecondary }]}>Boarding</Text>
       <Text style={[styles.summaryValue, { flex: 1, textAlign: 'right', color: themeColors.text }]} numberOfLines={2}>
         {chosenBoardingPoint.name}
-        {chosenBoardingPoint.pickupTime ? ` · ${formatTime(chosenBoardingPoint.pickupTime)}` : ''}
+        {chosenBoardingPoint.pickupTime
+          ? ` · ${formatTime(chosenBoardingPoint.pickupTime)}`
+          : departureWindow ? ` · Departs ${departureWindow}` : ''}
       </Text>
     </View>
   ) : null;
@@ -1349,6 +1439,21 @@ export default function BookingFlowScreen() {
           <Text style={[styles.fieldLabel, { color: themeColors.text, marginBottom: spacing.sm }]}>
             Boarding point
           </Text>
+          {stopsMissingTime && (
+            <View style={[styles.departNote, { backgroundColor: themeColors.card, borderColor: themeColors.border }]}>
+              <Ionicons name="time-outline" size={18} color={themeColors.text} />
+              <View style={{ flex: 1 }}>
+                {departureWindow ? (
+                  <Text style={[styles.departNoteTitle, { color: themeColors.text }]}>
+                    Bus departs {departureWindow}
+                  </Text>
+                ) : null}
+                <Text style={[styles.departNoteSub, { color: themeColors.textSecondary }]}>
+                  The organiser hasn't listed a time for each stop. Be at your stop by the start time, or ask the organiser for the exact time.
+                </Text>
+              </View>
+            </View>
+          )}
           {/* One card of radio rows, the time first, so it's quick to scan and
               plain which pickup is picked. */}
           <View style={[styles.pickupCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
@@ -1413,7 +1518,11 @@ export default function BookingFlowScreen() {
         {appliedCoupon ? (
           <View style={styles.couponApplied}>
             <Ionicons name="pricetag" size={15} color="#059669" />
-            <Text style={styles.couponAppliedText}>{appliedCoupon} applied</Text>
+            <Text style={styles.couponAppliedText}>
+              {priceBreakdown?.coupon?.discountAmount > 0
+                ? `${appliedCoupon} applied · you save ${formatCurrency(priceBreakdown.coupon.discountAmount)}`
+                : `Checking ${appliedCoupon}…`}
+            </Text>
             <TouchableOpacity
               onPress={() => { setAppliedCoupon(null); setCouponInput(''); setCouponError(''); }}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -1699,26 +1808,28 @@ export default function BookingFlowScreen() {
     <View>
       <View style={styles.stepContent}>
         <Text style={[styles.stepTitle, { color: themeColors.text }]}>Contact Details</Text>
-        {otherSlots.length > 0 && (
+        {showTravellers && (
           <Text style={[styles.dateHint, { color: themeColors.textTertiary, marginTop: -6, marginBottom: 12 }]}>
-            Traveller 1 · you. We send tickets and updates here.
+            We send tickets and updates here.
           </Text>
         )}
 
         <TextInput
           label="Full Name"
+          error={fieldErr.name}
           placeholder="Enter your full name"
           value={name}
-          onChangeText={setName}
+          onChangeText={(v: string) => { setName(v); if (fieldErr.name) setFieldErr((e) => ({ ...e, name: undefined })); }}
           autoCapitalize="words"
           leftIcon={<Ionicons name="person-outline" size={18} color={themeColors.textTertiary} />}
         />
 
         <TextInput
           label="Email Address"
+          error={fieldErr.email}
           placeholder="your@email.com"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(v: string) => { setEmail(v); if (fieldErr.email) setFieldErr((e) => ({ ...e, email: undefined })); }}
           keyboardType="email-address"
           autoCapitalize="none"
           leftIcon={<Ionicons name="mail-outline" size={18} color={themeColors.textTertiary} />}
@@ -1726,14 +1837,90 @@ export default function BookingFlowScreen() {
 
         <TextInput
           label="Phone Number"
+          error={fieldErr.phone}
           placeholder="+91 98765 43210"
           value={phone}
-          onChangeText={phoneChange(setPhone, { allowPlus: true })}
+          onChangeText={phoneChange((v: string) => { setPhone(v); if (fieldErr.phone) setFieldErr((e) => ({ ...e, phone: undefined })); }, { allowPlus: true })}
           keyboardType="phone-pad"
           leftIcon={<Ionicons name="call-outline" size={18} color={themeColors.textTertiary} />}
         />
 
-        {/* Everyone else: a name and an age each */}
+        {/* Who's going: traveller 1 (you, unless you untick it), then
+            everyone else, each asked only what this trip needs */}
+        {showTravellers && (
+          <>
+            <Text style={[styles.fieldLabel, { color: themeColors.text, marginTop: spacing.md, marginBottom: 4 }]}>
+              Who&apos;s going?
+            </Text>
+            <Text style={[styles.dateHint, { color: themeColors.textTertiary, marginBottom: 12 }]}>
+              The operator needs each traveller&apos;s name and age
+              {tFields.gender ? ', gender' : ''}
+              {tFields.govtId ? ' and a government ID for the permit' : ''}.
+            </Text>
+            <View style={[styles.travellerCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
+              <Text style={[styles.travellerTitle, { color: themeColors.text }]}>
+                Traveller 1 {bookerTravels ? <Text style={{ color: themeColors.textTertiary, fontWeight: '600' }}>· you</Text> : null}
+              </Text>
+              <BookerTravelsRow value={bookerTravels} onChange={setBookerTravels} name={name} />
+              {!bookerTravels ? (
+                <View style={styles.travellerRow}>
+                  <View style={{ flex: 1 }}>
+                    <TextInput
+                      label="Full name"
+                      placeholder="As on their ID"
+                      value={lead.name}
+                      onChangeText={(v: string) => setLeadField({ name: v })}
+                      autoCapitalize="words"
+                    />
+                  </View>
+                  <View style={{ width: 84 }}>
+                    <TextInput
+                      label="Age"
+                      placeholder="25"
+                      value={lead.age}
+                      onChangeText={(v: string) => setLeadField({ age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
+                      keyboardType="number-pad"
+                    />
+                  </View>
+                </View>
+              ) : tFields.age ? (
+                <View style={{ width: 120 }}>
+                  <TextInput
+                    label="Your age"
+                    placeholder="25"
+                    value={lead.age}
+                    onChangeText={(v: string) => setLeadField({ age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
+                    keyboardType="number-pad"
+                  />
+                </View>
+              ) : null}
+              <TravellerExtraFields fields={tFields} adult person={lead} onChange={setLeadField} />
+              {tFields.emergency && (
+                <View style={{ marginTop: 2 }}>
+                  <Text style={[styles.emergencyLabel, { color: themeColors.textSecondary }]}>
+                    Emergency contact (not on the trip)
+                  </Text>
+                  <TextInput
+                    label="Name"
+                    placeholder="Their full name"
+                    value={emergency.name}
+                    onChangeText={(v: string) => setEmergency((e) => ({ ...e, name: v }))}
+                    autoCapitalize="words"
+                  />
+                  <TextInput
+                    label="Phone"
+                    placeholder="98765 43210"
+                    value={emergency.phone}
+                    onChangeText={phoneChange((v: string) => setEmergency((e) => ({ ...e, phone: v })), { allowPlus: true })}
+                    keyboardType="phone-pad"
+                  />
+                </View>
+              )}
+            </View>
+          </>
+        )}
+
+        {/* Everyone else: a name and an age each, plus what the trip asks */}
         {otherSlots.map((kind, i) => (
           <View key={`t-${i}`} style={[styles.travellerCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
             <Text style={[styles.travellerTitle, { color: themeColors.text }]}>
@@ -1759,6 +1946,7 @@ export default function BookingFlowScreen() {
                 />
               </View>
             </View>
+            <TravellerExtraFields fields={tFields} adult={kind === 'adult'} person={others[i]} onChange={(p) => setOther(i, p)} />
           </View>
         ))}
 
@@ -1811,16 +1999,24 @@ export default function BookingFlowScreen() {
 
         {/* Versioned legal acceptance — the server requires the full set for
             booking:activity or the create call is rejected with 400. */}
-        <LegalAcceptanceBlock
-          vertical="activity"
-          waiverRequired={!!(activity as any)?.safetyDeclarations?.requiresWaiver}
-          value={acceptedLegalDocs}
-          onChange={setAcceptedLegalDocs}
-        />
+        <View style={fieldErr.terms ? styles.termsErrBox : undefined}>
+          <LegalAcceptanceBlock
+            vertical="activity"
+            waiverRequired={!!(activity as any)?.safetyDeclarations?.requiresWaiver}
+            value={acceptedLegalDocs}
+            onChange={(v: any) => { setAcceptedLegalDocs(v); if (fieldErr.terms) setFieldErr((e) => ({ ...e, terms: undefined })); }}
+          />
+        </View>
+        {fieldErr.terms ? (
+          <View style={styles.termsErrRow}>
+            <Ionicons name="alert-circle" size={16} color="#DC2626" />
+            <Text style={styles.termsErrText}>{fieldErr.terms}</Text>
+          </View>
+        ) : null}
 
         {/* "Continue to payment" lives in the bottom bar. */}
         <View style={styles.stepFooter}>
-          {!bookingLoading && !isAcceptanceComplete(acceptedLegalDocs, 'activity', {
+          {!bookingLoading && !fieldErr.terms && !isAcceptanceComplete(acceptedLegalDocs, 'activity', {
             waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
           }) && (
             <Text style={[styles.termsHint, { color: themeColors.textTertiary }]}>Tick the terms above to continue</Text>
@@ -1984,13 +2180,10 @@ export default function BookingFlowScreen() {
   const barBottom = Math.max(12, insets.bottom + 6);
 
   // The bottom bar's button: the same checks each step's own Continue ran.
-  const termsDone = isAcceptanceComplete(acceptedLegalDocs, 'activity', {
-    waiverRequired: !!(activity as any)?.safetyDeclarations?.requiresWaiver,
-  });
   const barAction = step === 2
     // "Continue", like the other steps: the stepper already says Payment is
     // next, and the longer label squeezed the total and dates off the bar.
-    ? { title: 'Continue', onPress: handleCreateBooking, loading: bookingLoading, disabled: bookingLoading || !termsDone }
+    ? { title: 'Continue', onPress: handleCreateBooking, loading: bookingLoading, disabled: bookingLoading }
     : step === 1
       ? { title: 'Continue', onPress: () => { if (validateStep2()) goNext(); }, loading: false, disabled: false }
       : { title: 'Continue', onPress: () => { if (validateStep1() && (!simpleOptions || validateStep2())) goNext(); }, loading: false, disabled: false };
@@ -2098,11 +2291,18 @@ const styles = StyleSheet.create({
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   radioDot: { width: 10, height: 10, borderRadius: 5 },
   pickupName: { fontSize: 15, fontWeight: '700' },
+  termsErrBox: { borderWidth: 1.5, borderColor: '#DC2626', borderRadius: 16 },
+  termsErrRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  termsErrText: { fontSize: 13, color: '#DC2626', fontWeight: '600' },
+  departNote: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 10 },
+  departNoteTitle: { fontSize: 15, fontWeight: '700', marginBottom: 2 },
+  departNoteSub: { fontSize: 12.5, lineHeight: 18 },
   pickupAddr: { fontSize: 12.5, marginTop: 2 },
   pickupMap: { fontSize: 13, fontWeight: '700' },
   travellerCard: { borderWidth: 1, borderRadius: 16, padding: 14, paddingBottom: 2, marginBottom: 14 },
   travellerTitle: { fontSize: 15, fontWeight: '800', marginBottom: 8 },
   travellerRow: { flexDirection: 'row', gap: 10 },
+  emergencyLabel: { fontSize: 12, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 8 },
   screen: {
     flex: 1,
     backgroundColor: colors.background,
