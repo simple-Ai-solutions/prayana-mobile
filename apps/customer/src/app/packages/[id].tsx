@@ -858,9 +858,11 @@ export default function PackageDetailScreen() {
   })();
   // Added meals/activities the server priced (before tax).
   const extrasTotal = Math.round(Number(live?.customizationSurcharge) || 0);
-  // The party's total is the headline when "For 2" is picked, or once
-  // extras are added (they're priced for the party, not per head).
-  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && (forParty || extrasTotal > 0);
+  // The bar follows the Per person / For N switch and shows only that basis:
+  // "For N" → the party's total incl. taxes (extras included);
+  // "Per person" → the per-person price with each person's share of the extras.
+  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && forParty;
+  const extrasPerPerson = extrasTotal > 0 && pkg.pricing?.perPerson !== false ? Math.round(extrasTotal / Math.max(1, adults)) : 0;
 
   // Tapping the "included" icons opens that row and brings it into view.
   const openKnow = (id: string) => {
@@ -1370,21 +1372,26 @@ export default function PackageDetailScreen() {
           {barShowsTotal ? (
             <>
               <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{partyTotal.toLocaleString('en-IN')}</Text>
-              <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                ₹{ctaPrice.toLocaleString('en-IN')} per person + taxes & fees
-                {extrasTotal > 0 ? ` · incl. ₹${extrasTotal.toLocaleString('en-IN')} extras` : ''}
-              </Text>
+              {extrasTotal > 0 ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  incl. ₹{extrasTotal.toLocaleString('en-IN')} meals & extras
+                </Text>
+              ) : null}
             </>
           ) : (
             <>
               <View style={ns.ctaPriceRow}>
-                <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{ctaPrice.toLocaleString('en-IN')}</Text>
-                {off > 0 && mrp ? (
+                <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{(ctaPrice + extrasPerPerson).toLocaleString('en-IN')}</Text>
+                {off > 0 && mrp && !extrasPerPerson ? (
                   <Text style={[styles.mrpStrike, { color: themeColors.textTertiary }]}>₹{mrp.toLocaleString('en-IN')}</Text>
                 ) : null}
               </View>
-              {taxLine ? (
-                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text>
+              {pkg.pricing?.perPerson === false ? (
+                taxLine ? <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text> : null
+              ) : ctaPrice > 0 ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  {extrasPerPerson ? `incl. ₹${extrasPerPerson.toLocaleString('en-IN')} extras · + taxes` : '+ taxes & fees'}
+                </Text>
               ) : null}
             </>
           )}
