@@ -26,7 +26,7 @@ import {
   sellsTimedSlots, timedSlots, istToday, dayLabel, dayChip,
   type MonumentGroup, type Nationality, type OndcItem,
 } from '../../lib/ondcCatalog';
-import { CheckoutBar } from '../../components/monuments/CheckoutBar';
+import { CheckoutBar } from '../../components/booking/CheckoutBar';
 import { MonumentHeroVideo } from '../../components/monuments/MonumentHeroVideo';
 import { PickDateChip } from '../../components/monuments/PickDateChip';
 import { setTicketSession, isTransactionUsed } from '../../components/monuments/ticketSession';
@@ -262,7 +262,7 @@ export default function MonumentTicketScreen() {
   const hero = (
     <View style={[s.hero, { paddingTop: insets.top }]}>
       {photo ? (
-        <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} />
+        <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
       ) : (
         <LinearGradient colors={isDarkMode ? ['#1F2937', '#0B1220'] : ['#475569', '#1E293B']} style={StyleSheet.absoluteFill} />
       )}

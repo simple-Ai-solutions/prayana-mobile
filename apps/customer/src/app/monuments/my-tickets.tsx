@@ -289,7 +289,7 @@ export default function MyTicketsScreen() {
                       accessibilityLabel={`${m.name}, ${placeLabel(m)}${price != null ? `, from ₹${price}` : ''}. Book`}
                     >
                       <View style={[s.suggestPhoto, { backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB' }]}>
-                        {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} /> : null}
+                        {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" /> : null}
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={[s.suggestName, { color: themeColors.text }]} numberOfLines={1}>{m.name}</Text>
