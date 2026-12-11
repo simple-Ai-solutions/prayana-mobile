@@ -695,6 +695,8 @@ export default function BookingFlowScreen() {
   const [acceptedLegalDocs, setAcceptedLegalDocs] = useState<AcceptedLegalDoc[]>([]);
   // Pickup point, required by the server whenever the listing defines any.
   const [boardingPointId, setBoardingPointId] = useState<string | null>(null);
+  // Online only. "Pay at Venue" was removed: it marked the booking confirmed
+  // on the phone without telling the server, so the booking stayed unpaid.
   const [paymentMethod, setPaymentMethod] = useState<'online' | 'venue'>('online');
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [bookingComplete, setBookingComplete] = useState(false);
@@ -736,6 +738,11 @@ export default function BookingFlowScreen() {
   useEffect(() => {
     fetchActivity();
   }, [fetchActivity]);
+
+  // Treks are adults only: drop any children (e.g. pre-filled from chat).
+  useEffect(() => {
+    if (activity && isTrekListing(activity) && children > 0) setChildren(0);
+  }, [activity, children]);
 
   // Pre-fill contact from user profile
   useEffect(() => {
@@ -973,7 +980,7 @@ export default function BookingFlowScreen() {
   );
   const trekAges = isTrekListing(activity);
   const ageOk = (kind: 'adult' | 'child', age: number) =>
-    kind === 'adult' ? age >= (trekAges ? 15 : 13) && age <= 100 : age >= (trekAges ? 5 : 0) && age <= (trekAges ? 14 : 17);
+    kind === 'adult' ? age >= (trekAges ? 18 : 13) && age <= 100 : age >= (trekAges ? 5 : 0) && age <= (trekAges ? 14 : 17);
   const setOther = (i: number, patch: Partial<Traveller>) =>
     setOthers((prev) => {
       const next = [...prev];
@@ -994,7 +1001,7 @@ export default function BookingFlowScreen() {
       }
       const age = Number(lead.age);
       if (!lead.age || !Number.isFinite(age) || !ageOk('adult', age)) {
-        Toast.show({ type: 'error', text1: 'Traveller 1: check the age', text2: `Adults are ${trekAges ? '15' : '13'} or older.` });
+        Toast.show({ type: 'error', text1: 'Traveller 1: check the age', text2: `Adults are ${trekAges ? '18' : '13'} or older.` });
         return false;
       }
     }
@@ -1011,7 +1018,7 @@ export default function BookingFlowScreen() {
         Toast.show({
           type: 'error',
           text1: `${label}: check the age`,
-          text2: kind === 'adult' ? `Adults are ${trekAges ? '15' : '13'} or older.` : `Children are ${trekAges ? '5 to 14' : 'under 18'}.`,
+          text2: kind === 'adult' ? `Adults are ${trekAges ? '18' : '13'} or older.` : `Children are ${trekAges ? '5 to 14' : 'under 18'}.`,
         });
         return false;
       }
@@ -1659,16 +1666,17 @@ export default function BookingFlowScreen() {
             <Text style={[styles.maxGroupText, { color: themeColors.textTertiary }]}>Max {maxGroupSize} per group</Text>
           ) : null}
         </View>
-        {/* Treks price by age (GST ₹100 at 15+, ₹50 at 5–14). */}
+        {/* Treks are adults only (18+): no Children counter. */}
         <Counter
           label="Adults"
-          sublabel={isTrekListing(activity) ? 'Age 15+' : 'Age 18+'}
+          sublabel={'Age 18+'}
           value={adults}
           min={1}
           max={maxGroupSize - children}
           onChange={setAdults}
+          last={isTrekListing(activity)}
         />
-        <Counter
+        {!isTrekListing(activity) && <Counter
           label="Children"
           sublabel={`${isTrekListing(activity) ? 'Age 5–14' : 'Under 18'} · ${childPrice > 0 ? `${formatCurrency(childPrice)} each` : 'same price as adults'}`}
           value={children}
@@ -1676,7 +1684,7 @@ export default function BookingFlowScreen() {
           max={maxGroupSize - adults}
           onChange={setChildren}
           last
-        />
+        />}
       </Card>
 
       {simpleOptions && (
@@ -1924,7 +1932,7 @@ export default function BookingFlowScreen() {
         {otherSlots.map((kind, i) => (
           <View key={`t-${i}`} style={[styles.travellerCard, { borderColor: themeColors.border, backgroundColor: themeColors.card }]}>
             <Text style={[styles.travellerTitle, { color: themeColors.text }]}>
-              Traveller {i + 2} <Text style={{ color: themeColors.textTertiary, fontWeight: '600' }}>· {kind === 'adult' ? `Adult${trekAges ? ' (15+)' : ''}` : `Child${trekAges ? ' (5–14)' : ''}`}</Text>
+              Traveller {i + 2} <Text style={{ color: themeColors.textTertiary, fontWeight: '600' }}>· {kind === 'adult' ? `Adult${trekAges ? ' (18+)' : ''}` : `Child${trekAges ? ' (5–14)' : ''}`}</Text>
             </Text>
             <View style={styles.travellerRow}>
               <View style={{ flex: 1 }}>
@@ -2101,7 +2109,6 @@ export default function BookingFlowScreen() {
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={[styles.paymentOptionTitle, { color: themeColors.text }]}>Pay Online</Text>
-                <Badge label="Recommended" variant="primary" style={{ marginLeft: spacing.sm }} />
               </View>
               <Text style={[styles.paymentOptionDesc, { color: themeColors.textTertiary }]}>
                 Credit/Debit Card, UPI, Net Banking, Wallets
@@ -2110,22 +2117,6 @@ export default function BookingFlowScreen() {
           </View>
         </SelectableCard>
 
-        <SelectableCard
-          selected={paymentMethod === 'venue'}
-          onPress={() => setPaymentMethod('venue')}
-        >
-          <View style={styles.paymentOptionRow}>
-            <View style={[styles.paymentOptionIcon, { backgroundColor: themeColors.surface }]}>
-              <Ionicons name="cash-outline" size={24} color={colors.success} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.paymentOptionTitle, { color: themeColors.text }]}>Pay at Venue</Text>
-              <Text style={[styles.paymentOptionDesc, { color: themeColors.textTertiary }]}>
-                Cash or card payment at the activity location
-              </Text>
-            </View>
-          </View>
-        </SelectableCard>
 
         <View style={styles.stepFooter}>
           <Button
