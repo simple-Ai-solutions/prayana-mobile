@@ -14,6 +14,9 @@ interface LocationResult {
 class LocationDetectionService {
   private detectionAttempted = false;
   private detectionResult: LocationResult | null = null;
+  // The lookup in progress: callers that ask at the same moment (the home
+  // greeting and the location hook both do at launch) share one request.
+  private inflight: Promise<LocationResult> | null = null;
 
   /**
    * Detect user's country using IP geolocation
@@ -24,8 +27,14 @@ class LocationDetectionService {
     if (this.detectionAttempted && this.detectionResult) {
       return this.detectionResult;
     }
+    if (this.inflight) return this.inflight;
 
     this.detectionAttempted = true;
+    this.inflight = this.lookup().finally(() => { this.inflight = null; });
+    return this.inflight;
+  }
+
+  private async lookup(): Promise<LocationResult> {
 
     try {
       console.log('Auto-detecting user location...');
@@ -83,6 +92,7 @@ class LocationDetectionService {
   reset(): void {
     this.detectionAttempted = false;
     this.detectionResult = null;
+    this.inflight = null;
   }
 }
 

@@ -39,16 +39,34 @@ function flush() {
   }
 }
 
+// One id per app launch, so the server can group a visit's events.
+const sessionId = `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+// The server keeps a fixed list of event types; map our names onto it.
+function eventType(name: string): string {
+  if (/_view$|^screen_/.test(name)) return 'page_view';
+  if (/_tap$|_pick$|_click$/.test(name)) return 'click';
+  if (/_submit$|_paid$|_completed$/.test(name)) return 'form_submit';
+  if (/search/.test(name)) return 'search';
+  if (/error|failed/.test(name)) return 'error';
+  return 'feature_usage';
+}
+
 async function sendOne(name: string, props: Record<string, unknown>) {
   try {
-    await makeAPICall('/analytics/event', {
+    // POST /analytics/events takes a batch: { events: [...] }.
+    await makeAPICall('/analytics/events', {
       method: 'POST',
       body: JSON.stringify({
-        event: name,
-        properties: props,
-        userId,
-        platform: Platform.OS,
-        ts: Date.now(),
+        events: [{
+          eventType: eventType(name),
+          eventName: name.slice(0, 100),
+          sessionId,
+          userId: userId || undefined,
+          eventData: props,
+          timestamp: new Date().toISOString(),
+          device: { platform: Platform.OS, app: 'customer' },
+        }],
       }),
       timeout: 5000,
     });

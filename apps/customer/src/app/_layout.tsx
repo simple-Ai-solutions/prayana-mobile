@@ -6,6 +6,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { OfflineBanner } from '../components/ui/OfflineBanner';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
+import { toastConfig } from '../components/ui/toastConfig';
 import * as SplashScreen from 'expo-splash-screen';
 import { useFonts } from 'expo-font';
 // One file per weight, imported by path: the packages' main entry pulls in
@@ -396,7 +397,7 @@ function RootNavigator() {
       </Stack>
       {/* First-launch privacy choice, the app's cookie banner. */}
       <ConsentSheet />
-      <Toast />
+      <Toast config={toastConfig} topOffset={56} />
       {/* Cinematic launch animation (web/PWA parity). Sits on top until it
           fades itself out, then unmounts. Only after resources are ready so it
           doesn't compete with the native splash. */}
