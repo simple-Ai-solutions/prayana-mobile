@@ -12,19 +12,24 @@ import { create } from 'zustand';
 export type AddedActivity = { day: number; title: string; city?: string; externalId?: string; fromPrice?: number };
 export type SwappedActivity = { day: number; from: string; to: string };
 export type MealKey = 'breakfast' | 'lunch' | 'dinner';
+export type MealWant = boolean | number;
 
 type State = {
   packageId: string | null;
   added: AddedActivity[];
   swapped: SwappedActivity[];
-  /** day -> meal -> wanted (true = add, false = drop), only where it differs. */
-  meals: Record<number, Partial<Record<MealKey, boolean>>>;
+  /**
+   * day -> meal -> wanted, only where it differs from the plan:
+   * a number = add it for that many travellers (not everyone may want it),
+   * true = add for everyone, false = skip.
+   */
+  meals: Record<number, Partial<Record<MealKey, MealWant>>>;
   start: (packageId: string) => void;
   addActivity: (a: AddedActivity) => void;
   removeAdded: (day: number, title: string) => void;
   swapActivity: (s: SwappedActivity) => void;
   undoSwap: (day: number, from: string) => void;
-  setMeal: (day: number, meal: MealKey, wanted: boolean, original: boolean) => void;
+  setMeal: (day: number, meal: MealKey, wanted: MealWant, original: boolean) => void;
   reset: () => void;
 };
 
@@ -45,7 +50,8 @@ export const useTripRequests = create<State>((set) => ({
   undoSwap: (day, from) => set((s) => ({ swapped: s.swapped.filter((x) => !(x.day === day && x.from === from)) })),
   setMeal: (day, meal, wanted, original) => set((s) => {
     const dayMeals = { ...(s.meals[day] || {}) };
-    if (wanted === original) delete dayMeals[meal];
+    // Back to the plan: a skip undone, or an add on a meal the plan already has.
+    if (wanted === original || (original && wanted !== false)) delete dayMeals[meal];
     else dayMeals[meal] = wanted;
     const meals = { ...s.meals, [day]: dayMeals };
     if (!Object.keys(dayMeals).length) delete meals[day];
@@ -63,7 +69,8 @@ export function requestLines(s: Pick<State, 'added' | 'swapped' | 'meals'>): str
     text: `Day ${a.day}: add "${a.title}"${a.fromPrice ? ` (listed from ₹${Math.round(a.fromPrice).toLocaleString('en-IN')} per person)` : ''}`,
   }));
   Object.entries(s.meals).forEach(([d, m]) => Object.entries(m).forEach(([meal, wanted]) => {
-    lines.push({ day: Number(d), text: `Day ${d}: ${wanted ? 'add' : 'skip'} ${meal}` });
+    const forN = typeof wanted === 'number' ? ` for ${wanted} ${wanted === 1 ? 'person' : 'people'}` : '';
+    lines.push({ day: Number(d), text: `Day ${d}: ${wanted ? 'add' : 'skip'} ${meal}${forN}` });
   }));
   return lines.sort((a, b) => a.day - b.day).map((l) => l.text);
 }

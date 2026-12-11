@@ -195,36 +195,79 @@ function AddSheet({ visible, onClose, day, city }: { visible: boolean; onClose: 
 // ─── Edit meals ──────────────────────────────────────────────────────────
 
 const MEALS: MealKey[] = ['breakfast', 'lunch', 'dinner'];
+// The server's cap on people for one added meal (packageCustomisationPricing).
+const MAX_MEAL_PEOPLE = 20;
 const hasMeal = (m: any) => m === true || !!m?.included;
 
-function MealSheet({ visible, onClose, day, meals }: { visible: boolean; onClose: () => void; day: number; meals: any }) {
-  const { themeColors } = useTheme();
+function MealSheet({ visible, onClose, day, meals, party = 1 }: { visible: boolean; onClose: () => void; day: number; meals: any; party?: number }) {
+  const { themeColors, isDarkMode } = useTheme();
+  const green = isDarkMode
+    ? { bg: 'rgba(16,185,129,0.15)', border: 'rgba(110,231,183,0.45)', text: '#6ee7b7' }
+    : { bg: '#ecfdf5', border: '#a7f3d0', text: '#047857' };
+  const amber = isDarkMode ? '#fbbf24' : '#b45309';
   const { meals: req, setMeal } = useTripRequests();
+  // How many people an added meal is for: starts at 1 and goes up to 20
+  // (not everyone may want it, or more may join).
+  const headcount = (w: any) => (typeof w === 'number' ? Math.min(Math.max(1, w), MAX_MEAL_PEOPLE) : party);
   return (
     <Sheet visible={visible} onClose={onClose} title={`Meals on Day ${day}`} sub="Add a meal the plan leaves out, or skip one you won't need.">
       <RequestNote />
       {MEALS.map((m) => {
         const original = hasMeal(meals?.[m]);
-        const wanted = req[day]?.[m] ?? original;
-        const changed = wanted !== original;
+        const pick = req[day]?.[m];
+        const wanted = pick === undefined ? original : pick !== false;
+        const changed = pick !== undefined;
+        const added = changed && wanted;
+        const n = headcount(pick);
         return (
-          <View key={m} style={[s.mealRow, { borderColor: themeColors.border }]}>
+          <View key={m} style={[s.mealBox, { borderColor: added ? green.border : themeColors.border }]}>
+          <View style={s.mealTop}>
             <Ionicons name={m === 'breakfast' ? 'cafe-outline' : m === 'lunch' ? 'restaurant-outline' : 'moon-outline'} size={18} color={themeColors.text} />
             <View style={{ flex: 1 }}>
               <Text style={[s.mealName, { color: themeColors.text }]}>{m.charAt(0).toUpperCase() + m.slice(1)}</Text>
-              <Text style={[s.actMeta, { color: changed ? '#b45309' : themeColors.textSecondary }]}>
+              <Text style={[s.actMeta, { color: changed ? amber : themeColors.textSecondary }]}>
                 {changed
-                  ? (wanted ? `Added · ${inr(MEAL_PRICE[m])} per person` : 'Skip requested')
+                  ? (wanted ? `Added · ${inr(MEAL_PRICE[m])} × ${n} = ${inr(MEAL_PRICE[m] * n)}` : 'Skip requested')
                   : original ? 'Included' : `Not included · ${inr(MEAL_PRICE[m])} per person to add`}
               </Text>
             </View>
             <Pressable
-              onPress={() => setMeal(day, m, !wanted, original)}
-              style={[s.addBtn, wanted && { backgroundColor: '#ecfdf5', borderColor: '#a7f3d0' }]}
+              onPress={() => setMeal(day, m, wanted ? false : original ? true : 1, original)}
+              style={[s.addBtn, wanted && { backgroundColor: green.bg, borderColor: green.border }]}
               accessibilityRole="button"
             >
-              <Text style={[s.addText, wanted && { color: '#047857' }]}>{wanted ? 'Skip' : 'Add'}</Text>
+              <Text style={[s.addText, wanted && { color: green.text }]}>{wanted ? (added ? 'Remove' : 'Skip') : 'Add'}</Text>
             </Pressable>
+          </View>
+          {/* An added meal for a group: ask how many will eat it. */}
+          {added ? (
+            <View style={[s.countRow, { borderTopColor: themeColors.border }]}>
+              <Text style={[s.countLabel, { color: themeColors.text }]}>How many people?</Text>
+              <View style={s.stepper}>
+                <Pressable
+                  onPress={() => setMeal(day, m, Math.max(1, n - 1), original)}
+                  disabled={n <= 1}
+                  style={[s.stepBtn, { borderColor: themeColors.border }, n <= 1 && { opacity: 0.35 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Fewer people for ${m}`}
+                  hitSlop={6}
+                >
+                  <Ionicons name="remove" size={18} color={themeColors.text} />
+                </Pressable>
+                <Text style={[s.stepNum, { color: themeColors.text }]}>{n}</Text>
+                <Pressable
+                  onPress={() => setMeal(day, m, Math.min(MAX_MEAL_PEOPLE, n + 1), original)}
+                  disabled={n >= MAX_MEAL_PEOPLE}
+                  style={[s.stepBtn, { borderColor: themeColors.border }, n >= MAX_MEAL_PEOPLE && { opacity: 0.35 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`More people for ${m}`}
+                  hitSlop={6}
+                >
+                  <Ionicons name="add" size={18} color={themeColors.text} />
+                </Pressable>
+              </View>
+            </View>
+          ) : null}
           </View>
         );
       })}
@@ -271,8 +314,8 @@ export function SwapButton({ day, activity }: { day: number; activity: any }) {
 
 // ─── Per-day controls ────────────────────────────────────────────────────
 
-export function DayCustomise({ day, city, meals, variants, currentVariant, onPickVariant }: {
-  day: number; city?: string; meals?: any;
+export function DayCustomise({ day, city, meals, variants, currentVariant, onPickVariant, party }: {
+  day: number; city?: string; meals?: any; party?: number;
   variants: Variant[]; currentVariant?: string; onPickVariant: (name: string) => void;
 }) {
   const { themeColors } = useTheme();
@@ -320,7 +363,7 @@ export function DayCustomise({ day, city, meals, variants, currentVariant, onPic
 
       <HotelSheet visible={sheet === 'hotel'} onClose={() => setSheet(null)} variants={variants} current={currentVariant} onPick={onPickVariant} />
       <AddSheet visible={sheet === 'add'} onClose={() => setSheet(null)} day={day} city={city} />
-      <MealSheet visible={sheet === 'meals'} onClose={() => setSheet(null)} day={day} meals={meals} />
+      <MealSheet visible={sheet === 'meals'} onClose={() => setSheet(null)} day={day} meals={meals} party={Math.max(1, party || 1)} />
     </View>
   );
 }
@@ -382,6 +425,13 @@ const s = StyleSheet.create({
   addText: { fontSize: 12, fontWeight: '700', color: BLUE },
 
   mealRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 14, padding: 12, marginBottom: 8 },
+  mealBox: { borderWidth: 1, borderRadius: 14, marginBottom: 8, overflow: 'hidden' },
+  mealTop: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  countRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, paddingHorizontal: 12, paddingVertical: 10 },
+  countLabel: { fontSize: 13, fontWeight: '600' },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  stepBtn: { width: 34, height: 34, borderRadius: 17, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  stepNum: { fontSize: 16, fontWeight: '800', minWidth: 18, textAlign: 'center' },
   mealName: { fontSize: 14, fontWeight: '700' },
 
   inlineBtn: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6, borderRadius: 8, backgroundColor: '#f5f3ff', paddingHorizontal: 8, paddingVertical: 4 },

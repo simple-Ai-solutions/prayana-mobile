@@ -252,6 +252,8 @@ export default function PackageDetailScreen() {
   }, [navigation, router]);
   const requireAuth = useRequireAuth();
   const { themeColors, isDarkMode } = useTheme();
+  // Same page ground as the monuments pages: warm off-white with white cards.
+  const pageBg = isDarkMode ? themeColors.background : '#F5F5F0';
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   // Opened from Divya Darshana: show its strip, with the way back to the yatras
   // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
@@ -500,7 +502,7 @@ export default function PackageDetailScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
         <DetailSkeleton />
       </SafeAreaView>
     );
@@ -508,7 +510,7 @@ export default function PackageDetailScreen() {
 
   if (!pkg) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
           <Text style={[styles.errorTitle, { color: themeColors.text }]}>Package not found</Text>
@@ -873,7 +875,7 @@ export default function PackageDetailScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
       {fromDarshana ? (
         <View onLayout={(e) => setStripH(e.nativeEvent.layout.height)}>
           <DarshanaStrip topInset={0} onBack={goBackToPackages} />
@@ -1202,6 +1204,7 @@ export default function PackageDetailScreen() {
                           day={dayNo}
                           city={(d as any).destination || pkg.primaryDestination}
                           meals={d.meals}
+                          party={adults}
                           variants={(pkg.variants || []).filter((v: any) => v.isActive !== false) as any}
                           currentVariant={variantName || undefined}
                           onPickVariant={pickVariantByName}
@@ -1337,7 +1340,7 @@ export default function PackageDetailScreen() {
 
       {/* Compact bar once the photo has scrolled away: back, name, save. */}
       {showBar ? (
-        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
+        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: pageBg, borderBottomColor: themeColors.border }]}>
           {!fromDarshana ? (
             <Pressable
               onPress={goBackToPackages}
