@@ -143,6 +143,14 @@ const fmtDepDate = (iso: string) => {
 const variantPrice = (v?: Variant | null) =>
   v?.pricing?.display?.amount ?? v?.pricing?.basePrice ?? v?.pricePerPerson ?? 0;
 
+type Guest = { name: string; age: string; gender: '' | 'male' | 'female' | 'other' };
+const EMPTY_GUEST: Guest = { name: '', age: '', gender: '' };
+const GENDERS: { key: Guest['gender']; label: string }[] = [
+  { key: 'male', label: 'Male' },
+  { key: 'female', label: 'Female' },
+  { key: 'other', label: 'Other' },
+];
+
 export default function PackageCheckoutScreen() {
   const { themeColors, isDarkMode } = useTheme();
   const colors = useMemo(() => ({
@@ -221,6 +229,9 @@ export default function PackageCheckoutScreen() {
   const [variantId, setVariantId] = useState<string | null>(null);
   const [adults, setAdults] = useState(() => Math.min(20, Math.max(1, Number(adultsParam) || 2)));
   const [children, setChildren] = useState(0);
+  // The stay was picked on the trip page: show it as one row with "Change"
+  // instead of the whole list again.
+  const [showStays, setShowStays] = useState(!variantParam);
 
   // Step 2: dates
   const [startDate, setStartDate] = useState(() => (/^\d{4}-\d{2}-\d{2}$/.test(String(dateParam || '')) ? String(dateParam) : ''));
@@ -319,6 +330,15 @@ export default function PackageCheckoutScreen() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  // Every traveller's name, age and gender (traveller 1 is the contact person,
+  // so only their age and gender are asked). Sent as the booking's travelers.
+  const [guests, setGuests] = useState<Guest[]>([]);
+  const setGuest = (i: number, patch: Partial<Guest>) =>
+    setGuests((cur) => {
+      const next = [...cur];
+      next[i] = { ...(next[i] || EMPTY_GUEST), ...patch };
+      return next;
+    });
 
   // Step 4: legal acceptance (required by the server before booking)
   const [agreedLegal, setAgreedLegal] = useState(false);
@@ -396,6 +416,16 @@ export default function PackageCheckoutScreen() {
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const totalTravelers = adults + children;
+  const guestList = useMemo(
+    () =>
+      Array.from({ length: totalTravelers }, (_, i) => ({
+        ...(guests[i] || EMPTY_GUEST),
+        type: (i < adults ? 'adult' : 'child') as 'adult' | 'child',
+        // Traveller 1 is the contact person.
+        name: i === 0 ? name : (guests[i]?.name ?? ''),
+      })),
+    [guests, totalTravelers, adults, name],
+  );
 
   const selectedVariant = useMemo(() => {
     if (!pkg?.variants) return null;
@@ -473,6 +503,71 @@ export default function PackageCheckoutScreen() {
 
   const stepIndex = step === 'travelers' ? 0 : step === 'contact' ? 1 : 2;
 
+  // What the total is made of, line by line, from the server quote (the same
+  // figures checkout charges): the stay, each added meal or activity with its
+  // count, fees, taxes. Shown on the first step and again before paying.
+  const inr = (n: number) => `₹${Math.round(Number(n) || 0).toLocaleString('en-IN')}`;
+  const priceDetails = () => {
+    if (pricing && !livePrice) {
+      return (
+        <View style={{ alignItems: 'center', paddingVertical: spacing.md }}>
+          <ActivityIndicator color={colors.textSecondary} />
+          <Text style={[styles.hint, { marginTop: spacing.sm }]}>Getting your price…</Text>
+        </View>
+      );
+    }
+    if (!livePrice) {
+      // No server quote (offline or failed): still say what the figure is made of.
+      const pp = variantPrice(selectedVariant) || pkg?.pricing?.startingFrom || 0;
+      return (
+        <>
+          {pp > 0 ? (
+            <ReviewRow
+              label={selectedVariant ? optionLabel(selectedVariant, pkg?.variants || []) : 'Trip price'}
+              sub={`${inr(pp)} × ${totalTravelers} traveller${totalTravelers === 1 ? '' : 's'}`}
+              value={inr(clientEstimate)}
+            />
+          ) : null}
+          <View style={styles.totalDivider} />
+          <ReviewRow label="Estimate" sub="Fees, taxes and extras are added once the price loads" value={inr(estimatedTotal)} strong />
+        </>
+      );
+    }
+    const b = livePrice.breakdown || {};
+    const stay = selectedVariant && (pkg?.variants || []).length > 1 ? optionLabel(selectedVariant, pkg!.variants!) : 'Trip price';
+    const people = (n: number) => `${n} ${n === 1 ? 'person' : 'people'}`;
+    const rows: { key: string; label: string; sub?: string; value: string }[] = [];
+    if (b.adults?.total) rows.push({ key: 'ad', label: stay, sub: `${inr(b.adults.pricePerPerson)} × ${b.adults.count} adult${b.adults.count === 1 ? '' : 's'}`, value: inr(b.adults.total) });
+    if (b.children?.total) rows.push({ key: 'ch', label: 'Children', sub: `${inr(b.children.pricePerPerson)} × ${b.children.count}`, value: inr(b.children.total) });
+    if (livePrice.singleOccupancySupplement > 0) rows.push({ key: 'so', label: 'Single room supplement', value: inr(livePrice.singleOccupancySupplement) });
+    if (livePrice.seasonalPricing?.applied && livePrice.seasonalPricing.adjustmentAmount) {
+      const a = Number(livePrice.seasonalPricing.adjustmentAmount);
+      rows.push({ key: 'se', label: livePrice.seasonalPricing.seasonName || 'Season price', value: `${a < 0 ? '−' : '+'}${inr(Math.abs(a))}` });
+    }
+    if (livePrice.earlyBirdDiscount?.applied) rows.push({ key: 'eb', label: `Early-bird ${livePrice.earlyBirdDiscount.discountPercent}% off`, value: `−${inr(livePrice.earlyBirdDiscount.discountAmount)}` });
+    if (livePrice.groupDiscount?.applied) rows.push({ key: 'gd', label: `Group ${livePrice.groupDiscount.discountPercent}% off`, value: `−${inr(livePrice.groupDiscount.discountAmount)}` });
+    (livePrice.addOns || []).forEach((a: any, i: number) => rows.push({ key: `ao${i}`, label: a.name, sub: a.units > 1 ? `× ${a.units}` : undefined, value: inr(a.total ?? a.price ?? 0) }));
+    pricedLines.forEach((l: any, i: number) => {
+      const meal = l.type === 'meal' && l.meal ? `${String(l.meal)[0].toUpperCase()}${String(l.meal).slice(1)}` : null;
+      rows.push({
+        key: `cl${i}`,
+        label: meal ? `${meal} · Day ${l.day}` : String(l.label || '').replace(/^Day \d+ · /, '') + (l.day ? ` · Day ${l.day}` : ''),
+        sub: l.units > 1 || meal ? `${inr(l.unitPrice)} × ${people(Number(l.units) || 1)}` : undefined,
+        value: inr(l.total),
+      });
+    });
+    if (livePrice.serviceFee > 0) rows.push({ key: 'sf', label: 'Service fee', sub: livePrice.serviceFeePerHead && totalTravelers > 1 ? `${inr(livePrice.serviceFeePerHead)} × ${people(totalTravelers)}` : undefined, value: inr(livePrice.serviceFee) });
+    if (livePrice.coupon?.applied) rows.push({ key: 'cp', label: `Coupon ${livePrice.coupon.code}`, value: `−${inr(livePrice.coupon.discountAmount)}` });
+    if (livePrice.taxes?.total) rows.push({ key: 'tx', label: `GST${livePrice.taxes?.tcs ? ' + TCS' : ''}`, value: inr(livePrice.taxes.total) });
+    return (
+      <>
+        {rows.map((r) => <ReviewRow key={r.key} label={r.label} sub={r.sub} value={r.value} />)}
+        <View style={styles.totalDivider} />
+        <ReviewRow label="Total" sub={`${totalTravelers} traveller${totalTravelers === 1 ? '' : 's'} · incl. taxes & fees`} value={inr(estimatedTotal)} strong />
+      </>
+    );
+  };
+
   const validateStep = (s: Step): boolean => {
     if (s === 'travelers') {
       if (!variantName) {
@@ -517,6 +612,27 @@ export default function PackageCheckoutScreen() {
         Toast.show({ type: 'error', text1: 'Valid phone required' });
         return false;
       }
+      for (let i = 0; i < guestList.length; i++) {
+        const g = guestList[i];
+        const who = `Traveller ${i + 1}`;
+        if (!g.name.trim()) {
+          Toast.show({ type: 'error', text1: `Add ${who}'s name` });
+          return false;
+        }
+        const age = Number(g.age);
+        if (!g.age || !Number.isFinite(age)) {
+          Toast.show({ type: 'error', text1: `Add ${who}'s age` });
+          return false;
+        }
+        if (g.type === 'adult' && (age < 13 || age > 110)) {
+          Toast.show({ type: 'error', text1: `${who} is an adult`, text2: 'Adults are 13 years or older' });
+          return false;
+        }
+        if (g.type === 'child' && (age < 2 || age > 12)) {
+          Toast.show({ type: 'error', text1: `${who} is a child`, text2: 'Children are 2 to 12 years old' });
+          return false;
+        }
+      }
       return true;
     }
     return true;
@@ -555,7 +671,7 @@ export default function PackageCheckoutScreen() {
       const bookingKey = JSON.stringify([
         variantId, startDate, endDate, selectedDeparture?._id || null, adults, children,
         canSplit ? plan : 'full', livePrice?.coupon?.applied ? livePrice.coupon.code : null,
-        selectedAddOnPayload, name.trim(), email.trim(), phone.trim(), specialRequests.trim(), changeLines,
+        selectedAddOnPayload, name.trim(), email.trim(), phone.trim(), specialRequests.trim(), changeLines, guestList,
       ]);
       let currentBookingId = bookingKeyRef.current === bookingKey ? bookingId : null;
 
@@ -578,6 +694,16 @@ export default function PackageCheckoutScreen() {
           customerName: name.trim(),
           customerEmail: email.trim(),
           customerPhone: phone.trim(),
+          travelers: guestList.map((g) => {
+            const [firstName, ...rest] = g.name.trim().split(/\s+/);
+            return {
+              type: g.type,
+              firstName,
+              lastName: rest.join(' '),
+              age: Number(g.age),
+              ...(g.gender ? { gender: g.gender } : {}),
+            };
+          }),
           specialRequests: [
             specialRequests.trim(),
             pricedLines.length ? `Added to the trip (in the price):\n${pricedLines.map((l: any) => `• ${l.label} — ₹${Number(l.total).toLocaleString('en-IN')}`).join('\n')}` : '',
@@ -827,7 +953,24 @@ export default function PackageCheckoutScreen() {
 
           {step === 'travelers' && (
             <>
-              {pkg.variants && pkg.variants.length > 0 ? (
+              {pkg.variants && pkg.variants.length > 0 && selectedVariant && !showStays ? (
+                <View style={styles.section}>
+                  <View style={styles.stayRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.stayKicker}>Your stay</Text>
+                      <Text style={styles.stayName}>{optionLabel(selectedVariant, pkg.variants)}</Text>
+                      <Text style={styles.variantHint}>
+                        {selectedVariant.pricing?.isOnRequest ? 'Price on request' : `₹${variantPrice(selectedVariant).toLocaleString('en-IN')} per person`}
+                      </Text>
+                    </View>
+                    {pkg.variants.length > 1 ? (
+                      <TouchableOpacity onPress={() => setShowStays(true)} style={styles.changeBtn} accessibilityRole="button" accessibilityLabel="Change stay">
+                        <Text style={styles.changeText}>Change</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                </View>
+              ) : pkg.variants && pkg.variants.length > 0 ? (
                 <View style={styles.section}>
                   <Text style={styles.sectionTitle}>{pkg.variants.length > 1 ? 'Choose your stay' : 'Your stay'}</Text>
                   {sharedBasis(pkg.variants) ? (
@@ -842,6 +985,7 @@ export default function PackageCheckoutScreen() {
                         onPress={() => {
                           setVariantName(v.name);
                           setVariantId(v._id || null);
+                          setShowStays(false);
                           Haptics.selectionAsync();
                         }}
                         activeOpacity={0.85}
@@ -1001,10 +1145,16 @@ export default function PackageCheckoutScreen() {
                   })}
                 </View>
               ) : null}
+
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Price details</Text>
+                <View style={{ gap: 2 }}>{priceDetails()}</View>
+              </View>
             </>
           )}
 
           {step === 'contact' && (
+            <>
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Contact details</Text>
               {fromAccount ? (
@@ -1037,6 +1187,64 @@ export default function PackageCheckoutScreen() {
                 numberOfLines={3}
               />
             </View>
+
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Traveller details</Text>
+              <Text style={[styles.hint, { marginTop: -4 }]}>
+                Name and age for each of the {totalTravelers} traveller{totalTravelers === 1 ? '' : 's'}, as on their ID.
+              </Text>
+              {guestList.map((g, i) => (
+                <View key={i} style={[styles.guestCard, i > 0 && styles.guestCardSep]}>
+                  <Text style={styles.guestTitle}>
+                    Traveller {i + 1}
+                    <Text style={styles.guestType}>
+                      {'  ·  '}{g.type === 'adult' ? 'Adult' : 'Child (2–12)'}{i === 0 ? ' · contact person' : ''}
+                    </Text>
+                  </Text>
+                  {i === 0 ? (
+                    <Text style={styles.guestLeadName}>{name.trim() || 'Add your name above'}</Text>
+                  ) : (
+                    <TextInput
+                      label="Full name"
+                      value={g.name}
+                      onChangeText={(t: string) => setGuest(i, { name: t })}
+                      placeholder="As on ID"
+                    />
+                  )}
+                  <View style={styles.guestRow}>
+                    <View style={{ width: 96 }}>
+                      <TextInput
+                        label="Age"
+                        value={g.age}
+                        onChangeText={(t: string) => setGuest(i, { age: t.replace(/\D/g, '').slice(0, 3) })}
+                        placeholder={g.type === 'adult' ? '13+' : '2–12'}
+                        keyboardType="number-pad"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.guestLabel}>Gender (optional)</Text>
+                      <View style={styles.genderRow}>
+                        {GENDERS.map((o) => {
+                          const on = g.gender === o.key;
+                          return (
+                            <TouchableOpacity
+                              key={o.key}
+                              style={[styles.genderChip, on && styles.dateChipOn]}
+                              onPress={() => setGuest(i, { gender: on ? '' : o.key })}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: on }}
+                            >
+                              <Text style={[styles.genderText, on && styles.dateChipTextOn]}>{o.label}</Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </View>
+                </View>
+              ))}
+            </View>
+            </>
           )}
 
           {step === 'pay' && (
@@ -1046,6 +1254,10 @@ export default function PackageCheckoutScreen() {
                 <ReviewRow label="Stay" value={selectedVariant ? optionLabel(selectedVariant, pkg.variants || []) : variantName || ''} />
                 <ReviewRow label="Travellers" value={`${adults} adult${adults === 1 ? '' : 's'}${children ? ` · ${children} child${children === 1 ? '' : 'ren'}` : ''}`} />
                 <ReviewRow label="Travel" value={startDate ? `${fmtDepDate(startDate)}${endDate ? ` → ${fmtDepDate(endDate)}` : ''}` : ''} />
+                <ReviewRow
+                  label="Names"
+                  value={guestList.map((g) => `${g.name.trim()}${g.age ? ` (${g.age})` : ''}`).join(', ')}
+                />
                 <ReviewRow label="Contact" value={`${name} · ${phone}`} />
                 <ReviewRow label="Email" value={email} />
               </Card>
@@ -1064,54 +1276,8 @@ export default function PackageCheckoutScreen() {
 
               {/* Server-authoritative price breakdown */}
               <Card style={styles.review}>
-                {pricing ? (
-                  <View style={{ alignItems: 'center', paddingVertical: spacing.md }}>
-                    <ActivityIndicator color={colors.textSecondary} />
-                    <Text style={[styles.hint, { marginTop: spacing.sm }]}>Getting your best price…</Text>
-                  </View>
-                ) : livePrice ? (
-                  <>
-                    {!!livePrice.breakdown?.adults?.total && (
-                      <ReviewRow label={`Adults × ${livePrice.breakdown.adults.count}`} value={`₹${Number(livePrice.breakdown.adults.total).toLocaleString('en-IN')}`} />
-                    )}
-                    {!!livePrice.breakdown?.children?.total && (
-                      <ReviewRow label={`Children × ${livePrice.breakdown.children.count}`} value={`₹${Number(livePrice.breakdown.children.total).toLocaleString('en-IN')}`} />
-                    )}
-                    {livePrice.earlyBirdDiscount?.applied && (
-                      <ReviewRow label={`Early-bird −${livePrice.earlyBirdDiscount.discountPercent}%`} value={`−₹${Number(livePrice.earlyBirdDiscount.discountAmount).toLocaleString('en-IN')}`} />
-                    )}
-                    {livePrice.groupDiscount?.applied && (
-                      <ReviewRow label={`Group −${livePrice.groupDiscount.discountPercent}%`} value={`−₹${Number(livePrice.groupDiscount.discountAmount).toLocaleString('en-IN')}`} />
-                    )}
-                    {/* One line per extra, priced by the server (per_couple
-                        halves the count, per_booking is flat) so the figure
-                        here is the figure charged. */}
-                    {(livePrice.addOns || []).map((a: any, i: number) => (
-                      <ReviewRow
-                        key={a.addOnId || i}
-                        label={`${a.name}${a.units > 1 ? ` × ${a.units}` : ''}`}
-                        value={`₹${Number(a.total ?? a.price ?? 0).toLocaleString('en-IN')}`}
-                      />
-                    ))}
-                    {/* Meals and activities added on the trip page, priced by the server. */}
-                    {pricedLines.map((l: any, i: number) => (
-                      <ReviewRow
-                        key={`${l.type}-${l.day}-${l.meal || l.externalId || i}`}
-                        label={`${l.label}${l.units > 1 ? ` × ${l.units}` : ''}`}
-                        value={`₹${Number(l.total).toLocaleString('en-IN')}`}
-                      />
-                    ))}
-                    {livePrice.coupon?.applied && (
-                      <ReviewRow label={`Coupon ${livePrice.coupon.code}`} value={`−₹${Number(livePrice.coupon.discountAmount).toLocaleString('en-IN')}`} />
-                    )}
-                    {!!livePrice.taxes?.total && (
-                      <ReviewRow label={`Taxes (GST${livePrice.taxes?.tcs ? ' + TCS' : ''})`} value={`₹${Number(livePrice.taxes.total).toLocaleString('en-IN')}`} />
-                    )}
-                    <ReviewRow label="Total" value={`₹${estimatedTotal.toLocaleString('en-IN')}`} />
-                  </>
-                ) : (
-                  <ReviewRow label="Total" value={`₹${estimatedTotal.toLocaleString('en-IN')}`} />
-                )}
+                <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>Price details</Text>
+                {priceDetails()}
               </Card>
 
               {/* Promo code */}
@@ -1294,7 +1460,7 @@ function CounterRow({
   );
 }
 
-function ReviewRow({ label, value }: { label: string; value: string }) {
+function ReviewRow({ label, value, sub, strong }: { label: string; value: string; sub?: string; strong?: boolean }) {
   const { themeColors, isDarkMode } = useTheme();
   const colors = useMemo(() => ({
     ...baseColors, ...themeColors, isDark: isDarkMode,
@@ -1307,8 +1473,11 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
   if (!value) return null;
   return (
     <View style={styles.reviewRow}>
-      <Text style={styles.reviewLabel}>{label}</Text>
-      <Text style={styles.reviewValue} numberOfLines={1}>{value}</Text>
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.reviewLabel, strong && styles.reviewStrong]}>{label}</Text>
+        {sub ? <Text style={styles.reviewSub}>{sub}</Text> : null}
+      </View>
+      <Text style={[styles.reviewValue, strong && styles.reviewStrongValue]} numberOfLines={1}>{value}</Text>
     </View>
   );
 }
@@ -1351,6 +1520,16 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   dateChipTextOn: { color: colors.bk.fg },
   topStep: { fontSize: 13, fontFamily: fonts.semibold, color: colors.textTertiary, marginRight: 8 },
   sectionPlain: { marginTop: 14, gap: 12 },
+  guestCard: { gap: 8 },
+  guestCardSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 14 },
+  guestTitle: { fontSize: fontSize.md, fontFamily: fonts.bold, color: colors.text },
+  guestType: { fontSize: fontSize.sm, fontFamily: fonts.medium, color: colors.textSecondary },
+  guestLeadName: { fontSize: fontSize.md, color: colors.textSecondary },
+  guestRow: { flexDirection: 'row', gap: 12, alignItems: 'flex-start' },
+  guestLabel: { fontSize: fontSize.sm, fontFamily: fonts.medium, color: colors.text, marginBottom: 8 },
+  genderRow: { flexDirection: 'row', gap: 6 },
+  genderChip: { flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  genderText: { fontSize: fontSize.sm, fontFamily: fonts.medium, color: colors.text },
   section: { backgroundColor: colors.cardBg, borderRadius: 20, padding: 18, marginTop: 14, gap: 12 },
   sectionTitle: { fontSize: 16, fontFamily: fonts.extrabold, color: colors.text },
 
@@ -1392,7 +1571,16 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
     paddingVertical: spacing.xs,
     gap: spacing.md,
   },
-  reviewLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
+  reviewLabel: { fontSize: 14, color: colors.text, fontFamily: fonts.semibold },
+  reviewSub: { fontSize: 12, color: colors.textTertiary, marginTop: 1 },
+  reviewStrong: { fontSize: 16, fontFamily: fonts.extrabold },
+  reviewStrongValue: { fontSize: 18, fontFamily: fonts.extrabold },
+  totalDivider: { height: 1, backgroundColor: colors.border, marginVertical: 8 },
+  stayRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  stayKicker: { fontSize: 12, fontFamily: fonts.bold, color: colors.textTertiary, textTransform: 'uppercase', letterSpacing: 0.6 },
+  stayName: { fontSize: 17, fontFamily: fonts.extrabold, color: colors.text, marginTop: 2 },
+  changeBtn: { borderWidth: 1.5, borderColor: colors.border, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 8 },
+  changeText: { fontSize: 14, fontFamily: fonts.bold, color: colors.text },
   reviewValue: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
