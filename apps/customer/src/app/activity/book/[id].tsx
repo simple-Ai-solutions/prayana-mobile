@@ -695,6 +695,8 @@ export default function BookingFlowScreen() {
   const [acceptedLegalDocs, setAcceptedLegalDocs] = useState<AcceptedLegalDoc[]>([]);
   // Pickup point, required by the server whenever the listing defines any.
   const [boardingPointId, setBoardingPointId] = useState<string | null>(null);
+  // Online only. "Pay at Venue" was removed: it marked the booking confirmed
+  // on the phone without telling the server, so the booking stayed unpaid.
   const [paymentMethod, setPaymentMethod] = useState<'online' | 'venue'>('online');
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [bookingComplete, setBookingComplete] = useState(false);
@@ -2101,7 +2103,6 @@ export default function BookingFlowScreen() {
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                 <Text style={[styles.paymentOptionTitle, { color: themeColors.text }]}>Pay Online</Text>
-                <Badge label="Recommended" variant="primary" style={{ marginLeft: spacing.sm }} />
               </View>
               <Text style={[styles.paymentOptionDesc, { color: themeColors.textTertiary }]}>
                 Credit/Debit Card, UPI, Net Banking, Wallets
@@ -2110,22 +2111,6 @@ export default function BookingFlowScreen() {
           </View>
         </SelectableCard>
 
-        <SelectableCard
-          selected={paymentMethod === 'venue'}
-          onPress={() => setPaymentMethod('venue')}
-        >
-          <View style={styles.paymentOptionRow}>
-            <View style={[styles.paymentOptionIcon, { backgroundColor: themeColors.surface }]}>
-              <Ionicons name="cash-outline" size={24} color={colors.success} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={[styles.paymentOptionTitle, { color: themeColors.text }]}>Pay at Venue</Text>
-              <Text style={[styles.paymentOptionDesc, { color: themeColors.textTertiary }]}>
-                Cash or card payment at the activity location
-              </Text>
-            </View>
-          </View>
-        </SelectableCard>
 
         <View style={styles.stepFooter}>
           <Button
