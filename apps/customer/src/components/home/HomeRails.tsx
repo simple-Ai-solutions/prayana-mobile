@@ -6,12 +6,14 @@
 // Both cards are the same shell: a 3:4 photo, a bottom scrim covering the
 // lower 62%, and white text over it. Only the overlay contents differ, so the
 // shell lives in one component here rather than being written twice.
+import { pkgPrice } from '../packages/HolidayCards';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Pressable, AccessibilityInfo, useWindowDimensions,
   Animated, Platform, type StyleProp, type ViewStyle,
 } from 'react-native';
 import { retryOnce } from '../../lib/retryOnce';
+import { getBeachDeals } from '../../lib/beachDeals';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -519,7 +521,7 @@ export function ValueDealsRail() {
 
   useEffect(() => {
     let alive = true;
-    retryOnce(() => holidayPackagesAPI.getValueDeals({ maxPrice: 25000, limit: 12, only: 'Thailand,Indonesia,Andaman & Nicobar Islands' }))
+    getBeachDeals()
       .then((res: any) => alive && setDeals(mixByDestination(res?.data || [])))
       .catch(() => alive && setDeals([]));
     return () => { alive = false; };
@@ -543,12 +545,10 @@ export function ValueDealsRail() {
       />
       <Rail scrollProps={scrollProps} contentContainerStyle={styles.rail}>
         {deals.map((p, i) => {
-          const listPrice = p.pricing?.startingFrom || 0;
-          const sell = p.platformSellingPrice || listPrice;
-          const mrp = p.platformMRP || 0;
-          const pct = p.platformDiscountPercent || 0;
-          // Only strike through when there is a genuine markup to discount from.
-          const hasDiscount = pct > 0 && mrp > sell;
+          // What checkout charges (the cheapest option), and a strike-through
+          // only when that option has a real MRP above it.
+          const { price: sell, mrp, off: pct } = pkgPrice(p);
+          const hasDiscount = mrp > sell;
           const start = earliestStart(p);
 
           return (

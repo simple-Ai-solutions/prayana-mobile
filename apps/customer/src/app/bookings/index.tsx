@@ -989,6 +989,7 @@ export default function MyBookingsScreen() {
     const total = item.pricing?.total ?? item.pricing?.totalAmount ?? item.totalAmount ?? 0;
     const walkIn = isPartnerPointBooking(item) ? bookingCustomer(item) : null;
     return (
+      <TouchableOpacity activeOpacity={0.9} onPress={() => router.push(`/bookings/package/${item._id}` as any)} accessibilityRole="button" accessibilityLabel={`Open ${title}`}>
       <Card style={styles.bookingCard}>
         <View style={styles.cardBody}>
           {image ? (
@@ -1067,6 +1068,7 @@ export default function MyBookingsScreen() {
           </TouchableOpacity>
         ) : null}
       </Card>
+      </TouchableOpacity>
     );
   };
 

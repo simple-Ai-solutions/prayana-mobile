@@ -45,13 +45,15 @@ import { BookingTripPass, isUpcomingTrip } from '../../components/bookings/Booki
 interface BookingActivity {
   _id: string;
   title: string;
-  images?: string[];
+  // Plain URLs, or { url } objects for some listings.
+  images?: (string | { url?: string })[];
   location?: {
     city?: string;
     state?: string;
     address?: string;
   };
-  duration?: string;
+  // A string, or { label, display, value, unit } (Headout/Viator/our listings).
+  duration?: string | { label?: string; display?: string; value?: number | string; unit?: string };
   description?: string;
 }
 
@@ -524,7 +526,10 @@ export default function BookingDetailScreen() {
   // ===== Derived Values =====
 
   const activity = booking.activity;
-  const hasImage = activity?.images && activity.images.length > 0;
+  // Passing an { url } object as the image uri took the whole app down (blank
+  // screen), so use the URL string the way the activity page does.
+  const firstImage = activity?.images?.map((img) => (typeof img === 'string' ? img : img?.url)).find(Boolean);
+  const hasImage = !!firstImage;
   const partnerPoint = isPartnerPointBooking(booking);
   // Paid from a Partner Point wallet: refunds go back to that wallet, not to a card.
   const walletPaid = isPaidByPartnerPoint(booking);
@@ -570,6 +575,14 @@ export default function BookingDetailScreen() {
   const locationText = [activity?.location?.city, activity?.location?.state]
     .filter(Boolean)
     .join(', ');
+
+  // Rendering the object itself crashed the whole page ("Objects are not
+  // valid as a React child"), so turn it into text the way the activity page does.
+  const d = activity?.duration;
+  const durationText =
+    typeof d === 'string'
+      ? d
+      : d?.label || d?.display || (d?.value ? `${d.value} ${d.unit || 'hours'}` : '');
 
   // ===== Main Render =====
 
@@ -631,7 +644,7 @@ export default function BookingDetailScreen() {
           {/* Activity Image */}
           {hasImage ? (
             <Image
-              source={{ uri: activity.images![0] }}
+              source={{ uri: firstImage }}
               style={styles.activityImage}
               resizeMode="cover"
             />
@@ -653,10 +666,10 @@ export default function BookingDetailScreen() {
                 <Text style={[styles.locationText, { color: themeColors.textSecondary }]}>{locationText}</Text>
               </View>
             ) : null}
-            {activity?.duration ? (
+            {durationText ? (
               <View style={styles.locationRow}>
                 <Ionicons name="time-outline" size={14} color={themeColors.textSecondary} />
-                <Text style={[styles.locationText, { color: themeColors.textSecondary }]}>{activity.duration}</Text>
+                <Text style={[styles.locationText, { color: themeColors.textSecondary }]}>{durationText}</Text>
               </View>
             ) : null}
             {booking.variant?.name ? (

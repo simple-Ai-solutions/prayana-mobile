@@ -5,18 +5,14 @@ import {
   ScrollView,
   StyleSheet,
   TouchableOpacity,
-  ActivityIndicator,
   Dimensions,
-  Modal,
   Pressable,
   Share,
   Linking,
 } from 'react-native';
 import { ENV } from '../../config/env';
 import { trackRecentPackage } from '../../lib/recentlyViewedPackages';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import Toast from 'react-native-toast-message';
-import { WebView } from 'react-native-webview';
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -25,41 +21,36 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   Button,
-  Card,
-  Badge,
-  StarRating,
   colors,
   spacing,
   fontSize,
   fontWeight,
-  borderRadius,
   useTheme,
 } from '@prayana/shared-ui';
-import { holidayPackagesAPI, destinationAPI, makeAPICall, videosAPI } from '@prayana/shared-services';
+import { holidayPackagesAPI, destinationAPI, makeAPICall } from '@prayana/shared-services';
 import { useRequireAuth } from '../../lib/useRequireAuth';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { StayPicker, optionLabel } from '../../components/packages/StayPicker';
+import { isBlockedPhoto } from '../../data/photoBlocklist';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { packageFaq } from '../../lib/packageFaq';
-import {
-  DarshanaStrip, DayPills, TransferRow, DayNote, GoodToKnowCard, FaqCard, ReviewsCard,
-} from '../../components/packages/DetailExtras';
-import {
-  WeatherCard, RouteTotals, useRouteLegs, legLabel, PriceAlertButton, QuoteSheet, DownloadButton, LanguageButton,
-} from '../../components/packages/DetailActions';
+import { DarshanaStrip, TransferRow, DayNote, ReviewsCard } from '../../components/packages/DetailExtras';
+import { QuoteSheet, useRouteLegs } from '../../components/packages/DetailActions';
 import { RouteMap, type RouteStop } from '../../components/packages/RouteMap';
+import { DestinationVideos } from '../../components/destination/DestinationVideos';
+import {
+  upcomingDepartures, OperatorCard, MoreSheet, TripShareCard, DetailSkeleton,
+} from '../../components/packages/DetailPlus';
+import { pkgPrice, pkgImage } from '../../components/packages/HolidayCards';
+import { useIsPackageSaved, togglePackageSaved } from '../../lib/savedPackages';
 import { TripGallery, type TripGalleryItem } from '../../components/packages/TripGallery';
 import { PhotoViewer } from '../../components/ui/PhotoViewer';
 import { HotelSheet, type HotelInfo } from '../../components/packages/HotelSheet';
-import { DayCustomise, SwapButton, RequestsSummary } from '../../components/packages/Customise';
-import { useTripRequests } from '../../lib/tripRequests';
-import {
-
-  activeAddOns,
-  addOnCharge,
-  addOnUnitLabel,
-  addOnsTotal,
-  isSelectableAddOn,
-  type PackageAddOn,
-} from '../../lib/addOnPricing';
+import { DayCustomise, RequestsSummary } from '../../components/packages/Customise';
+import { useTripRequests, customisationPayload } from '../../lib/tripRequests';
+import { toggleCompare, useComparePicks } from '../../lib/comparePackages';
+import { track } from '../../lib/analytics';
+import { type PackageAddOn } from '../../lib/addOnPricing';
 
 // Packages use the theme's blue accent rather than the app-wide orange, so the
 // holiday-package flow reads as its own product. Aliased once here: every
@@ -69,15 +60,6 @@ import {
 const packageColors = colors;
 
 const { width: SCREEN_W } = Dimensions.get('window');
-
-// Same five tabs as the web (components/packages/detail/SectionTabs.jsx).
-const SECTION_TABS: { id: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { id: 'itinerary',  label: 'Itinerary',  icon: 'calendar-outline' },
-  { id: 'inclusions', label: 'Inclusions', icon: 'checkmark-circle-outline' },
-  { id: 'gallery',    label: 'Gallery',    icon: 'images-outline' },
-  { id: 'policies',   label: 'Policies',   icon: 'shield-checkmark-outline' },
-  { id: 'reviews',    label: 'Reviews',    icon: 'star-outline' },
-];
 
 type ItineraryDay = {
   day?: number;
@@ -166,157 +148,12 @@ type PkgVariant = {
   maxGroupSize?: number;
 };
 
-// One cell of the Quick Facts grid: pastel icon tile + label above value.
-function QuickFact({
-  icon, tint, fg, label, value, c,
-}: { icon: any; tint: string; fg: string; label: string; value: string; c: any }) {
-  return (
-    <View style={styles.qfCell}>
-      <View style={[styles.qfIcon, { backgroundColor: tint }]}>
-        <Ionicons name={icon} size={15} color={fg} />
-      </View>
-      <View style={{ flex: 1 }}>
-        <Text style={[styles.qfLabel, { color: c.textSecondary }]} numberOfLines={1}>{label}</Text>
-        <Text style={[styles.qfValue, { color: c.text }]} numberOfLines={1}>{value}</Text>
-      </View>
-    </View>
-  );
-}
-
-// The trip's city route, deduped and with the origin removed — the web derives
-// the Q&A destination this way rather than trusting primaryDestination, which
-// on some imports holds the departure city. The server matches these names
-// exactly (case-insensitively) against tripContext.destination, so pass plain
-// city names — "Thimphu", never "Thimphu, Bhutan" or a slug.
-function routeCities(pkg: HolidayPackage): string[] {
-  const seen = new Set<string>();
-  const route = (pkg.destinations || [])
-    .map((d) => d.city || d.name)
-    .filter((c): c is string => !!c)
-    .filter((c) => {
-      const k = c.toLowerCase();
-      if (seen.has(k)) return false;
-      seen.add(k);
-      return true;
-    });
-  const firstLeg = String(pkg.itinerary?.[0]?.title || '');
-  const arrow = firstLeg.split(/→|->|\sto\s/i);
-  const origin = arrow.length > 1 ? arrow[0].trim() : null;
-  const cities = route.filter(
-    (c) => route.length < 2 || !origin || c.toLowerCase() !== origin.toLowerCase(),
-  );
-  return cities.length ? cities : route;
-}
-
-// Rank Shorts by how well each matches the destination. Ported from the web
-// rail: place-name tokens score +2, the city only +1 — searching by city alone
-// used to return unrelated street-food clips, so the specific place must lead.
-// Ranking never drops everything: if fewer than three videos score, keep them
-// all in ranked order rather than showing an empty rail.
-const SHORTS_STOPWORDS = new Set([
-  'the', 'and', 'for', 'with', 'from', 'near', 'this', 'that', 'tour', 'tours',
-  'trip', 'trips', 'travel', 'india', 'best', 'top', 'day', 'days', 'nights',
-]);
-
-function rankShorts(placeName: string, city: string, items: any[]): any[] {
-  const norm = (s: string) => String(s || '').toLowerCase();
-  const tokens = norm(placeName)
-    .split(/[^a-z0-9]+/)
-    .filter((t) => t.length > 3 && !SHORTS_STOPWORDS.has(t));
-  const cityToken = norm(city);
-
-  // Allow a prefix-stem match on longer tokens so "Netravathi" matches
-  // "Netravati" — spellings vary across channels.
-  const looseIncludes = (hay: string, token: string) => {
-    if (hay.includes(token)) return true;
-    return token.length >= 6 && hay.includes(token.slice(0, token.length - 2));
-  };
-
-  const scored = items.map((v) => {
-    const hay = norm(`${v.title} ${v.channel}`);
-    let score = 0;
-    for (const t of tokens) if (looseIncludes(hay, t)) score += 2;
-    if (cityToken && hay.includes(cityToken)) score += 1;
-    return { v, score };
-  });
-  scored.sort((a, b) => b.score - a.score);
-  const strong = scored.filter((s) => s.score >= 2);
-  return (strong.length >= 3 ? strong : scored).map((s) => s.v);
-}
-
-// Serve the YouTube iframe as HTML with a real baseUrl rather than navigating
-// straight to youtube.com/embed — a bare WebView navigation sends no origin and
-// YouTube refuses to embed, returning "Error 153".
-function youtubeEmbedHtml(videoId: string): string {
-  return `<!DOCTYPE html>
-<html>
-  <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
-    <style>
-      html, body { margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden; }
-      iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-    </style>
-  </head>
-  <body>
-    <iframe
-      src="https://www.youtube.com/embed/${videoId}?autoplay=1&playsinline=1&rel=0&modestbranding=1"
-      allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture"
-      allowfullscreen
-    ></iframe>
-  </body>
-</html>`;
-}
-
 // Festival date chips — "FEB" over "13".
 const fmtFestMonth = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString('en-IN', { month: 'short' }).toUpperCase() : '';
 const fmtFestDay = (iso?: string) => (iso ? String(new Date(iso).getDate()) : '');
 
-// Trip-schedule column widths. Fixed rather than flexed so the table can scroll
-// horizontally — at phone widths three flexed columns clipped STAY off-screen.
-const SCHED_ROUTE_W = 200;
-const SCHED_STAY_W = 130;
-
-// Numbered route-pill colours, cycling like the web's city strip.
-const CITY_COLORS = ['#ea580c', '#059669', '#ea580c', '#dc2626', '#7e22ce'];
-
-// Rough per-person DIY costs for travel in India, mirroring the web's
-// DIY_COSTS table. Rupee amounts per night / per day / per leg.
-const DIY_COSTS: {
-  hotel: Record<string, number>;
-  meals: Record<string, number>;
-  transportDefault: number;
-  sightseeing: number;
-  guide: number;
-  activityDefault: number;
-  bookingHassle: number;
-} = {
-  hotel: { budget: 1500, standard: 3000, premium: 5000, luxury: 8000 },
-  meals: { EP: 0, CP: 300, MAP: 700, AP: 1200 },
-  transportDefault: 2000,
-  sightseeing: 800,
-  guide: 500,
-  activityDefault: 1000,
-  bookingHassle: 1500, // the value of not having to arrange any of it
-};
-
-// Prayana Assured promises — the web's 2x2 white-on-gradient feature grid.
-const ASSURED = [
-  { label: 'Verified stays & vetted partners', icon: 'checkmark-circle' },
-  { label: '24/7 support on the road', icon: 'headset' },
-  { label: 'No hidden costs', icon: 'wallet' },
-  { label: 'Easy rescheduling', icon: 'repeat' },
-];
-
-// Trust badges — the web TrustStrip's four pastel pills, same colour pairs.
 const WA_NUMBER = (ENV.enquiryWhatsapp || '919449753920').replace(/\D/g, '');
-
-const TRUST_BADGES = [
-  { label: 'Verified Vendor', icon: 'shield-checkmark', bg: '#f0fdf4', fg: '#15803d' },
-  { label: 'Free Cancellation', icon: 'calendar-outline', bg: '#fff7ed', fg: '#c2410c' },
-  { label: 'Pay in Parts', icon: 'card-outline', bg: '#faf5ff', fg: '#7e22ce' },
-  { label: 'Local Expert Guide', icon: 'person-outline', bg: '#fffbeb', fg: '#b45309' },
-];
 
 // Group a variant's hotels by city, keeping the first hotel's image for the row
 // and joining every hotel name in that city — exactly what the web's
@@ -414,7 +251,7 @@ export default function PackageDetailScreen() {
     router.replace('/packages');
   }, [navigation, router]);
   const requireAuth = useRequireAuth();
-  const { themeColors } = useTheme();
+  const { themeColors, isDarkMode } = useTheme();
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   // Opened from Divya Darshana: show its strip, with the way back to the yatras
   // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
@@ -431,15 +268,14 @@ export default function PackageDetailScreen() {
   // web PackageImageGrid. Only used when the package ships no images.
   const [backfillImages, setBackfillImages] = useState<string[]>([]);
   const [similar, setSimilar] = useState<any[]>([]);
-  const [questions, setQuestions] = useState<any[]>([]);
   // Travellers and departure chosen here carry into checkout.
-  const [adults, setAdults] = useState(2);
+  // Checkout picks the date and party; the quote here is for two adults.
+  const adults = 2;
   const [pickedDate, setPickedDate] = useState<string | null>(null);
-  const [toolsOpen, setToolsOpen] = useState(false);
-  const [allExcl, setAllExcl] = useState(false);
-  const [shorts, setShorts] = useState<any[]>([]);
-  const [destImages, setDestImages] = useState<Record<string, string>>({});
-  const [playingShort, setPlayingShort] = useState<any | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const comparePicks = useComparePicks();
+  useEffect(() => { if (pkg?._id) track('package_view', { packageId: pkg._id }); }, [pkg?._id]);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
   // Collapsible itinerary days — first day open, rest collapsed. Keyed by index.
   const [openDays, setOpenDays] = useState<Record<number, boolean>>({ 0: true });
   const toggleDay = (i: number) => setOpenDays((s) => ({ ...s, [i]: !s[i] }));
@@ -455,16 +291,24 @@ export default function PackageDetailScreen() {
     } as any);
   };
   const [variantName, setVariantName] = useState<string | null>(null);
-  // Optional extras the operator will arrange. Only ids are kept: the server
-  // re-reads each extra off the package and prices it there, so a stale price
-  // held on the client can never reach the booking.
-  const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>([]);
-  const toggleAddOn = useCallback((id: string) => {
-    setSelectedAddOnIds((prev) =>
-      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
-    );
-  }, []);
+  // Names repeat on some packages (two "Standard" options shown as Standard
+  // and Deluxe), so the chosen option is tracked by its unique _id.
+  const [variantId, setVariantId] = useState<string | null>(null);
+  const pickStay = useCallback((v: PkgVariant) => {
+    setVariantName(v.name);
+    setVariantId(v._id || null);
+    if (pkg?._id && v._id) AsyncStorage.setItem(`pkg_last_option_v1_${pkg._id}`, v._id).catch(() => {});
+    track('package_option_pick', { packageId: pkg?._id, option: v.name });
+  }, [pkg?._id]);
+  const pickVariantByName = useCallback((n: string) => { setVariantName(n); setVariantId(null); }, []);
   const [live, setLive] = useState<any>(null); // calculate-price result
+  // "Per person" or "For 2" in Choose your stay; the booking bar follows it.
+  const [forParty, setForParty] = useState(false);
+  // Meals and activities added in Day by day, priced by the server quote.
+  const tripReq = useTripRequests();
+  const customKey = JSON.stringify(
+    pkg?._id && tripReq.packageId === pkg._id ? customisationPayload(tripReq) ?? null : null,
+  );
   const [pricing, setPricing] = useState(false);
 
   const fetchPackage = useCallback(async () => {
@@ -479,14 +323,18 @@ export default function PackageDetailScreen() {
         trackRecentPackage({
           id: p._id, title: p.title,
           image: normalizeImageUrl(typeof img === 'string' ? img : img?.url) || undefined,
-          price: Number(p.platformSellingPrice || p.pricing?.startingFrom) || undefined,
+          price: pkgPrice(p).price || undefined,
           nights: Number(p.duration?.nights) || undefined,
         });
       }
       // Default to the "Most Popular" (isDefault) variant, else the first.
       const vs: PkgVariant[] = p?.variants || [];
-      const def = vs.find((v) => v.isDefault) || vs[0];
-      if (def) setVariantName(def.name);
+      let def = vs.find((v) => v.isDefault) || vs[0];
+      // Back on a trip they looked at before: keep the option they last picked.
+      const lastId = p?._id ? await AsyncStorage.getItem(`pkg_last_option_v1_${p._id}`).catch(() => null) : null;
+      const last = lastId ? vs.find((v) => v._id === lastId) : undefined;
+      if (last) def = last;
+      if (def) { setVariantName(def.name); setVariantId(def._id || null); }
     } catch (err: any) {
       console.warn('[PackageDetail] fetch failed:', err?.message);
     } finally {
@@ -538,29 +386,12 @@ export default function PackageDetailScreen() {
       } as HolidayPackage;
     });
   }, []);
-  // Road distance and drive time between the trip's stops (web route-legs).
-  const routeLegs = useRouteLegs(pkg?._id, (pkg?.destinations || []).length);
-
-  // Save to wishlist — kept on the phone, like the web's saved_packages.
-  const [saved, setSaved] = useState(false);
-  useEffect(() => {
+  // Save to wishlist — the same store as the heart on the package cards.
+  const saved = useIsPackageSaved(pkg?._id);
+  const toggleSaved = useCallback(() => {
     if (!pkg?._id) return;
-    AsyncStorage.getItem('saved_packages')
-      .then((raw) => setSaved((JSON.parse(raw || '[]') as string[]).includes(pkg._id)))
-      .catch(() => {});
-  }, [pkg?._id]);
-  const toggleSaved = useCallback(async () => {
-    if (!pkg?._id) return;
-    try {
-      const list: string[] = JSON.parse((await AsyncStorage.getItem('saved_packages')) || '[]');
-      const next = list.includes(pkg._id) ? list.filter((x) => x !== pkg._id) : [...list, pkg._id];
-      await AsyncStorage.setItem('saved_packages', JSON.stringify(next));
-      const now = next.includes(pkg._id);
-      setSaved(now);
-      Toast.show({ type: 'success', text1: now ? 'Saved to wishlist' : 'Removed from wishlist' });
-    } catch {
-      Toast.show({ type: 'error', text1: "Couldn't update your wishlist" });
-    }
+    const now = togglePackageSaved(pkg._id);
+    Toast.show({ type: 'success', text1: now ? 'Saved to wishlist' : 'Removed from wishlist' });
   }, [pkg?._id]);
   const sharePackage = useCallback(() => {
     if (!pkg) return;
@@ -568,33 +399,6 @@ export default function PackageDetailScreen() {
     const url = `https://prayanaai.com/${path}/${pkg.slug || pkg._id}`;
     Share.share({ message: `${pkg.title}\n${url}`, url }).catch(() => {});
   }, [pkg, fromDarshana]);
-
-  // Day pills: jump to a day. The itinerary card's offset in the page plus the
-  // day's offset in the card is where the day starts.
-  const itinY = useRef(0);
-  const itinH = useRef(0);
-  // The day pills pin under the section tabs while the itinerary is on screen
-  // (web parity: DayPillsNav is sticky), and light up the day being read.
-  const tabBarH = useRef(48);
-  const [pinDays, setPinDays] = useState(false);
-  const dayY = useRef<Record<number, number>>({});
-  const [activeDay, setActiveDay] = useState(0);
-  // Opening one day closes the others, which moves every day below it, so
-  // the scroll waits for the chosen day's own onLayout to report where it
-  // finally sits. The timer covers a day that was already the open one.
-  const pendingDay = useRef<number | null>(null);
-  const scrollToDay = useCallback((i: number) => {
-    pendingDay.current = null;
-    const y = itinY.current + (dayY.current[i] ?? 0);
-    // Clear of the Darshana strip and the section tabs pinned over the page.
-    scrollRef.current?.scrollTo({ y: Math.max(0, y - tabBarH.current - 64), animated: true });
-  }, []);
-  const jumpToDay = useCallback((i: number) => {
-    setActiveDay(i);
-    setOpenDays({ [i]: true });
-    pendingDay.current = i;
-    setTimeout(() => { if (pendingDay.current === i) scrollToDay(i); }, 250);
-  }, [scrollToDay]);
 
   // Live server price for the chosen variant (2 adults, undated quote).
   useEffect(() => {
@@ -604,8 +408,9 @@ export default function PackageDetailScreen() {
     (async () => {
       try {
         const res: any = await holidayPackagesAPI.calculatePrice({
-          packageId: pkg._id, variantName, adults, children: 0, infants: 0,
+          packageId: pkg._id, variantName, variantId: variantId || undefined, adults, children: 0, infants: 0,
           travelDate: pickedDate || undefined,
+          customizations: JSON.parse(customKey) || undefined,
         });
         if (alive) setLive(res?.data || null);
       } catch {
@@ -615,116 +420,7 @@ export default function PackageDetailScreen() {
       }
     })();
     return () => { alive = false; };
-  }, [pkg, variantName, adults, pickedDate]);
-
-  // Community Q&A. Two things matter here:
-  //  * the route is /questions/by-destination — the plain /questions route
-  //    silently drops a `destination` param and returns an unfiltered list.
-  //  * do NOT use primaryDestination: on some imports it holds the DEPARTURE
-  //    city (Delhi for a Manali package). Derive the route from destinations[],
-  //    strip the origin, and send the whole route as `destinations` so the
-  //    server can widen its match beyond the first city.
-  useEffect(() => {
-    if (!pkg) return;
-    const cities = routeCities(pkg);
-    if (!cities.length) return;
-    let alive = true;
-    const qs = `destination=${encodeURIComponent(cities[0])}` +
-      `&destinations=${encodeURIComponent(cities.join(','))}&limit=4`;
-    makeAPICall(`/questions/by-destination?${qs}`)
-      .then((res: any) => {
-        if (!alive) return;
-        // The endpoint tops its pool up with a fuzzy text search when exact
-        // tripContext matches under-fill, so it can surface questions about
-        // other places entirely. Keep only those that actually name a city on
-        // this route. The web does the same, but its filter lives in a sibling
-        // component, so porting the panel alone inherits the loose results.
-        const list = (res?.data || []).filter((q: any) => {
-          const hay = [q?.title, q?.description, ...(Array.isArray(q?.tags) ? q.tags : [])]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
-          return cities.some((c) => hay.includes(c.split(',')[0].trim().toLowerCase()));
-        });
-        // The pool for many places is seeded persona questions ("…a Chennai
-        // Carnatic music enthusiast…") that read as fake on a product page:
-        // keep short practical ones, at most two.
-        const plain = list.filter((q: any) => {
-          const t = String(q?.title || '');
-          return t.length <= 80 && !/enthusiast|as an nri|my parents|metro/i.test(t);
-        });
-        setQuestions(plain.slice(0, 2));
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [pkg]);
-
-  // Destination highlight photos. The package's destinations[] carry no image
-  // field, so resolve one per city through the same place-images service the
-  // gallery backfill uses.
-  useEffect(() => {
-    if (!pkg) return;
-    const ds = (pkg.destinations || []).filter((d) => d.name || d.city);
-    if (!ds.length) return;
-    let alive = true;
-    (async () => {
-      for (const d of ds) {
-        if (!alive) return;
-        const key = d.name || d.city!;
-        try {
-          const res: any = await destinationAPI.getPlaceImages(key, d.country || '', 1);
-          const first = (res?.data || res?.images || [])[0];
-          const url = first?.url || first?.imageUrl || (typeof first === 'string' ? first : null);
-          if (url && alive) {
-            setDestImages((m) => ({ ...m, [key]: normalizeImageUrl(url) }));
-          }
-        } catch {
-          // A city without a photo just renders its gradient placeholder.
-        }
-      }
-    })();
-    return () => { alive = false; };
-  }, [pkg]);
-
-  // "In-depth experience" — traveller Shorts. Mirrors the web rail: TWO queries
-  // ("<place> travel" and "<place> <city> tourist places"), merged, deduped by
-  // video id, then ranked by how well the title/channel match the destination.
-  // /youtube/search is a free-text search — unrelated to /destinations/videos,
-  // which wants a destination id.
-  useEffect(() => {
-    if (!pkg) return;
-    const placeName = pkg.primaryDestination || routeCities(pkg)[0] || '';
-    const city = pkg.destinations?.[0]?.city || placeName;
-    if (!placeName) return;
-
-    // The web trims the place name to its first clause, max four words, before
-    // searching — long titles otherwise return nothing.
-    const head = placeName.split(/[–—\-|:&,(]/)[0].trim().split(/\s+/).slice(0, 4).join(' ');
-    const name = head || placeName;
-    const queries = [`${name} travel`, [name, city].filter(Boolean).join(' ') + ' tourist places']
-      .filter((q, i, arr) => q && arr.indexOf(q) === i);
-
-    let alive = true;
-    Promise.all(
-      queries.map((q) => videosAPI.search({ q, max: 18, shorts: 1 }).catch(() => null)),
-    )
-      .then((resList: any[]) => {
-        if (!alive) return;
-        const seen = new Set<string>();
-        const all: any[] = [];
-        for (const res of resList) {
-          for (const v of res?.results || res?.data || []) {
-            const id = v?.id || v?.videoId;
-            if (!id || seen.has(id)) continue;
-            seen.add(id);
-            all.push({ ...v, id });
-          }
-        }
-        setShorts(rankShorts(placeName, city, all).slice(0, 12));
-      })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [pkg]);
+  }, [pkg, variantName, variantId, adults, pickedDate, customKey]);
 
   // "You may also like" — packages sharing this one's primary destination.
   useEffect(() => {
@@ -789,73 +485,23 @@ export default function PackageDetailScreen() {
     return () => { alive = false; };
   }, [pkg]);
 
-  // Sticky section tabs, mirroring the web's SectionTabs. Each section
-  // registers its y-offset via onLayout; tapping a tab scrolls the main list
-  // there, and scrolling lights up whichever section is currently under the
-  // bar. The web locks its scroll-spy during a programmatic scroll for the
-  // same reason we do here: otherwise every tab flashes on the way past.
+  // The compact top bar shows once the big photo has scrolled away.
   const scrollRef = useRef<ScrollView>(null);
-  const sectionY = useRef<Record<string, number>>({});
-  const spyLocked = useRef(false);
-  const [activeSection, setActiveSection] = useState('itinerary');
-
-  const registerSection = useCallback(
-    (id: string) => (e: any) => {
-      sectionY.current[id] = e.nativeEvent.layout.y;
-    },
-    [],
-  );
-
-  const goToSection = useCallback((id: string) => {
-    const y = sectionY.current[id];
-    if (y == null) return;
-    setActiveSection(id);
-    spyLocked.current = true;
-    // Land the section's title just below the sticky tab bar, not under it.
-    scrollRef.current?.scrollTo({ y: Math.max(0, y - tabBarH.current - 8), animated: true });
-    setTimeout(() => { spyLocked.current = false; }, 700);
-  }, []);
-
-  const [showTabs, setShowTabs] = useState(false);
-
+  const heroH = useRef(260);
+  const knowY = useRef(0);
+  const [showBar, setShowBar] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const [knowOpen, setKnowOpen] = useState<string | null>(null);
+  const routeLegs = useRouteLegs(knowOpen === 'map' ? pkg?._id : undefined, (pkg?.destinations || []).length);
   const onMainScroll = useCallback((e: any) => {
-    const raw = e.nativeEvent.contentOffset.y;
-    // Only reveal the bar once the hero has scrolled away, otherwise it would
-    // sit over the carousel from the moment the screen opens.
-    const firstY = sectionY.current[SECTION_TABS[0].id];
-    setShowTabs(firstY != null && raw > firstY - 120);
-    // Pinned once the card's own pills have scrolled under the tabs, until the
-    // last day leaves; the day shown is the last one whose top has passed.
-    const under = raw + tabBarH.current;
-    const pin = itinH.current > 0 && under > itinY.current + 70 && under < itinY.current + itinH.current - 160;
-    setPinDays((prev) => (prev === pin ? prev : pin));
-    if (pin && pendingDay.current == null) {
-      let day = 0;
-      Object.entries(dayY.current).forEach(([k, v]) => {
-        if (itinY.current + v <= under + 60) day = Math.max(day, Number(k));
-      });
-      setActiveDay((prev) => (prev === day ? prev : day));
-    }
-    if (spyLocked.current) return;
-    // The section whose top sits nearest above the tab bar. Sections are not
-    // laid out in tab order (the gallery comes before the inclusions), so the
-    // furthest one passed wins, not the last tab passed.
-    const y = raw + tabBarH.current + 40;
-    let current = SECTION_TABS[0].id;
-    let best = -Infinity;
-    for (const t of SECTION_TABS) {
-      const sy = sectionY.current[t.id];
-      if (sy != null && sy <= y && sy > best) { best = sy; current = t.id; }
-    }
-    setActiveSection((prev) => (prev === current ? prev : current));
+    const on = e.nativeEvent.contentOffset.y > heroH.current - 64;
+    setShowBar((prev) => (prev === on ? prev : on));
   }, []);
 
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={packageColors.primary[500]} />
-        </View>
+        <DetailSkeleton />
       </SafeAreaView>
     );
   }
@@ -874,12 +520,11 @@ export default function PackageDetailScreen() {
 
   // category can be a String[] (server model) or a plain string — never call
   // .toUpperCase() on it directly or the whole screen crashes to a blank page.
-  const categoryLabel = Array.isArray(pkg.category) ? pkg.category[0] : pkg.category;
   // Keep only images that actually carry a url, primary first — an entry with
   // no url renders as a blank gradient slide otherwise. If none qualify, show a
   // single gradient placeholder slide.
   const withUrl = (pkg.images || [])
-    .filter((i) => i?.url)
+    .filter((i) => i?.url && !isBlockedPhoto(i.url, pkg._id))
     .map((i) => ({ ...i, url: normalizeImageUrl(i.url) }));
   const orderedImages = [
     ...withUrl.filter((i) => i.isPrimary),
@@ -898,7 +543,7 @@ export default function PackageDetailScreen() {
   const days = pkg.duration?.days || 0;
   const nights = pkg.duration?.nights || Math.max(0, days - 1);
   const price = pkg.pricing?.startingFrom || 0;
-  const selectedVariant = (pkg.variants || []).find((v) => v.name === variantName) || null;
+  const selectedVariant = (pkg.variants || []).find((v) => (variantId ? v._id === variantId : v.name === variantName)) || null;
   // Hotel sheet: fill the nights and room from the itinerary days that name
   // this hotel, so the sheet says "2 nights · Day 1, 2" from real data.
   const openHotel = (h: PkgHotel, category?: string) => {
@@ -921,84 +566,13 @@ export default function PackageDetailScreen() {
   // the (rare) package-level array. Dedupe by name+city: the same property
   // repeats across nights.
   const reach = pkg.reachability;
-  const qaDestination = routeCities(pkg)[0] || '';
-
-
-  // Every itinerary stop that carries coordinates, in trip order — drives the
-  // route map. Falls back to the package destinations when activities have none.
-  const routeStops: { title: string; lat: number; lng: number; city?: string }[] = (() => {
-    const stops: { title: string; lat: number; lng: number; city?: string }[] = [];
-    for (const d of pkg.itinerary || []) {
-      for (const a of d.activities || []) {
-        const pd: any = typeof a === 'object' ? (a as any)?.placeDetails : null;
-        if (pd?.lat != null && pd?.lng != null) {
-          stops.push({ title: itemLabel(a), lat: Number(pd.lat), lng: Number(pd.lng), city: pd.city });
-        }
-      }
-    }
-    if (stops.length) return stops;
-    return (pkg.destinations || [])
-      .filter((d) => d.coordinates?.lat != null && d.coordinates?.lng != null)
-      .map((d) => ({
-        title: d.name || d.city || 'Stop',
-        lat: Number(d.coordinates!.lat),
-        lng: Number(d.coordinates!.lng),
-        city: d.city,
-      }));
-  })();
-
-  // Fit the map to every stop with a little padding.
-  // The map plots the trip's destinations in order, as the web does; the
-  // itinerary's own places only when no destination carries coordinates.
-  const mapStops: RouteStop[] = (() => {
-    const dests = [...(pkg.destinations || [])]
-      .filter((d: any) => d.coordinates?.lat != null && d.coordinates?.lng != null)
-      .sort((a: any, b: any) => (a.order || 0) - (b.order || 0))
-      .map((d: any) => ({
-        name: d.name || d.city || 'Stop', city: d.city, nights: d.nightsHere,
-        lat: Number(d.coordinates.lat), lng: Number(d.coordinates.lng),
-      }));
-    return dests.length ? dests : routeStops.map((r) => ({ name: r.title, city: r.city, lat: r.lat, lng: r.lng }));
-  })();
-
-  const nextDeps = (() => {
-    if (pkg.packageType !== 'fixed') return [] as { iso: string; day: string; mon: string; left: number | null }[];
-    return ((pkg as any).departures || [])
-      .filter((d: any) => d?.status !== 'closed' && d?.status !== 'cancelled' && new Date(d?.startDate).getTime() > Date.now())
-      .sort((a: any, b: any) => +new Date(a.startDate) - +new Date(b.startDate))
-      .slice(0, 6)
-      .map((d: any) => {
-        const dt = new Date(d.startDate);
-        const left = Number(d.availableSlots ?? 0) - Number(d.bookedSlots ?? 0);
-        return {
-          iso: dt.toISOString().slice(0, 10),
-          day: dt.toLocaleDateString('en-IN', { day: 'numeric' }),
-          mon: dt.toLocaleDateString('en-IN', { month: 'short', weekday: 'short' }),
-          left: left > 0 && left <= 10 ? left : null,
-        };
-      });
-  })();
-
-  // Social-proof line from stats, like the web TrustStrip.
-  const socialProof = (() => {
-    const parts: string[] = [];
-    const views = pkg.stats?.viewCount || 0;
-    const booked = pkg.stats?.totalBookings || 0;
-    if (views > 0) parts.push(`${views.toLocaleString('en-IN')} people viewed this`);
-    if (booked > 0) parts.push(`${booked.toLocaleString('en-IN')} booked`);
-    return parts.join(' · ');
-  })();
-
   // Cheapest / dearest across bookable variants — drives the "Best value" badge,
   // the "+₹N" delta and the price-spread bar, like the web comparison table.
   const bookablePrices = (pkg.variants || [])
     .filter((v) => !v.pricing?.isOnRequest)
     .map((v) => variantPrice(v))
     .filter((n) => n > 0);
-  const single = (pkg.variants || []).length === 1;
   const cheapestPrice = bookablePrices.length ? Math.min(...bookablePrices) : 0;
-  const dearestPrice = bookablePrices.length ? Math.max(...bookablePrices) : 0;
-  const spread = dearestPrice - cheapestPrice;
 
   // Show the chosen variant's per-person price (else the "from" price).
   const ctaPrice = selectedVariant && !selectedVariant.pricing?.isOnRequest
@@ -1007,55 +581,294 @@ export default function PackageDetailScreen() {
   const mrp = pkg.pricing?.mrp;
   const off = mrp && mrp > ctaPrice ? Math.round(((mrp - ctaPrice) / mrp) * 100) : 0;
 
-  // What the same trip costs booked yourself. These are real per-night / per-day
-  // rupee estimates (the web's DIY_COSTS table), NOT a multiplier on the package
-  // price — deriving them from the price would make the saving circular.
-  const diy = (() => {
-    if (!selectedVariant || ctaPrice <= 0) return null;
-    const d = nights + 1;
-    const cat = selectedVariant.hotelCategory || 'standard';
-    const plan = selectedVariant.mealPlan || 'MAP';
+  // ---- Values for the page layout ----
+  const photoUrls = images.map((i) => i.url).filter(Boolean) as string[];
+  const openPhotos = (index: number) => {
+    if (photoUrls.length) setViewer({ images: photoUrls, index: Math.min(index, photoUrls.length - 1) });
+  };
+  // Up to four more photos under the big one; the last shows "+N" for the rest.
+  const thumbs = photoUrls.slice(1, 5);
+  const morePhotos = Math.max(0, photoUrls.length - 5);
 
-    const hotelTotal = (DIY_COSTS.hotel[cat] ?? DIY_COSTS.hotel.standard) * nights;
-    // Note: EP is 0, so `||` promotes it to MAP — replicating the web's
-    // behaviour rather than silently diverging from it.
-    const mealsTotal = (DIY_COSTS.meals[plan] || DIY_COSTS.meals.MAP) * d;
-    const legs = (pkg.itinerary || []).filter((x: any) => x?.transport?.mode).length;
-    const transportTotal = legs * DIY_COSTS.transportDefault;
-    const sightseeingTotal = DIY_COSTS.sightseeing * d;
-    const guideTotal = DIY_COSTS.guide * d;
-    const activitiesTotal = (pkg.itinerary || []).reduce((sum: number, day: any) => {
-      return sum + (day.activities || [])
-        .filter((a: any) => a?.isIncluded)
-        .reduce((s: number, a: any) => s + (a.estimatedCost || DIY_COSTS.activityDefault), 0);
-    }, 0);
-    const bookingHassle = DIY_COSTS.bookingHassle;
+  // Category chips. "Holiday Package" is on every trip, so it says nothing.
+  const tags = (Array.isArray(pkg.category) ? pkg.category : pkg.category ? [pkg.category] : [])
+    .filter((c) => c && !/^holiday package$/i.test(c))
+    .slice(0, 2);
 
-    const total = hotelTotal + mealsTotal + transportTotal + sightseeingTotal +
-      guideTotal + activitiesTotal + bookingHassle;
-    const savings = total - ctaPrice;
-    const savingsPercent = Math.round((savings / total) * 100);
-
-    // Hide entirely when the comparison would mislead — a non-INR variant or an
-    // implausible >=90% saving (the web added this after a USD variant claimed
-    // a 99% saving against a rupee DIY total).
-    if (savings <= 0 || savingsPercent >= 90) return null;
-
-    return {
-      rows: [
-        { icon: 'bed-outline', label: `${cat} hotel (${nights} night${nights === 1 ? '' : 's'})`, value: hotelTotal },
-        { icon: 'restaurant-outline', label: `Meals — ${plan} (${d} days)`, value: mealsTotal },
-        { icon: 'car-outline', label: `Transport (${legs} leg${legs === 1 ? '' : 's'})`, value: transportTotal },
-        { icon: 'camera-outline', label: `Sightseeing (${d} days)`, value: sightseeingTotal },
-        { icon: 'person-outline', label: 'Local guide', value: guideTotal },
-        { icon: 'compass-outline', label: 'Activities & experiences', value: activitiesTotal },
-        { icon: 'time-outline', label: 'Booking & planning time', value: bookingHassle, handled: true },
-      ],
-      total,
-      savings,
-      savingsPercent,
-    };
+  // "1N Thimphu · 1N Punakha · 2N Paro · from Bagdogra"
+  const routeLine = (() => {
+    const ds = [...(pkg.destinations || [])]
+      .sort((a: any, b: any) => (a.order || 0) - (b.order || 0))
+      .filter((d) => d.city || d.name);
+    // Night counts only when they add up to the trip's nights; some operators
+    // leave every stop at 1N, which would contradict the 6N chip above.
+    const sum = ds.reduce((n, d) => n + (d.nightsHere ?? 0), 0);
+    const exact = sum > 0 && sum === nights;
+    const stops = ds
+      .filter((d) => !exact || (d.nightsHere ?? 0) > 0)
+      .map((d) => (exact ? `${d.nightsHere}N ${d.city || d.name}` : (d.city || d.name)!))
+      .filter((c, i, arr) => arr.indexOf(c) === i);
+    const start = (pkg as any).startPoint as string | undefined;
+    const parts = stops.length ? stops : dest ? [dest] : [];
+    if (start && !parts.some((p) => p.toLowerCase().endsWith(start.toLowerCase()))) parts.push(`from ${start}`);
+    return parts.join(' · ');
   })();
+  const about = (pkg.shortDescription || pkg.description || '').trim();
+
+  // The icon row, read off the package's own inclusions list.
+  const included = (() => {
+    const inc = (pkg.inclusions || []).join(' \n ');
+    const out: { icon: string; label: string }[] = [];
+    const hasHotels = /hotel|accommodation|\bstay|resort|room|houseboat|camp|homestay/i.test(inc) ||
+      (pkg.variants || []).some((v) => (v.hotels || []).length > 0 || v.hotelCategory);
+    if (hasHotels) out.push({ icon: 'bed-outline', label: 'Hotels' });
+    const b = /breakfast/i.test(inc); const l = /lunch/i.test(inc); const dn = /dinner/i.test(inc);
+    if (b && l && dn) out.push({ icon: 'restaurant-outline', label: 'All meals' });
+    else if (b && dn) out.push({ icon: 'restaurant-outline', label: 'Breakfast & dinner' });
+    else if (b) out.push({ icon: 'restaurant-outline', label: 'Breakfast' });
+    else if (/meal/i.test(inc)) out.push({ icon: 'restaurant-outline', label: 'Meals' });
+    if (/flight|airfare|air fare/i.test(inc)) out.push({ icon: 'airplane-outline', label: 'Flights' });
+    if (/transfer|transport|\bcab\b|\bcar\b|vehicle|coach|\bbus\b|pick-?up|drive/i.test(inc)) out.push({ icon: 'car-outline', label: 'Transfers' });
+    if (/guide|escort|tour manager/i.test(inc)) out.push({ icon: 'person-outline', label: 'Guide' });
+    if (/sightseeing/i.test(inc)) out.push({ icon: 'camera-outline', label: 'Sightseeing' });
+    if (/permit|\bsdf\b|visa|entry fee|entrance|development fee/i.test(inc)) out.push({ icon: 'document-text-outline', label: 'Permits & fees' });
+    if (/activit|cruise|safari|trek|rafting|show|ride/i.test(inc)) out.push({ icon: 'compass-outline', label: 'Activities' });
+    return out.slice(0, 5);
+  })();
+
+  // The chosen option (or the only one) drives the hotel list.
+  const stayVariant = selectedVariant || (pkg.variants || [])[0] || null;
+  const stayHotels = hotelsByCity(stayVariant?.hotels);
+  const stayMeals = stayVariant?.mealPlan ? MEAL_LABEL[stayVariant.mealPlan] || stayVariant.mealPlan : '';
+
+  // Bookable departures (fixed-date trips), and helpers for the picked one.
+  const deps = upcomingDepartures(pkg);
+  const shortDate = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  // A fixed-date trip with no open departure can't be booked online yet.
+  const noDates = pkg.packageType === 'fixed' && deps.length === 0;
+
+  // The trip's stops in order, for the route map row.
+  const mapStops: RouteStop[] = [...(pkg.destinations || [])]
+    .filter((d: any) => d.coordinates?.lat != null && d.coordinates?.lng != null)
+    .sort((a: any, b: any) => (a.order || 0) - (b.order || 0))
+    .map((d: any) => ({
+      name: d.name || d.city || 'Stop', city: d.city, nights: d.nightsHere,
+      lat: Number(d.coordinates.lat), lng: Number(d.coordinates.lng),
+    }));
+  const routeCities = mapStops.map((m) => m.city || m.name).filter((c, i, arr) => c && arr.indexOf(c) === i);
+  // Videos are about where the trip goes. primaryDestination is sometimes the
+  // departure city ("…from Delhi"), so drop day one's starting point, as the
+  // web's package page does.
+  const videoPlace = (() => {
+    const cities = ((pkg.destinations || []) as any[])
+      .map((d) => d.city || d.name).filter(Boolean)
+      .filter((c: string, i: number, arr: string[]) => arr.findIndex((x) => x.toLowerCase() === c.toLowerCase()) === i);
+    const firstLeg = String((pkg.itinerary?.[0] as any)?.destination || '');
+    const parts = firstLeg.split(/→|->| to /i);
+    const origin = parts.length > 1 ? parts[0].trim().toLowerCase() : null;
+    const away = cities.filter((c: string) => cities.length < 2 || !origin || c.toLowerCase() !== origin);
+    return (away[0] || cities[0] || pkg.primaryDestination || '') as string;
+  })();
+  const realTripPhotos = (pkg.tripGallery || []).filter((g: any) => (g?.url || g?.imageUrl) && !isBlockedPhoto(g.url || g.imageUrl, pkg._id));
+
+  // Good to know rows. Each one only when the package has the data.
+  const rules = [...(pkg.cancellationPolicy?.rules || [])].sort((x, y) => y.daysBeforeTravel - x.daysBeforeTravel);
+  const notes = [...(((pkg as any).goodToKnow || []) as any[])].sort((a, b) => (b.isImportant ? 1 : 0) - (a.isImportant ? 1 : 0));
+  const startPoint = (pkg as any).startPoint as string | undefined;
+  const endPoint = (pkg as any).endPoint as string | undefined;
+  const know: { id: string; icon: string; title: string; sub?: string; body: React.ReactNode }[] = [];
+  if ((pkg.inclusions || []).length || (pkg.exclusions || []).length) {
+    const ni = (pkg.inclusions || []).length; const ne = (pkg.exclusions || []).length;
+    know.push({
+      id: 'included', icon: 'checkmark-circle-outline', title: "What's included",
+      sub: [ni ? `${ni} included` : '', ne ? `${ne} not included` : ''].filter(Boolean).join(' · '),
+      body: (
+        <View style={{ gap: 8 }}>
+          {(pkg.inclusions || []).map((t, i) => (
+            <View key={`i${i}`} style={ns.knowLine}>
+              <Ionicons name="checkmark" size={15} color="#059669" style={{ marginTop: 1 }} />
+              <Text style={[ns.knowText, { color: themeColors.text }]}>{t}</Text>
+            </View>
+          ))}
+          {ne ? <Text style={[ns.knowHead, { color: themeColors.textSecondary }]}>NOT INCLUDED</Text> : null}
+          {(pkg.exclusions || []).map((t, i) => (
+            <View key={`e${i}`} style={ns.knowLine}>
+              <Ionicons name="close" size={15} color="#dc2626" style={{ marginTop: 1 }} />
+              <Text style={[ns.knowText, { color: themeColors.textSecondary }]}>{t}</Text>
+            </View>
+          ))}
+        </View>
+      ),
+    });
+  }
+  if (notes.length) {
+    know.push({
+      id: 'notes', icon: 'information-circle-outline', title: 'Before you book',
+      sub: notes[0]?.title,
+      body: (
+        <View style={{ gap: 12 }}>
+          {notes.map((g, i) => (
+            <View key={g._id || i}>
+              <Text style={[ns.knowText, { color: themeColors.text, fontWeight: fontWeight.bold }]}>
+                {g.isImportant ? '● ' : ''}{g.title}
+              </Text>
+              {g.detail ? <Text style={[ns.knowText, { color: themeColors.textSecondary, marginTop: 2 }]}>{g.detail}</Text> : null}
+            </View>
+          ))}
+        </View>
+      ),
+    });
+  }
+  if (rules.length || pkg.cancellationPolicy?.description) {
+    const full = rules.find((r) => r.refundPercent >= 100 && r.daysBeforeTravel > 0);
+    // With a date picked: the best refund someone booking TODAY still gets,
+    // never a cut-off that has already passed.
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const cutoff = (r: { daysBeforeTravel: number }) =>
+      new Date(new Date(`${pickedDate}T00:00:00`).getTime() - r.daysBeforeTravel * 86400000);
+    const nowRule = pickedDate ? rules.find((r) => r.daysBeforeTravel > 0 && r.refundPercent > 0 && cutoff(r) >= today) : undefined;
+    const pickedSub = !pickedDate ? null
+      : nowRule
+        ? nowRule.refundPercent >= 100
+          ? `Free cancellation until ${shortDate(cutoff(nowRule))}`
+          : `${nowRule.refundPercent}% refund if cancelled by ${shortDate(cutoff(nowRule))}`
+        : 'No refund for this date once booked';
+    know.push({
+      id: 'cancel', icon: 'shield-checkmark-outline', title: 'Cancellation',
+      sub: pickedSub
+        || (full ? `Full refund up to ${full.daysBeforeTravel} days before` : pkg.cancellationPolicy?.description || undefined),
+      body: (
+        <View style={{ gap: 8 }}>
+          {rules.map((r, i, arr) => {
+            const prev = arr[i - 1]?.daysBeforeTravel;
+            const band = i === 0
+              ? `${r.daysBeforeTravel}+ days before travel`
+              : r.daysBeforeTravel > 0
+                ? `${r.daysBeforeTravel}–${prev - 1} days before travel`
+                : `Under ${prev} days before travel`;
+            const c = r.refundPercent >= 100 ? '#059669' : r.refundPercent > 0 ? '#d97706' : '#dc2626';
+            const passed = !!pickedDate && r.daysBeforeTravel > 0 && cutoff(r) < today;
+            const until = pickedDate && r.daysBeforeTravel > 0
+              ? `${passed ? 'Passed · ' : 'Cancel by '}${shortDate(cutoff(r))}`
+              : null;
+            return (
+              <View key={i} style={[styles.refundRow, passed && { opacity: 0.4 }]}>
+                <View style={[styles.refundDot, { backgroundColor: c }]} />
+                <Text style={[styles.refundText, { color: themeColors.textSecondary }]}>{until || band}</Text>
+                <Text style={[styles.refundPct, { color: c }]}>{r.refundPercent}% refund</Text>
+              </View>
+            );
+          })}
+          {pkg.cancellationPolicy?.description ? (
+            <Text style={[ns.knowText, { color: themeColors.textSecondary }]}>{pkg.cancellationPolicy.description}</Text>
+          ) : null}
+        </View>
+      ),
+    });
+  }
+  if ((reach && (reach.allInFrom || reach.flightEstimate)) || startPoint) {
+    know.push({
+      id: 'reach', icon: 'airplane-outline', title: 'Getting there',
+      sub: reach?.origin?.city && reach?.gateway
+        ? `${reach.origin.city} → ${reach.gateway}`
+        : startPoint ? `Starts in ${startPoint}${endPoint && endPoint !== startPoint ? `, ends in ${endPoint}` : ''}` : undefined,
+      body: (
+        <View style={{ gap: 6 }}>
+          {startPoint ? (
+            <Text style={[ns.knowText, { color: themeColors.text }]}>
+              The trip starts in {startPoint}{endPoint ? ` and ends in ${endPoint}` : ''}.
+            </Text>
+          ) : null}
+          {reach?.flightEstimate ? (
+            <View style={styles.refundRow}>
+              <Text style={[styles.refundText, { color: themeColors.textSecondary }]}>
+                Flights from {reach.origin?.city || 'your city'} (estimate)
+              </Text>
+              <Text style={[styles.refundPct, { color: themeColors.text }]}>₹{Number(reach.flightEstimate).toLocaleString('en-IN')}</Text>
+            </View>
+          ) : null}
+          {reach?.allInFrom ? (
+            <View style={styles.refundRow}>
+              <Text style={[styles.refundText, { color: themeColors.textSecondary }]}>Trip + flights from</Text>
+              <Text style={[styles.refundPct, { color: themeColors.text }]}>₹{Number(reach.allInFrom).toLocaleString('en-IN')}</Text>
+            </View>
+          ) : null}
+          {reach?.flightEstimate || reach?.allInFrom ? (
+            <Text style={[ns.knowText, { color: themeColors.textTertiary }]}>Flights are booked separately — this is an estimate.</Text>
+          ) : null}
+        </View>
+      ),
+    });
+  }
+  if (pkg.availability?.advanceBookingDays || (pkg.festivalDates || []).length > 0) {
+    const fests = (pkg.festivalDates || []).slice(0, 5);
+    know.push({
+      id: 'when', icon: 'calendar-outline', title: 'When to go',
+      sub: pkg.availability?.advanceBookingDays
+        ? `Book at least ${pkg.availability.advanceBookingDays} days ahead`
+        : `${fests.length} festival${fests.length === 1 ? '' : 's'} on this route`,
+      body: (
+        <View style={{ gap: 8 }}>
+          {pkg.availability?.advanceBookingDays ? (
+            <Text style={[ns.knowText, { color: themeColors.text }]}>
+              Book at least {pkg.availability.advanceBookingDays} days ahead — hotels and permits are arranged in advance.
+            </Text>
+          ) : null}
+          {fests.map((f, i) => (
+            <View key={i} style={ns.knowLine}>
+              <Text style={[ns.knowText, { color: themeColors.text, fontWeight: fontWeight.bold, width: 56 }]}>
+                {fmtFestDay(f.startDate)} {fmtFestMonth(f.startDate)}
+              </Text>
+              <Text style={[ns.knowText, { color: themeColors.textSecondary, flex: 1 }]}>
+                {f.name}{f.place ? ` · ${f.place}` : ''}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ),
+    });
+  }
+  if (faq.length) {
+    know.push({
+      id: 'faq', icon: 'help-circle-outline', title: 'Questions & answers',
+      sub: faq[0]?.q,
+      body: (
+        <View style={{ gap: 12 }}>
+          {faq.map((f) => (
+            <View key={f.q}>
+              <Text style={[ns.knowText, { color: themeColors.text, fontWeight: fontWeight.bold }]}>{f.q}</Text>
+              <Text style={[ns.knowText, { color: themeColors.textSecondary, marginTop: 2 }]}>{f.a}</Text>
+            </View>
+          ))}
+        </View>
+      ),
+    });
+  }
+
+  // The party's total from the same server quote checkout uses (taxes,
+  // fees and the picked date included), so checkout holds no surprise.
+  const partyTotal = (() => {
+    const fin = Number(live?.display?.finalPrice ?? live?.finalPrice ?? 0);
+    return fin > 0 && !selectedVariant?.pricing?.isOnRequest ? Math.round(fin) : 0;
+  })();
+  const taxLine = (() => {
+    if (!partyTotal) return '';
+    const who = pkg.pricing?.perPerson === false ? 'total' : `for ${adults}`;
+    return `₹${partyTotal.toLocaleString('en-IN')} ${who} incl. taxes`;
+  })();
+  // Added meals/activities the server priced (before tax).
+  const extrasTotal = Math.round(Number(live?.customizationSurcharge) || 0);
+  // The party's total is the headline when "For 2" is picked, or once
+  // extras are added (they're priced for the party, not per head).
+  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && (forParty || extrasTotal > 0);
+
+  // Tapping the "included" icons opens that row and brings it into view.
+  const openKnow = (id: string) => {
+    setKnowOpen(id);
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({ y: Math.max(0, knowY.current - 70), animated: true });
+    }, 60);
+  };
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
@@ -1072,8 +885,9 @@ export default function PackageDetailScreen() {
         onScroll={onMainScroll}
         scrollEventThrottle={32}
       >
-        {/* Image carousel */}
-        <View style={styles.carousel}>
+        {/* Big photo: swipe for more, tap for full screen. Back, share and
+            save sit on it and scroll away with it; the compact bar takes over. */}
+        <View style={ns.hero} onLayout={(e) => { heroH.current = e.nativeEvent.layout.height; }}>
           <ScrollView
             horizontal
             pagingEnabled
@@ -1086,1341 +900,410 @@ export default function PackageDetailScreen() {
               img.url ? (
                 <Pressable
                   key={idx}
-                  onPress={() => setViewer({ images: images.map((i) => i.url).filter(Boolean) as string[], index: idx })}
+                  onPress={() => openPhotos(idx)}
                   accessibilityRole="imagebutton"
                   accessibilityLabel={`Photo ${idx + 1} of ${images.length}, open full screen`}
                 >
-                  <Image
-                    source={{ uri: img.url }}
-                    style={styles.carouselImage}
-                    contentFit="cover"
-                    transition={200}
-                    cachePolicy="memory-disk"
-                  />
+                  <Image source={{ uri: img.url }} style={ns.heroImg} contentFit="cover" transition={200} cachePolicy="memory-disk" />
                 </Pressable>
               ) : (
-                <LinearGradient
-                  key={idx}
-                  colors={[packageColors.primary[300], packageColors.primary[700]]}
-                  style={styles.carouselImage}
-                />
+                <LinearGradient key={idx} colors={[packageColors.primary[300], packageColors.primary[700]]} style={ns.heroImg} />
               ),
             )}
           </ScrollView>
-          {images.length > 1 ? (
-            <View style={styles.dots}>
-              {images.map((_, i) => (
-                <View
-                  key={i}
-                  style={[styles.dot, i === activeImageIdx && styles.dotActive]}
-                />
-              ))}
-            </View>
-          ) : null}
-              {/* Save and share, over the photo's top-right corner (web parity);
-                  they scroll away with the photo. */}
-          <View style={[styles.fabRight, { top: spacing.sm }]}>
+          <View style={ns.heroTop} pointerEvents="box-none">
+            {!fromDarshana ? (
+              <Pressable
+                onPress={goBackToPackages}
+                style={({ pressed }) => [ns.roundBtn, pressed && { opacity: 0.7 }]}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Ionicons name="chevron-back" size={21} color="#111827" />
+              </Pressable>
+            ) : null}
+            <View style={{ flex: 1 }} pointerEvents="none" />
             <Pressable
-              onPress={sharePackage}
-              style={({ pressed }) => [styles.fabRound, pressed && { opacity: 0.7 }]}
+              onPress={() => setMoreOpen(true)}
+              style={({ pressed }) => [ns.roundBtn, pressed && { opacity: 0.7 }]}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel="Share this package"
+              accessibilityLabel="Share and more options"
             >
-              <Ionicons name="share-social-outline" size={19} color="#fff" />
+              <Ionicons name="share-social-outline" size={19} color="#111827" />
             </Pressable>
             <Pressable
               onPress={toggleSaved}
-              style={({ pressed }) => [styles.fabRound, pressed && { opacity: 0.7 }]}
+              style={({ pressed }) => [ns.roundBtn, pressed && { opacity: 0.7 }]}
               hitSlop={8}
               accessibilityRole="button"
               accessibilityLabel={saved ? 'Remove from wishlist' : 'Save to wishlist'}
             >
-              <Ionicons name={saved ? 'heart' : 'heart-outline'} size={20} color={saved ? '#f43f5e' : '#fff'} />
+              <Ionicons name={saved ? 'heart' : 'heart-outline'} size={20} color={saved ? '#f43f5e' : '#111827'} />
             </Pressable>
           </View>
-          {/* Photo counter — the web's "View Photos" pill is hover-only, so it
-              never appears on touch. Show the count instead. */}
-          {images.length > 1 && images[0].url ? (
+          {photoUrls.length > 1 ? (
             <Pressable
-              onPress={() => setViewer({ images: images.map((i) => i.url).filter(Boolean) as string[], index: activeImageIdx })}
-              style={styles.photoCount}
+              onPress={() => openPhotos(activeImageIdx)}
+              style={[ns.photoPill, thumbs.length > 0 && { bottom: 42 }]}
               hitSlop={8}
               accessibilityRole="button"
-              accessibilityLabel={`See all ${images.length} photos`}
+              accessibilityLabel={`See all ${photoUrls.length} photos`}
             >
-              <Ionicons name="expand-outline" size={12} color="#374151" />
-              <Text style={styles.photoCountText}>{activeImageIdx + 1}/{images.length} · See all</Text>
+              <Text style={ns.photoPillText}>{activeImageIdx + 1} / {photoUrls.length} photos</Text>
             </Pressable>
           ) : null}
         </View>
 
-        {/* Header info */}
-        <View style={[styles.headerSection, { backgroundColor: themeColors.surface }]}>
-          {categoryLabel ? (
-            <Badge label={categoryLabel.toUpperCase()} variant="primary" size="sm" />
-          ) : null}
-          <Text style={[styles.title, { color: themeColors.text }]}>{pkg.title}</Text>
-          {dest ? (
-            <View style={styles.metaRow}>
-              <Ionicons name="location-outline" size={15} color={themeColors.textSecondary} />
-              <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{dest}</Text>
-            </View>
-          ) : null}
-          {days > 0 ? (
-            <View style={styles.metaRow}>
-              <Ionicons name="time-outline" size={15} color={themeColors.textSecondary} />
-              <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>
-                {days} day{days === 1 ? '' : 's'} · {nights} night{nights === 1 ? '' : 's'}
-              </Text>
-            </View>
-          ) : null}
-          {pkg.rating?.average ? (
-            <View style={styles.metaRow}>
-              <StarRating rating={pkg.rating.average} size={14} />
-              <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>
-                {pkg.rating.average.toFixed(1)} ({pkg.rating.count || 0})
-              </Text>
-            </View>
-          ) : null}
+        {/* More photos, overlapping the photo's bottom edge. */}
+        {thumbs.length > 0 ? (
+          <View style={ns.thumbRow}>
+            {thumbs.map((t, i) => {
+              const last = i === thumbs.length - 1 && morePhotos > 0;
+              return (
+                <Pressable
+                  key={t}
+                  onPress={() => openPhotos(i + 1)}
+                  style={ns.thumb}
+                  accessibilityRole="imagebutton"
+                  accessibilityLabel={last ? `See ${morePhotos} more photos` : `Photo ${i + 2}`}
+                >
+                  <Image source={{ uri: t }} style={ns.thumbImg} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+                  {last ? (
+                    <View style={ns.thumbMore}>
+                      <Text style={ns.thumbMoreText}>+{morePhotos}</Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
-          {/* Social proof — views / bookings, like the web TrustStrip header. */}
-          {socialProof ? (
-            <Text style={[styles.socialProof, { color: themeColors.textSecondary }]}>{socialProof}</Text>
-          ) : null}
-
-          {/* Trust badges — four pastel pills, web parity. */}
-          <View style={[styles.trustStrip, { borderTopColor: themeColors.border }]}>
-            {TRUST_BADGES.filter(
-              (b) => b.label !== 'Verified Vendor' || (pkg as any).primaryBusiness?.verificationStatus === 'approved',
-            ).map((b) => (
-              <View key={b.label} style={[styles.trustPill, { backgroundColor: b.bg }]}>
-                <Ionicons name={b.icon as any} size={13} color={b.fg} />
-                <Text style={[styles.trustText, { color: b.fg }]}>{b.label}</Text>
+        {/* Name, route and what the trip is. */}
+        <View style={[ns.intro, thumbs.length === 0 && { paddingTop: 16 }]}>
+          <View style={ns.tagRow}>
+            {days > 0 ? (
+              <View style={[ns.tag, { backgroundColor: themeColors.text, borderColor: themeColors.text }]}>
+                <Text style={[ns.tagText, { color: themeColors.surface }]}>{nights}N · {days}D</Text>
+              </View>
+            ) : null}
+            {tags.map((t) => (
+              <View key={t} style={[ns.tag, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
+                <Text style={[ns.tagText, { color: themeColors.text }]} numberOfLines={1}>{t}</Text>
               </View>
             ))}
           </View>
-          {/* Tools behind one link: price alert, PDF and language competed with
-              the price and the trust badges for the first screen. */}
-          <TouchableOpacity onPress={() => setToolsOpen((o) => !o)} style={styles.toolsToggle} accessibilityRole="button">
-            <Ionicons name="ellipsis-horizontal-circle-outline" size={16} color={themeColors.textSecondary} />
-            <Text style={[styles.toolsToggleText, { color: themeColors.textSecondary }]}>
-              {toolsOpen ? 'Hide options' : 'Price alert · PDF · Language'}
-            </Text>
-            <Ionicons name={toolsOpen ? 'chevron-up' : 'chevron-down'} size={14} color={themeColors.textSecondary} />
-          </TouchableOpacity>
-          {toolsOpen ? (
-            <View style={styles.toolRow}>
-              {ctaPrice > 0 ? (
-                <PriceAlertButton packageId={pkg._id} packageTitle={pkg.title} currentPrice={ctaPrice} />
-              ) : null}
-              <DownloadButton kind="itinerary" pkg={pkg} variant={selectedVariant} price={ctaPrice} />
-              <LanguageButton packageId={pkg._id} onTranslated={applyTranslation} />
+          <Text style={[ns.bigTitle, { color: themeColors.text }]}>{pkg.title}</Text>
+          {routeLine ? (
+            <Text style={[ns.routeLine, { color: themeColors.textSecondary }]}>{routeLine}</Text>
+          ) : null}
+          {(pkg.rating?.count ?? 0) > 0 && pkg.rating?.average ? (
+            <View style={ns.ratingRow}>
+              <Ionicons name="star" size={14} color="#d97706" />
+              <Text style={[ns.ratingText, { color: themeColors.text }]}>{pkg.rating.average.toFixed(1)}</Text>
+              <Text style={[ns.ratingCount, { color: themeColors.textSecondary }]}>
+                ({pkg.rating.count} review{pkg.rating.count === 1 ? '' : 's'})
+              </Text>
             </View>
           ) : null}
+          {about ? (
+            <Pressable onPress={about.length > 150 ? () => setAboutOpen((o) => !o) : undefined} disabled={about.length <= 150}>
+              <Text style={[ns.aboutText, { color: themeColors.textSecondary }]} numberOfLines={aboutOpen ? undefined : 3}>
+                {about}
+              </Text>
+              {about.length > 150 ? (
+                <Text style={[ns.readMore, { color: themeColors.text }]}>{aboutOpen ? 'Show less' : 'Read more'}</Text>
+              ) : null}
+            </Pressable>
+          ) : null}
 
-          {/* Next departures, one tap to pick (fixed-date packages). */}
-          {nextDeps.length > 0 ? (
-            <View style={{ marginTop: spacing.md }}>
-              <Text style={[styles.pickLabel, { color: themeColors.textSecondary }]}>PICK A DATE</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingTop: 6 }}>
-                {nextDeps.map((d: { iso: string; day: string; mon: string; left: number | null }) => {
-                  const on = pickedDate === d.iso;
-                  return (
-                    <TouchableOpacity
-                      key={d.iso}
-                      onPress={() => setPickedDate(on ? null : d.iso)}
-                      style={[styles.dateChip, { borderColor: on ? '#f97316' : themeColors.border, backgroundColor: on ? '#f97316' : themeColors.surface }]}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: on }}
-                    >
-                      <Text style={[styles.dateDay, { color: on ? '#fff' : themeColors.text }]}>{d.day}</Text>
-                      <Text style={[styles.dateMon, { color: on ? '#fff' : themeColors.textSecondary }]}>{d.mon}</Text>
-                      {d.left != null ? (
-                        <Text style={[styles.dateLeft, { color: on ? '#fff' : '#DC2626' }]}>{d.left} left</Text>
-                      ) : null}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </View>
+          {/* What's included, at a glance. Tap for the full list. */}
+          {included.length > 0 ? (
+            <Pressable
+              onPress={() => openKnow('included')}
+              style={ns.incRow}
+              accessibilityRole="button"
+              accessibilityLabel={`Included: ${included.map((x) => x.label).join(', ')}. See the full list`}
+            >
+              {included.map((x) => (
+                <View key={x.label} style={ns.incItem}>
+                  <View style={[ns.incIcon, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
+                    <Ionicons name={x.icon as any} size={21} color={themeColors.text} />
+                  </View>
+                  <Text style={[ns.incLabel, { color: themeColors.textSecondary }]} numberOfLines={2}>{x.label}</Text>
+                </View>
+              ))}
+            </Pressable>
           ) : null}
         </View>
 
-        {/* One option: shown as what you get, not a choice. */}
-        {/* Choose your package — variant selector + live price (web parity) */}
-        {pkg.variants && pkg.variants.length > 0 ? (
-          <Card style={styles.section}>
-            <View style={styles.sectionAccentRow}>
-              <View style={styles.sectionAccent} />
-              <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>{single ? "What you'll get" : 'Choose your package'}</Text>
+        {/* Dates are picked in checkout's first step, beside the traveller
+            count. Here only say when there is no open departure at all. */}
+        {noDates ? (
+          <View style={[ns.listCard, ns.reqNote, { backgroundColor: themeColors.surface, borderColor: themeColors.border, marginTop: 22 }]}>
+            <Ionicons name="calendar-outline" size={20} color={themeColors.text} />
+            <View style={{ flex: 1 }}>
+              <Text style={[ns.knowTitle, { color: themeColors.text }]}>Dates on request</Text>
+              <Text style={[ns.knowSub, { color: themeColors.textSecondary }]}>No open departure right now — tell us when you&apos;d like to go and we&apos;ll confirm a date and price.</Text>
             </View>
-            <Text style={[styles.variantHint, { color: themeColors.textSecondary }]}>
-              {single ? 'Hotels, meals and transport in this price.' : 'Hotels, meals & rooms differ by option.'}
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{ gap: spacing.md, paddingVertical: spacing.md }}
-            >
-              {pkg.variants.map((v) => {
-                const active = variantName === v.name;
-                const onReq = v.pricing?.isOnRequest;
-                const vp = variantPrice(v);
-                const isCheapest = !onReq && vp === cheapestPrice && pkg.variants!.length > 1;
-                return (
-                  <TouchableOpacity
-                    key={v._id || v.name}
-                    style={[
-                      styles.variantCard,
-                      single
-                        ? { width: SCREEN_W - spacing.lg * 4, borderColor: themeColors.border, backgroundColor: themeColors.surface, borderWidth: 1 }
-                        : { borderColor: active ? '#f97316' : themeColors.border, backgroundColor: active ? '#f9731620' : themeColors.surface },
-                    ]}
-                    activeOpacity={0.85}
-                    onPress={() => setVariantName(v.name)}
-                  >
-                    {/* One badge only: Best value (cheapest) wins over Most Popular. */}
-                    {!single && (isCheapest || v.isDefault) ? (
-                      <View style={[styles.popularBadge, { backgroundColor: isCheapest ? '#059669' : '#ea580c' }]}>
-                        <Ionicons name={isCheapest ? 'trending-up' : 'ribbon'} size={9} color="#fff" />
-                        <Text style={styles.popularText}>{isCheapest ? 'BEST VALUE' : 'MOST POPULAR'}</Text>
-                      </View>
-                    ) : null}
+          </View>
+        ) : null}
 
-                    <Text style={[styles.variantName, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                      {(v.displayName || v.name).toUpperCase()}
+        {/* Choose your stay — every option visible, compare sheet, per person / for 2. */}
+        {(pkg.variants || []).length > 1 ? (
+          <StayPicker
+            packageId={pkg._id}
+            packageTitle={pkg.title}
+            variants={pkg.variants!}
+            selected={selectedVariant}
+            onPick={pickStay}
+            adults={adults}
+            date={pickedDate}
+            forGroup={forParty}
+            onForGroupChange={setForParty}
+            colors={themeColors}
+            isDark={isDarkMode}
+            whatsappNumber={WA_NUMBER}
+          />
+        ) : null}
+        {stayHotels.length > 0 || stayMeals ? (
+          <View>
+            {(pkg.variants || []).length <= 1 ? (
+              <Text style={[ns.h2, { color: themeColors.text }]}>Where you&apos;ll stay</Text>
+            ) : null}
+            <View style={[ns.listCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border, marginTop: (pkg.variants || []).length > 1 ? 10 : 0 }]}>
+              {stayHotels.map(([city, hs], i) => (
+                <Pressable
+                  key={city}
+                  onPress={() => openHotel(hs[0], stayVariant?.hotelCategory)}
+                  style={({ pressed }) => [ns.hotelRow, i > 0 && { borderTopWidth: 1, borderTopColor: themeColors.border }, pressed && { opacity: 0.6 }]}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Hotel in ${city}: ${hs[0].name}`}
+                >
+                  {hs[0].imageUrl ? (
+                    <Image source={{ uri: normalizeImageUrl(hs[0].imageUrl) }} style={ns.hotelImg} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+                  ) : (
+                    <View style={[ns.hotelImg, { backgroundColor: themeColors.background, alignItems: 'center', justifyContent: 'center' }]}>
+                      <Ionicons name="bed-outline" size={17} color={themeColors.textSecondary} />
+                    </View>
+                  )}
+                  <View style={{ flex: 1 }}>
+                    <Text style={[ns.hotelCity, { color: themeColors.textSecondary }]}>{city}</Text>
+                    <Text style={[ns.hotelName, { color: themeColors.text }]} numberOfLines={2}>
+                      {hs.map((h) => h.name).join(' / ')}
                     </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={themeColors.textTertiary} />
+                </Pressable>
+              ))}
+              {stayMeals ? (
+                <View style={[ns.hotelRow, stayHotels.length > 0 && { borderTopWidth: 1, borderTopColor: themeColors.border }]}>
+                  <View style={[ns.hotelImg, { backgroundColor: themeColors.background, alignItems: 'center', justifyContent: 'center' }]}>
+                    <Ionicons name="restaurant-outline" size={17} color={themeColors.textSecondary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[ns.hotelCity, { color: themeColors.textSecondary }]}>Meals</Text>
+                    <Text style={[ns.hotelName, { color: themeColors.text }]}>{stayMeals}</Text>
+                  </View>
+                </View>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
-                    {onReq ? (
-                      <Text style={styles.variantOnReq}>On request</Text>
-                    ) : (
-                      <Text style={[styles.variantPrice, { color: themeColors.text }]}>
-                        ₹{Number(vp).toLocaleString('en-IN')}<Text style={styles.variantPer}> /person</Text>
-                      </Text>
-                    )}
-
-                    {/* Price delta vs the cheapest option. */}
-                    {/* Nothing to compare with one option ("+₹0" read as an error). */}
-                    {!onReq && (isCheapest || vp > cheapestPrice) ? (
-                      <Text style={[styles.variantDelta, { color: isCheapest ? '#059669' : themeColors.textTertiary }]}>
-                        {isCheapest ? 'Lowest price' : `+₹${Number(vp - cheapestPrice).toLocaleString('en-IN')}`}
-                      </Text>
-                    ) : null}
-
-                    {/* Price-spread bar — how this option sits between cheapest and dearest. */}
-                    {spread > 0 && !onReq ? (
-                      <View style={styles.spreadTrack}>
-                        <View
-                          style={[
-                            styles.spreadFill,
-                            {
-                              width: `${Math.max(4, ((vp - cheapestPrice) / spread) * 100)}%`,
-                              backgroundColor: active ? '#f97316' : '#d1d5db',
-                            },
-                          ]}
+        {/* Day by day — tap a day to open it. */}
+        {pkg.itinerary && pkg.itinerary.length > 0 ? (
+          <View>
+            <Text style={[ns.h2, { color: themeColors.text }]}>
+              Day by day{' '}
+              <Text style={[ns.h2Sub, { color: themeColors.textSecondary }]}>{pkg.itinerary.length} days</Text>
+            </Text>
+            <View style={[ns.listCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
+              {pkg.itinerary.map((d, di) => {
+                const dayNo = d.dayNumber ?? d.day ?? di + 1;
+                const acts = (d.activities || []).map(toActivity).filter((a) => a.title);
+                const meals = mealLabels(d.meals);
+                const open = !!openDays[di];
+                const sub = acts.slice(0, 2).map((a) => a.title).join(' · ');
+                const photo = [d.imageUrl, ...acts.map((a) => a.imageUrl)].find((u) => u && !isBlockedPhoto(u, pkg._id));
+                return (
+                  <View key={di} style={di > 0 ? { borderTopWidth: 1, borderTopColor: themeColors.border } : null}>
+                    <Pressable
+                      onPress={() => toggleDay(di)}
+                      style={({ pressed }) => [ns.dayRow, pressed && { opacity: 0.7 }]}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: open }}
+                      accessibilityLabel={`Day ${dayNo}: ${d.title || ''}`}
+                    >
+                      <View style={ns.dayNum}>
+                        <Text style={[ns.dayNumK, { color: themeColors.textSecondary }]}>DAY</Text>
+                        <Text style={[ns.dayNumV, { color: themeColors.text }]}>{dayNo}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[ns.dayName, { color: themeColors.text }]} numberOfLines={open ? undefined : 2}>
+                          {d.title || `Day ${dayNo}`}
+                        </Text>
+                        {!open && sub ? (
+                          <Text style={[ns.daySub, { color: themeColors.textSecondary }]} numberOfLines={1}>{sub}</Text>
+                        ) : null}
+                      </View>
+                      <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={open ? themeColors.text : themeColors.textTertiary} />
+                    </Pressable>
+                    {open ? (
+                      <View style={ns.dayOpen}>
+                        {d.description ? (
+                          <Text style={[ns.dayText, { color: themeColors.textSecondary }]}>{d.description}</Text>
+                        ) : null}
+                        {photo ? (
+                          <Pressable onPress={() => setViewer({ images: [normalizeImageUrl(photo)], index: 0 })} accessibilityRole="imagebutton" accessibilityLabel="Open photo">
+                            <Image source={{ uri: normalizeImageUrl(photo) }} style={ns.dayPhoto} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+                          </Pressable>
+                        ) : null}
+                        {acts.length > 0 ? (
+                          <View style={ns.placeWrap}>
+                            {acts.map((a, ai) => (
+                              <Pressable
+                                key={ai}
+                                onPress={a.placeName ? () => openPlace(a) : undefined}
+                                disabled={!a.placeName}
+                                style={({ pressed }) => [ns.placeChip, { borderColor: themeColors.border, backgroundColor: themeColors.background }, pressed && { opacity: 0.6 }]}
+                                accessibilityRole={a.placeName ? 'link' : undefined}
+                              >
+                                <Ionicons name="location-outline" size={12} color={themeColors.textSecondary} />
+                                <Text style={[ns.placeChipText, { color: themeColors.text }]} numberOfLines={1}>{a.title}</Text>
+                              </Pressable>
+                            ))}
+                          </View>
+                        ) : null}
+                        {d.accommodation?.hotelName ? (
+                          <Pressable
+                            onPress={() => openHotel({ name: d.accommodation!.hotelName!, imageUrl: d.accommodation!.imageUrl }, d.accommodation!.hotelCategory)}
+                            style={({ pressed }) => [ns.dayLine2, pressed && { opacity: 0.6 }]}
+                            accessibilityRole="button"
+                          >
+                            <Ionicons name="bed-outline" size={14} color={themeColors.textSecondary} />
+                            <Text style={[ns.dayLineText, { color: themeColors.text }]} numberOfLines={1}>Stay: {d.accommodation.hotelName}</Text>
+                            <Ionicons name="chevron-forward" size={13} color={themeColors.textTertiary} />
+                          </Pressable>
+                        ) : null}
+                        {meals.length > 0 ? (
+                          <View style={ns.dayLine2}>
+                            <Ionicons name="restaurant-outline" size={14} color={themeColors.textSecondary} />
+                            <Text style={[ns.dayLineText, { color: themeColors.text }]}>{meals.join(', ')}</Text>
+                          </View>
+                        ) : null}
+                        <TransferRow transport={(d as any).transport} />
+                        <DayNote text={(d as any).notes} />
+                        <DayCustomise
+                          day={dayNo}
+                          city={(d as any).destination || pkg.primaryDestination}
+                          meals={d.meals}
+                          variants={(pkg.variants || []).filter((v: any) => v.isActive !== false) as any}
+                          currentVariant={variantName || undefined}
+                          onPickVariant={pickVariantByName}
                         />
                       </View>
                     ) : null}
-
-                    {/* Hotels — one thumbnail per city, names joined (web parity). */}
-                    {hotelsByCity(v.hotels).length > 0 ? (
-                      <View style={[styles.vHotels, { borderTopColor: themeColors.border }]}>
-                        {hotelsByCity(v.hotels).map(([city, hs]) => (
-                          <Pressable
-                            key={city}
-                            style={({ pressed }) => [styles.vHotelRow, pressed && { opacity: 0.6 }]}
-                            onPress={() => openHotel(hs[0], v.hotelCategory)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Hotel details: ${hs[0].name}`}
-                          >
-                            {hs[0].imageUrl ? (
-                              <Image
-                                source={{ uri: normalizeImageUrl(hs[0].imageUrl) }}
-                                style={styles.vHotelImg}
-                                contentFit="cover"
-                                transition={200}
-                                cachePolicy="memory-disk"
-                              />
-                            ) : (
-                              <View style={[styles.vHotelImg, styles.vHotelPh]}>
-                                <Ionicons name="bed" size={11} color="#9ca3af" />
-                              </View>
-                            )}
-                            <View style={{ flex: 1 }}>
-                              <Text style={styles.vHotelText} numberOfLines={2}>
-                                <Text style={{ color: themeColors.textTertiary }}>{city}: </Text>
-                                <Text style={[styles.vHotelName, { color: themeColors.text }]}>
-                                  {hs.map((h) => h.name).join(' / ')}
-                                </Text>
-                              </Text>
-                              {hs[0].rating ? (
-                                <View style={styles.vHotelRating}>
-                                  <Ionicons name="star" size={9} color="#d97706" />
-                                  <Text style={styles.vHotelRatingText}>
-                                    {hs[0].rating}
-                                    {hs[0].reviewCount ? ` (${Number(hs[0].reviewCount).toLocaleString('en-IN')})` : ''}
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </View>
-                            <Ionicons name="chevron-forward" size={14} color="#9ca3af" style={{ marginTop: 2 }} />
-                          </Pressable>
-                        ))}
-                      </View>
-                    ) : null}
-
-                    {/* Differing features */}
-                    <View style={[styles.vFeatures, { borderTopColor: themeColors.border }]}>
-                      {v.hotelCategory ? (
-                        <View style={styles.vFeatRow}>
-                          <Ionicons name="business-outline" size={11} color="#9ca3af" />
-                          <Text style={[styles.vFeatText, { color: themeColors.text }]} numberOfLines={1}>
-                            {HOTEL_LABEL[v.hotelCategory] || v.hotelCategory}
-                          </Text>
-                        </View>
-                      ) : null}
-                      {v.mealPlan ? (
-                        <View style={styles.vFeatRow}>
-                          <Ionicons name="restaurant-outline" size={11} color="#9ca3af" />
-                          <Text style={[styles.vFeatText, { color: themeColors.text }]} numberOfLines={1}>
-                            {MEAL_LABEL[v.mealPlan] || v.mealPlan}
-                          </Text>
-                        </View>
-                      ) : null}
-                      {v.roomType ? (
-                        <View style={styles.vFeatRow}>
-                          <Ionicons name="bed-outline" size={11} color="#9ca3af" />
-                          <Text style={[styles.vFeatText, { color: themeColors.text }]} numberOfLines={1}>{v.roomType}</Text>
-                        </View>
-                      ) : null}
-                      {v.transportType ? (
-                        <View style={styles.vFeatRow}>
-                          <Ionicons name="car-outline" size={11} color="#9ca3af" />
-                          <Text style={[styles.vFeatText, { color: themeColors.text }]} numberOfLines={1}>{v.transportType}</Text>
-                        </View>
-                      ) : null}
-                    </View>
-
-                    {/* Highlights — up to 4, emerald checks */}
-                    {v.highlights && v.highlights.length > 0 ? (
-                      <View style={styles.vHighlights}>
-                        {v.highlights.slice(0, 4).map((h, hi) => (
-                          <View key={hi} style={styles.vHiRow}>
-                            <Ionicons name="checkmark" size={10} color="#10b981" />
-                            <Text style={[styles.vHiText, { color: themeColors.textSecondary }]} numberOfLines={1}>{h}</Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
-
-                    {single ? null : <View style={[styles.variantSelect, active && { backgroundColor: '#ea580c' }]}>
-                      <Text style={[styles.variantSelectText, { color: active ? '#fff' : themeColors.textSecondary }]}>
-                        {onReq ? (active ? 'Selected — ask for a quote' : 'Get a quote') : active ? 'Selected' : 'Select'}
-                      </Text>
-                    </View>}
-                  </TouchableOpacity>
+                  </View>
                 );
               })}
-            </ScrollView>
-
-            {/* Live price breakdown for the chosen variant */}
-            {pricing ? (
-              <View style={styles.livePriceRow}><ActivityIndicator size="small" color={packageColors.primary[500]} /><Text style={[styles.variantHint, { color: themeColors.textSecondary, marginLeft: 8 }]}>Getting your best price…</Text></View>
-            ) : live ? (
-              <View style={[styles.breakdown, { borderTopColor: themeColors.border }]}>
-                {live.earlyBirdDiscount?.applied ? (
-                  <View style={styles.bdRow}><Text style={[styles.bdK, { color: themeColors.textSecondary }]}>Early-bird −{live.earlyBirdDiscount.discountPercent}%</Text><Text style={[styles.bdV, { color: '#16a34a' }]}>−₹{Number(live.earlyBirdDiscount.discountAmount).toLocaleString('en-IN')}</Text></View>
-                ) : null}
-                {live.taxes?.total ? (
-                  <View style={styles.bdRow}><Text style={[styles.bdK, { color: themeColors.textSecondary }]}>Taxes (GST{live.taxes?.tcs ? ' + TCS' : ''})</Text><Text style={[styles.bdV, { color: themeColors.text }]}>₹{Number(live.taxes.total).toLocaleString('en-IN')}</Text></View>
-                ) : null}
-                <View style={styles.bdRow}>
-                  <Text style={[styles.bdK, { color: themeColors.text, fontWeight: fontWeight.bold }]}>Travellers</Text>
-                  <View style={styles.stepper}>
-                    <TouchableOpacity onPress={() => setAdults((n) => Math.max(1, n - 1))} style={[styles.stepBtn, { borderColor: themeColors.border }]} accessibilityLabel="Fewer travellers" hitSlop={8}>
-                      <Ionicons name="remove" size={16} color={adults > 1 ? '#f97316' : themeColors.textTertiary} />
-                    </TouchableOpacity>
-                    <Text style={[styles.stepVal, { color: themeColors.text }]}>{adults}</Text>
-                    <TouchableOpacity onPress={() => setAdults((n) => Math.min(20, n + 1))} style={[styles.stepBtn, { borderColor: themeColors.border }]} accessibilityLabel="More travellers" hitSlop={8}>
-                      <Ionicons name="add" size={16} color="#f97316" />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-                <View style={styles.bdRow}>
-                  <Text style={[styles.bdK, { color: themeColors.text, fontWeight: fontWeight.bold }]}>Total ({adults} traveller{adults === 1 ? '' : 's'})</Text>
-                  <Text style={[styles.bdTotal]}>₹{Number(live.display?.finalPrice ?? live.finalPrice ?? 0).toLocaleString('en-IN')}</Text>
-                </View>
-              </View>
-            ) : null}
-          </Card>
-        ) : null}
-
-        {/* Optional add-ons — extras the operator will arrange. Sits directly
-            under the variant picker (web parity): ticking a honeymoon set-up
-            belongs to the same "what am I buying" decision as picking the
-            hotel standard, and the CTA total updates the moment it is ticked. */}
-        {activeAddOns(pkg.addOns).length > 0 ? (
-          <Card style={styles.section}>
-            <View style={styles.aoHead}>
-              <View style={[styles.aoHeadIcon, { backgroundColor: '#fff7ed' }]}>
-                <Ionicons name="add-circle" size={15} color="#ea580c" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.aoTitle, { color: themeColors.text }]}>Optional add-ons</Text>
-                <Text style={[styles.aoSub, { color: themeColors.textSecondary }]}>
-                  Tap one to add it to your booking — the price updates below.
-                </Text>
-              </View>
             </View>
-
-            {activeAddOns(pkg.addOns).map((a, i) => {
-              const selectable = isSelectableAddOn(a);
-              const selected = selectable && selectedAddOnIds.includes(a._id!);
-              return (
-                <TouchableOpacity
-                  key={a._id || `${a.name}-${i}`}
-                  activeOpacity={selectable ? 0.75 : 1}
-                  disabled={!selectable}
-                  onPress={selectable ? () => toggleAddOn(a._id!) : undefined}
-                  accessibilityRole={selectable ? 'checkbox' : undefined}
-                  accessibilityState={selectable ? { checked: selected } : undefined}
-                  accessibilityLabel={`${a.name}, ₹${Number(a.price).toLocaleString('en-IN')}${addOnUnitLabel(a.priceUnit)}`}
-                  style={[
-                    styles.aoCard,
-                    {
-                      backgroundColor: selected ? '#fff7ed' : themeColors.surface,
-                      borderColor: selected ? '#ea580c' : themeColors.border,
-                    },
-                  ]}
-                >
-                  {a.imageUrl ? (
-                    <Image
-                      source={{ uri: normalizeImageUrl(a.imageUrl) || a.imageUrl }}
-                      style={styles.aoImg}
-                      resizeMode="cover"
-                    />
-                  ) : null}
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <View style={styles.aoTopRow}>
-                      <View style={styles.aoNameWrap}>
-                        {selectable ? (
-                          <View
-                            style={[
-                              styles.aoCheck,
-                              selected
-                                ? { backgroundColor: '#ea580c', borderColor: '#ea580c' }
-                                : { borderColor: themeColors.border },
-                            ]}
-                          >
-                            {selected ? <Ionicons name="checkmark" size={10} color="#fff" /> : null}
-                          </View>
-                        ) : null}
-                        <Text style={[styles.aoName, { color: themeColors.text }]} numberOfLines={2}>
-                          {a.name}
-                        </Text>
-                      </View>
-                      <Text style={[styles.aoPrice, { color: themeColors.text }]}>
-                        +₹{Number(a.price).toLocaleString('en-IN')}
-                        <Text style={[styles.aoUnit, { color: themeColors.textSecondary }]}>
-                          {addOnUnitLabel(a.priceUnit)}
-                        </Text>
-                      </Text>
-                    </View>
-                    {a.description ? (
-                      <Text style={[styles.aoDesc, { color: themeColors.textSecondary }]} numberOfLines={3}>
-                        {a.description}
-                      </Text>
-                    ) : null}
-                    {a.includes && a.includes.length > 0 ? (
-                      <View style={styles.aoIncWrap}>
-                        {a.includes.slice(0, 4).map((inc, k) => (
-                          <View key={k} style={styles.aoIncRow}>
-                            <Ionicons name="checkmark-circle" size={11} color="#16a34a" />
-                            <Text style={[styles.aoIncText, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                              {inc}
-                            </Text>
-                          </View>
-                        ))}
-                      </View>
-                    ) : null}
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-          </Card>
-        ) : null}
-
-        {/* The weather at the trip's main stop today (web WeatherWidget). */}
-        {(() => {
-          const d: any = (pkg.destinations || []).find((x: any) => x.coordinates?.lat != null);
-          return d ? (
-            <View style={styles.weatherWrap}>
-              <WeatherCard name={d.city || d.name} lat={Number(d.coordinates.lat)} lng={Number(d.coordinates.lng)} />
-            </View>
-          ) : null;
-        })()}
-
-        {/* Quick facts — 2×2 pastel icon grid, web parity */}
-        <Card style={styles.section}>
-          <View style={styles.qfHead}>
-            <View style={[styles.qfHeadIcon, { backgroundColor: '#fffbeb' }]}>
-              <Ionicons name="sparkles" size={14} color="#d97706" />
-            </View>
-            <Text style={[styles.qfHeadText, { color: themeColors.textSecondary }]}>QUICK FACTS</Text>
           </View>
-          <View style={styles.qfGrid}>
-            {days > 0 ? (
-              <QuickFact icon="calendar-outline" tint="#fff7ed" fg="#f97316" label="Duration" value={`${days}D / ${nights}N`} c={themeColors} />
-            ) : null}
-            {(pkg.destinations || []).length > 0 ? (
-              <QuickFact icon="location-outline" tint="#ecfdf5" fg="#10b981" label="Destinations" value={`${pkg.destinations!.length} Place${pkg.destinations!.length === 1 ? '' : 's'}`} c={themeColors} />
-            ) : null}
-            {pkg.difficulty ? (
-              <QuickFact icon="navigate-outline" tint="#faf5ff" fg="#a855f7" label="Difficulty" value={pkg.difficulty.charAt(0).toUpperCase() + pkg.difficulty.slice(1)} c={themeColors} />
-            ) : null}
-            {pkg.packageType ? (
-              <QuickFact icon="triangle-outline" tint="#fffbeb" fg="#f59e0b" label="Dates" value={pkg.packageType === 'fixed' ? 'Fixed departures' : 'Flexible dates'} c={themeColors} />
-            ) : null}
-          </View>
-        </Card>
-
-        {/* Highlights */}
-        {pkg.highlights && pkg.highlights.length > 0 ? (
-          <Card style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Highlights</Text>
-            {pkg.highlights.slice(0, 6).map((h, i) => (
-              <View key={i} style={styles.bulletRow}>
-                <View style={styles.bulletDot} />
-                <Text style={[styles.bulletText, { color: themeColors.text }]}>{h}</Text>
-              </View>
-            ))}
-          </Card>
         ) : null}
 
-        {/* About — gradient icon tile + subtitle, matching the web card */}
-        {pkg.description || pkg.shortDescription ? (
-          <Card style={[styles.section, styles.aboutCard]}>
-            <View style={styles.aboutHead}>
-              <LinearGradient
-                colors={['#f97316', '#4f46e5']}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.aboutIcon}
-              >
-                <Ionicons name="sparkles" size={17} color="#fff" />
-              </LinearGradient>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.aboutTitle, { color: themeColors.text }]}>About this package</Text>
-                <Text style={[styles.aboutSub, { color: themeColors.textSecondary }]}>
-                  A quick overview of what&apos;s in store
-                </Text>
-              </View>
-            </View>
-            <Text style={[styles.aboutBody, { color: themeColors.textSecondary }]}>
-              {pkg.description || pkg.shortDescription}
+        {/* Your route — after the days, so its pins are places the traveller
+            has just read about. Drag or pinch it; tap a pin for that stop. */}
+        {mapStops.length >= 2 ? (
+          <View>
+            <Text style={[ns.h2, { color: themeColors.text }]}>
+              Your route{' '}
+              <Text style={[ns.h2Sub, { color: themeColors.textSecondary }]}>{routeCities.length} stops</Text>
             </Text>
-          </Card>
-        ) : null}
-
-        {/* Itinerary */}
-        {pkg.itinerary && pkg.itinerary.length > 0 ? (
-          <View onLayout={(e) => {
-            itinY.current = e.nativeEvent.layout.y;
-            itinH.current = e.nativeEvent.layout.height;
-            registerSection('itinerary')(e);
-          }}>
-          <Card style={styles.section}>
-              <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Day-by-day itinerary</Text>
-            <DayPills
-              days={pkg.itinerary.map((d, di) => ({ label: `DAY ${d.dayNumber ?? d.day ?? di + 1}`, title: d.title }))}
-              active={activeDay}
-              onPick={jumpToDay}
-            />
-            {pkg.itinerary.map((d, di) => {
-              const dayNo = d.dayNumber ?? d.day ?? di + 1;
-              const acts = (d.activities || []).map(toActivity).filter((a) => a.title);
-              const meals = mealLabels(d.meals);
-              const open = !!openDays[di];
-              return (
-                <View
-                  key={di}
-                  style={[styles.dayBlock, { borderTopColor: themeColors.border }]}
-                  onLayout={(e) => {
-                    dayY.current[di] = e.nativeEvent.layout.y;
-                    if (pendingDay.current === di) scrollToDay(di);
-                  }}
-                >
-                  {/* Collapsible day header — tap to expand/collapse. */}
-                  <TouchableOpacity style={styles.dayHead} activeOpacity={0.7} onPress={() => { toggleDay(di); setActiveDay(di); }}>
-                    {/* "DAY 1" pill — the web uses a full label, not a "D1" chip.
-                        Filled blue when open, outlined when collapsed. */}
-                    <View style={[styles.dayBadge, open ? styles.dayBadgeOpen : styles.dayBadgeClosed]}>
-                      <Text style={[styles.dayBadgeText, { color: open ? '#fff' : '#ea580c' }]}>DAY {dayNo}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.dayTitle, { color: themeColors.text }]} numberOfLines={open ? undefined : 2}>
-                        {d.title || `Day ${dayNo}`}
-                      </Text>
-                      {!open && acts.length > 0 ? (
-                        <Text style={[styles.dayMeta, { color: themeColors.textTertiary }]} numberOfLines={1}>
-                          {acts.length} stop{acts.length === 1 ? '' : 's'}{d.accommodation?.hotelName ? ` · ${d.accommodation.hotelName}` : ''}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={themeColors.textTertiary} />
-                  </TouchableOpacity>
-
-                  {open ? (
-                    <View style={styles.dayBody}>
-                      {d.description ? (
-                        <Text style={[styles.bodyText, { color: themeColors.textSecondary }]}>{d.description}</Text>
-                      ) : null}
-                      {d.accommodation?.hotelName ? (
-                        <Pressable
-                          style={({ pressed }) => [styles.stayRow, pressed && { opacity: 0.6 }]}
-                          onPress={() => openHotel({ name: d.accommodation!.hotelName!, imageUrl: d.accommodation!.imageUrl }, d.accommodation!.hotelCategory)}
-                          accessibilityRole="button"
-                          accessibilityLabel={`Hotel details: ${d.accommodation.hotelName}`}
-                        >
-                          {d.accommodation.imageUrl ? (
-                            <Image
-                              source={{ uri: normalizeImageUrl(d.accommodation.imageUrl) }}
-                              style={styles.stayImg}
-                              contentFit="cover"
-                              transition={200}
-                              cachePolicy="memory-disk"
-                            />
-                          ) : (
-                            <View style={[styles.stayImg, styles.stayImgPh]}>
-                              <Ionicons name="bed" size={16} color={packageColors.primary[400]} />
-                            </View>
-                          )}
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.stayLabel, { color: themeColors.textTertiary }]}>TONIGHT&apos;S STAY</Text>
-                            <Text style={[styles.stayName, { color: themeColors.text }]} numberOfLines={2}>
-                              {d.accommodation.hotelName}
-                            </Text>
-                            {d.accommodation.roomType || d.accommodation.hotelCategory ? (
-                              <Text style={[styles.dayMeta, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                                {[d.accommodation.hotelCategory, d.accommodation.roomType].filter(Boolean).join(' · ')}
-                              </Text>
-                            ) : null}
-                          </View>
-                          <Ionicons name="chevron-forward" size={16} color="#9ca3af" />
-                        </Pressable>
-                      ) : null}
-                      {acts.length > 0 ? (
-                        <View style={{ marginTop: 8, gap: 12 }}>
-                          {acts.map((a, ai) => (
-                            <View key={ai} style={styles.actRow}>
-                              {a.imageUrl ? (
-                                <Image
-                                  source={{ uri: normalizeImageUrl(a.imageUrl) }}
-                                  style={styles.actThumb}
-                                  contentFit="cover"
-                                  transition={200}
-                                  cachePolicy="memory-disk"
-                                />
-                              ) : (
-                                <View style={[styles.actThumb, styles.actThumbPh]}>
-                                  <Ionicons name="image-outline" size={16} color={themeColors.textTertiary} />
-                                </View>
-                              )}
-                              <View style={{ flex: 1 }}>
-                                {/* Tappable place name → place-detail screen (like the
-                                    PWA ActivityCard link). Plain text when unresolved. */}
-                                {a.placeName ? (
-                                  <TouchableOpacity onPress={() => openPlace(a)} activeOpacity={0.6} style={styles.actTitleRow}>
-                                    <Text style={[styles.actTitle, styles.actTitleLink]}>{a.title}</Text>
-                                    <Ionicons name="arrow-forward" size={13} color="#ea580c" />
-                                  </TouchableOpacity>
-                                ) : (
-                                  <Text style={[styles.actTitle, { color: themeColors.text }]}>{a.title}</Text>
-                                )}
-                                {a.whyIncluded ? (
-                                  <View style={styles.whyBlock}>
-                                    <Text style={[styles.whyText, { color: themeColors.textSecondary }]}>
-                                      <Text style={styles.whyLabel}>Why we include it · </Text>
-                                      {a.whyIncluded}
-                                    </Text>
-                                  </View>
-                                ) : null}
-                                {a.goodToKnow ? (
-                                  <Text style={[styles.gtkText, { color: themeColors.textTertiary }]}>
-                                    <Text style={styles.gtkLabel}>Good to know · </Text>
-                                    {a.goodToKnow}
-                                  </Text>
-                                ) : null}
-                                <SwapButton
-                                  day={dayNo}
-                                  activity={(d.activities || []).find((x: any) => typeof x === 'object' && (x?.title || x?.placeName) === a.title)}
-                                />
-                              </View>
-                            </View>
-                          ))}
-                        </View>
-                      ) : null}
-                      {meals.length > 0 ? (
-                        <View style={styles.dayLine}>
-                          <Ionicons name="restaurant-outline" size={13} color={themeColors.textTertiary} />
-                          <Text style={[styles.dayMeta, { color: themeColors.textSecondary }]}>{meals.join(', ')}</Text>
-                        </View>
-                      ) : null}
-                      <TransferRow transport={(d as any).transport} />
-                      <DayNote text={(d as any).notes} />
-                      <DayCustomise
-                        day={dayNo}
-                        city={(d as any).destination || pkg.primaryDestination}
-                        meals={d.meals}
-                        variants={(pkg.variants || []).filter((v: any) => v.isActive !== false) as any}
-                        currentVariant={variantName || undefined}
-                        onPickVariant={setVariantName}
-                      />
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
-          </Card>
+            <Text style={[ns.mapRouteLine, { color: themeColors.textSecondary }]} numberOfLines={2}>{routeCities.join(' → ')}</Text>
+            <View style={[ns.mapCard, { borderColor: themeColors.border }]}>
+              <RouteMap stops={mapStops} legs={routeLegs} onInteract={(on) => setPageScroll(!on)} />
+            </View>
           </View>
         ) : null}
 
         {/* What the traveller asked to change, sent with the booking. */}
         <RequestsSummary cardStyle={styles.section} />
 
-        {/* Route map — every stop on the trip, plotted */}
-        {routeStops.length > 0 ? (
-          <Card style={[styles.section, { padding: 0, overflow: 'hidden' }]}>
-            <View style={styles.mapHead}>
-              <View style={styles.sectionAccentRow}>
-                <Ionicons name="map" size={16} color="#ea580c" />
-                <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>Your route</Text>
-              </View>
-              <Text style={[styles.aboutSub, { color: themeColors.textSecondary }]}>
-                {routeStops.length} stops across {(pkg.destinations || []).length || 1} destination
-                {((pkg.destinations || []).length || 1) === 1 ? '' : 's'}
-              </Text>
-              <RouteTotals route={routeLegs} />
-            </View>
-            <RouteMap
-              stops={mapStops}
-              legs={routeLegs}
-              dayTitleFor={(st) => (pkg.itinerary || []).find((d: any) =>
-                [st.name, st.city].filter(Boolean).some((n) => String(d.destination || '').toLowerCase() === String(n).toLowerCase()),
-              )?.title}
-              onInteract={(on) => setPageScroll(!on)}
-            />
-            {/* Numbered city pills under the map, like the web route strip. */}
-            {(pkg.destinations || []).length > 0 ? (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.cityStrip}
-              >
-                {(pkg.destinations || []).map((d, i) => (
-                  <View key={`${d.name}-${i}`} style={styles.cityPillRow}>
-                    <View style={[styles.cityNum, { backgroundColor: CITY_COLORS[i % CITY_COLORS.length] }]}>
-                      <Text style={styles.cityNumText}>{i + 1}</Text>
-                    </View>
-                    <Text style={[styles.cityName, { color: themeColors.text }]} numberOfLines={1}>
-                      {d.name || d.city}
-                    </Text>
-                    {i < (pkg.destinations || []).length - 1 ? (
-                      <View style={styles.legGap}>
-                        <Ionicons name="arrow-forward" size={12} color={themeColors.textTertiary} />
-                        {legLabel(routeLegs, i) ? (
-                          <Text style={[styles.legText, { color: themeColors.textTertiary }]}>{legLabel(routeLegs, i)}</Text>
+        {/* Good to know — one row each, tap to open. */}
+        {know.length > 0 ? (
+          <View onLayout={(e) => { knowY.current = e.nativeEvent.layout.y; }}>
+            <Text style={[ns.h2, { color: themeColors.text }]}>Good to know</Text>
+            <View style={[ns.listCard, { backgroundColor: themeColors.surface, borderColor: themeColors.border }]}>
+              {know.map((k, i) => {
+                const open = knowOpen === k.id;
+                return (
+                  <View key={k.id} style={i > 0 ? { borderTopWidth: 1, borderTopColor: themeColors.border } : null}>
+                    <Pressable
+                      onPress={() => setKnowOpen(open ? null : k.id)}
+                      style={({ pressed }) => [ns.knowRow, pressed && { opacity: 0.7 }]}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: open }}
+                    >
+                      <View style={[ns.knowIcon, { backgroundColor: themeColors.background }]}>
+                        <Ionicons name={k.icon as any} size={19} color={themeColors.text} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[ns.knowTitle, { color: themeColors.text }]}>{k.title}</Text>
+                        {k.sub ? (
+                          <Text style={[ns.knowSub, { color: themeColors.textSecondary }]} numberOfLines={open ? undefined : 1}>{k.sub}</Text>
                         ) : null}
                       </View>
-                    ) : null}
+                      <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={themeColors.textTertiary} />
+                    </Pressable>
+                    {open ? <View style={ns.knowBody}>{k.body}</View> : null}
                   </View>
-                ))}
-              </ScrollView>
-            ) : null}
-
-            <TouchableOpacity
-              style={styles.mapExpand}
-              activeOpacity={0.85}
-              onPress={() =>
-                router.push({
-                  pathname: '/place-map',
-                  params: {
-                    lat: String(routeStops[0].lat),
-                    lng: String(routeStops[0].lng),
-                    name: routeStops[0].title,
-                    address: routeStops[0].city || '',
-                  },
-                } as any)
-              }
-            >
-              <Ionicons name="expand-outline" size={14} color="#ea580c" />
-              <Text style={styles.mapExpandText}>Open map</Text>
-            </TouchableOpacity>
-          </Card>
-        ) : null}
-
-        {/* In-depth experience — traveller Shorts */}
-        {shorts.length > 0 ? (
-          <View style={styles.section}>
-            <View style={styles.sectionAccentRow}>
-              <Ionicons name="sparkles" size={16} color="#0ea5e9" />
-              <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>In-depth experience</Text>
-            </View>
-            <Text style={[styles.aboutSub, { color: themeColors.textSecondary, marginBottom: spacing.md }]}>
-              Quick Shorts from fellow travellers — a glimpse of what to expect.
-            </Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md }}>
-              {shorts.map((v) => (
-                <TouchableOpacity
-                  key={v.id}
-                  style={styles.shortCard}
-                  activeOpacity={0.9}
-                  onPress={() => setPlayingShort(v)}
-                >
-                  <Image
-                    source={{ uri: v.thumbnail }}
-                    style={StyleSheet.absoluteFillObject}
-                    contentFit="cover"
-                    transition={200}
-                    cachePolicy="memory-disk"
-                  />
-                  <LinearGradient
-                    colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.15)', 'rgba(0,0,0,0.85)']}
-                    style={StyleSheet.absoluteFill}
-                  />
-                  <View style={styles.shortPlay}>
-                    <Ionicons name="play" size={16} color="#111827" />
-                  </View>
-                  <View style={styles.shortMeta}>
-                    <Text style={styles.shortTitle} numberOfLines={2}>{v.title}</Text>
-                    <Text style={styles.shortChannel} numberOfLines={1}>
-                      {v.channel}{v.views ? ` · ${v.views}` : ''}
-                    </Text>
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </ScrollView>
-          </View>
-        ) : null}
-
-        {/* Travellers asked about {destination} — community Q&A */}
-        {questions.length > 0 ? (
-          <Card style={styles.section}>
-            <View style={styles.qaHead}>
-              <View style={styles.qaHeadIcon}>
-                <Ionicons name="chatbubble-ellipses" size={15} color="#ea580c" />
-              </View>
-              <Text style={[styles.qaTitle, { color: themeColors.text }]} numberOfLines={1}>
-                Travelers asked about <Text style={{ color: '#ea580c' }}>{qaDestination}</Text>
-              </Text>
-            </View>
-            <View style={[styles.qaList, { borderTopColor: themeColors.border }]}>
-              {questions.map((q) => (
-                <TouchableOpacity
-                  key={q._id}
-                  style={styles.qaItem}
-                  activeOpacity={0.7}
-                  onPress={() => router.push(`/community/${q._id}` as any)}
-                >
-                  <Text style={[styles.qaQ, { color: themeColors.text }]} numberOfLines={2}>{q.title}</Text>
-                  <View style={styles.qaMeta}>
-                    <Ionicons name="chatbubble-outline" size={12} color={themeColors.textTertiary} />
-                    <Text style={[styles.qaMetaText, { color: themeColors.textTertiary }]}>{q.answerCount || 0}</Text>
-                    <Ionicons name="thumbs-up-outline" size={12} color={themeColors.textTertiary} style={{ marginLeft: 8 }} />
-                    <Text style={[styles.qaMetaText, { color: themeColors.textTertiary }]}>{q.upvotes || 0}</Text>
-                    {q.isResolved ? (
-                      <View style={styles.qaResolved}>
-                        <Ionicons name="checkmark-circle" size={12} color="#059669" />
-                        <Text style={styles.qaResolvedText}>Resolved</Text>
-                      </View>
-                    ) : null}
-                  </View>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <TouchableOpacity
-              style={styles.qaAsk}
-              activeOpacity={0.85}
-              onPress={() => router.push(`/community/ask?destination=${encodeURIComponent(qaDestination)}` as any)}
-            >
-              <Text style={styles.qaAskText}>Ask your own question</Text>
-              <Ionicons name="arrow-forward" size={14} color="#ea580c" />
-            </TouchableOpacity>
-          </Card>
-        ) : null}
-
-        {/* Destination highlights — the places this trip covers */}
-        {(pkg.destinations || []).length > 0 ? (
-          <Card style={styles.section}>
-            <View style={styles.sectionAccentRow}>
-              <Ionicons name="location" size={16} color="#059669" />
-              <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>Destination highlights</Text>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.destRail}>
-              {(pkg.destinations || []).map((d, i) => {
-                const key = d.name || d.city || '';
-                const img = destImages[key];
-                return (
-                  <TouchableOpacity
-                    key={`${key}-${i}`}
-                    style={styles.destCard}
-                    activeOpacity={0.9}
-                    onPress={() =>
-                      router.push({
-                        pathname: '/destination/[location]/[place]',
-                        params: { location: d.country || key, place: key },
-                      } as any)
-                    }
-                  >
-                    {img ? (
-                      <Image
-                        source={{ uri: img }}
-                        style={StyleSheet.absoluteFillObject}
-                        contentFit="cover"
-                        transition={200}
-                        cachePolicy="memory-disk"
-                      />
-                    ) : (
-                      <LinearGradient colors={['#fdba74', '#ea580c']} style={StyleSheet.absoluteFill} />
-                    )}
-                    <LinearGradient
-                      colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.2)', 'rgba(0,0,0,0.8)']}
-                      style={StyleSheet.absoluteFill}
-                    />
-                    <View style={styles.destMeta}>
-                      <Text style={styles.destCardName} numberOfLines={1}>{key}</Text>
-                      {d.nightsHere ? (
-                        <Text style={styles.destCardNights}>
-                          {d.nightsHere} night{d.nightsHere === 1 ? '' : 's'}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </TouchableOpacity>
                 );
               })}
-            </ScrollView>
-          </Card>
-        ) : null}
-
-        {/* Real photos from past trips — the Gallery tab lands here (web's
-            #trip-gallery). Measured on a page-level wrapper: an anchor inside
-            the card would report its offset within the card. */}
-        <View onLayout={registerSection('gallery')}>
-          <TripGallery
-            packageId={pkg._id}
-            items={pkg.tripGallery || []}
-            fallback={images.map((i) => i.url).filter(Boolean)}
-            cardStyle={styles.section}
-          />
-        </View>
-
-        {/* Inclusions — emerald tinted card with a filled icon tile (web parity) */}
-        {pkg.inclusions && pkg.inclusions.length > 0 ? (
-          <View style={[styles.section, styles.inclCard]} onLayout={registerSection('inclusions')}>
-            <View style={styles.inclHead}>
-              <View style={[styles.inclIcon, { backgroundColor: '#10b981' }]}>
-                <Ionicons name="checkmark" size={17} color="#fff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.aboutTitle, { color: themeColors.text }]}>What&apos;s included</Text>
-                <Text style={[styles.inclSub, { color: '#047857' }]}>Covered in your package price</Text>
-              </View>
             </View>
-            {pkg.inclusions.map((inc, i) => (
-              <View key={i} style={styles.inclRow}>
-                <View style={[styles.inclBullet, { backgroundColor: '#d1fae5' }]}>
-                  <Ionicons name="checkmark" size={10} color="#059669" />
-                </View>
-                <Text style={[styles.checkText, { color: themeColors.text }]}>{inc}</Text>
-              </View>
-            ))}
           </View>
         ) : null}
 
-        {/* Exclusions — rose counterpart */}
-        {pkg.exclusions && pkg.exclusions.length > 0 ? (
-          <View style={[styles.section, styles.exclCard]}>
-            <View style={styles.inclHead}>
-              <View style={[styles.inclIcon, { backgroundColor: '#f43f5e' }]}>
-                <Ionicons name="close" size={17} color="#fff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.aboutTitle, { color: themeColors.text }]}>Not included</Text>
-                <Text style={[styles.inclSub, { color: '#be123c' }]}>Plan for these separately</Text>
-              </View>
-            </View>
-            {(allExcl ? pkg.exclusions : pkg.exclusions.slice(0, 3)).map((ex, i) => (
-              <View key={i} style={styles.inclRow}>
-                <View style={[styles.inclBullet, { backgroundColor: '#ffe4e6' }]}>
-                  <Ionicons name="close" size={10} color="#e11d48" />
-                </View>
-                <Text style={[styles.checkText, { color: themeColors.text }]}>{ex}</Text>
-              </View>
-            ))}
-            {pkg.exclusions.length > 3 ? (
-              <TouchableOpacity onPress={() => setAllExcl((v) => !v)} style={{ marginTop: 6 }}>
-                <Text style={{ color: '#be123c', fontWeight: '800' }}>
-                  {allExcl ? 'Show less' : `+${pkg.exclusions.length - 3} more`}
-                </Text>
-              </TouchableOpacity>
-            ) : null}
-          </View>
-        ) : null}
-
-        {/* Getting there — cost-to-reach from the traveller's origin city.
-            The web keeps this in a desktop-only sidebar, so mobile never saw
-            it even though the server computes it. */}
-        {reach && (reach.allInFrom || reach.flightEstimate) ? (
-          <Card style={[styles.section, styles.reachCard]}>
-            <View style={styles.sectionAccentRow}>
-              <Ionicons name="airplane" size={16} color="#b45309" />
-              <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>Getting there</Text>
-            </View>
-            {reach.origin?.city ? (
-              <Text style={[styles.reachRoute, { color: themeColors.text }]}>
-                {reach.origin.city}
-                {reach.origin.code ? ` (${reach.origin.code})` : ''} → {reach.gateway || 'gateway'}
-                <Text style={{ color: themeColors.textSecondary, fontWeight: fontWeight.normal }}>
-                  {reach.direct ? '  ·  Direct flight' : reach.via ? `  ·  via ${reach.via}` : ''}
-                </Text>
-              </Text>
-            ) : null}
-            <View style={[styles.reachRows, { borderTopColor: themeColors.border }]}>
-              {reach.landPrice ? (
-                <View style={styles.reachRow}>
-                  <Text style={[styles.reachK, { color: themeColors.textSecondary }]}>Package (land only)</Text>
-                  <Text style={[styles.reachV, { color: themeColors.text }]}>₹{Number(reach.landPrice).toLocaleString('en-IN')}</Text>
-                </View>
-              ) : null}
-              {reach.flightEstimate ? (
-                <View style={styles.reachRow}>
-                  <Text style={[styles.reachK, { color: themeColors.textSecondary }]}>
-                    Flights (est.){reach.estimated ? '' : ''}
-                  </Text>
-                  <Text style={[styles.reachV, { color: themeColors.text }]}>₹{Number(reach.flightEstimate).toLocaleString('en-IN')}</Text>
-                </View>
-              ) : null}
-              {reach.allInFrom ? (
-                <View style={[styles.reachRow, styles.reachTotalRow, { borderTopColor: themeColors.border }]}>
-                  <Text style={[styles.reachK, { color: themeColors.text, fontWeight: fontWeight.bold }]}>All-in from</Text>
-                  <Text style={styles.reachTotal}>₹{Number(reach.allInFrom).toLocaleString('en-IN')}</Text>
-                </View>
-              ) : null}
-            </View>
-            <Text style={[styles.reachNote, { color: themeColors.textTertiary }]}>
-              Flights are booked separately — this is an estimate to help you compare.
+        {/* Short clips of the destination; the whole block hides when there are none. */}
+        {videoPlace ? (
+          <View>
+            <Text style={[ns.h2, { color: themeColors.text }]}>
+              See {videoPlace}{' '}
+              <Text style={[ns.h2Sub, { color: themeColors.textSecondary }]}>short videos</Text>
             </Text>
-          </Card>
-        ) : null}
-
-        {/* Cancellation — refund ladder, not just the blurb */}
-        {pkg.cancellationPolicy?.description || (pkg.cancellationPolicy?.rules || []).length > 0 ? (
-          <View onLayout={registerSection('policies')}>
-          <Card style={styles.section}>
-            <View style={styles.sectionAccentRow}>
-              {/* Emerald normally, amber when the policy is strict — the icon
-                  colour carries the signal, as on the web. */}
-              <Ionicons
-                name="shield-checkmark"
-                size={16}
-                color={pkg.cancellationPolicy?.type === 'strict' ? '#d97706' : '#059669'}
-              />
-              <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>Cancellation policy</Text>
-            </View>
-            {(pkg.cancellationPolicy?.rules || []).length > 0 ? (
-              <View style={styles.refundLadder}>
-                {/* Bands from the rules, sorted: "31+ days", "16–30 days", "Under 16 days";
-                    with a date picked, the actual last day of each band. */}
-                {[...(pkg.cancellationPolicy!.rules || [])]
-                  .sort((x, y) => y.daysBeforeTravel - x.daysBeforeTravel)
-                  .map((r, i, arr) => {
-                    const prev = arr[i - 1]?.daysBeforeTravel;
-                    const band = i === 0
-                      ? `${r.daysBeforeTravel}+ days before travel`
-                      : r.daysBeforeTravel > 0
-                        ? `${r.daysBeforeTravel}–${prev - 1} days before travel`
-                        : `Under ${prev} days before travel`;
-                    const until = pickedDate && r.daysBeforeTravel > 0
-                      ? new Date(new Date(`${pickedDate}T00:00:00`).getTime() - r.daysBeforeTravel * 86400000)
-                          .toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })
-                      : null;
-                    return { r, i, band, until };
-                  })
-                  .map(({ r, i, band, until }) => (
-                  <View key={i} style={styles.refundRow}>
-                    <View style={[styles.refundDot, { backgroundColor: r.refundPercent >= 100 ? '#10b981' : r.refundPercent > 0 ? '#f59e0b' : '#ef4444' }]} />
-                    <Text style={[styles.refundText, { color: themeColors.textSecondary }]}>
-                      {until ? `Cancel by ${until}` : band}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.refundPct,
-                        { color: r.refundPercent >= 100 ? '#059669' : r.refundPercent > 0 ? '#d97706' : '#dc2626' },
-                      ]}
-                    >
-                      {r.refundPercent}% refund
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-            {pkg.cancellationPolicy?.description ? (
-              <Text style={[styles.bodyText, { color: themeColors.textSecondary, marginTop: spacing.sm }]}>
-                {pkg.cancellationPolicy.description}
-              </Text>
-            ) : null}
-          </Card>
+            <DestinationVideos locationName={videoPlace} compact />
           </View>
         ) : null}
 
-        {/* Good to know — the operator's practical notes, important ones first. */}
-        <GoodToKnowCard items={(pkg as any).goodToKnow || []} cardStyle={styles.section} />
+        {/* Photos from real travellers — only when there are some. */}
+        {realTripPhotos.length > 0 ? (
+          <TripGallery packageId={pkg._id} items={realTripPhotos} fallback={[]} cardStyle={styles.section} />
+        ) : null}
 
-        {/* FAQ — answered from this package's own fields (web lib/packageFaq). */}
-        <FaqCard items={faq} cardStyle={styles.section} />
-
-        {/* Prayana Assured — emerald→teal→cyan gradient, white text (web parity) */}
-        <LinearGradient
-          colors={['#059669', '#0d9488', '#0891b2']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={[styles.section, styles.assuredCard]}
-        >
-          <View style={styles.assuredHead}>
-            <View style={styles.assuredIcon}>
-              <Ionicons name="shield-checkmark" size={20} color="#fff" />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.assuredTitle}>Prayana Assured</Text>
-              <Text style={styles.assuredSub}>Every booking is backed by us</Text>
-            </View>
+        {/* Who runs the trip. */}
+        {(pkg as any).primaryBusiness?.businessName ? (
+          <View>
+            <Text style={[ns.h2, { color: themeColors.text }]}>Who you&apos;ll travel with</Text>
+            <OperatorCard
+              pkg={pkg}
+              onWhatsApp={() => Linking.openURL(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(`Hi, I have a question about "${pkg.title}"`)}`).catch(() => {})}
+            />
           </View>
-          <View style={styles.assuredGrid}>
-            {ASSURED.map((a) => (
-              <View key={a.label} style={styles.assuredCell}>
-                <Ionicons name={a.icon as any} size={14} color="#fff" />
-                <Text style={styles.assuredText}>{a.label}</Text>
-              </View>
-            ))}
-          </View>
-        </LinearGradient>
-
-        {/* DIY vs Package — 3-column comparison, web parity */}
-        {diy ? (
-          <Card style={[styles.section, { padding: 0, overflow: 'hidden' }]}>
-            <LinearGradient
-              colors={['#ea580c', '#4f46e5']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.diyHeader}
-            >
-              <View style={styles.diyHeaderIcon}>
-                <Ionicons name="calculator" size={16} color="#fff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.diyHeaderTitle}>DIY vs Package</Text>
-                <Text style={styles.diyHeaderSub}>If you booked everything yourself</Text>
-              </View>
-            </LinearGradient>
-
-            <View style={[styles.diyColHead, { borderBottomColor: themeColors.border }]}>
-              <Text style={[styles.diyColH, { flex: 1, color: themeColors.textSecondary }]}>COMPONENT</Text>
-              <Text style={[styles.diyColH, { width: 80, textAlign: 'right', color: themeColors.textSecondary }]}>DIY</Text>
-              <Text style={[styles.diyColH, { width: 76, textAlign: 'right', color: themeColors.textSecondary }]}>PACKAGE</Text>
-            </View>
-
-            {diy.rows.map((r, i) => (
-              <View key={i} style={[styles.diyItemRow, { borderBottomColor: themeColors.border }]}>
-                <View style={styles.diyIcon}>
-                  <Ionicons name={r.icon as any} size={12} color="#ea580c" />
-                </View>
-                <Text style={[styles.diyLabel, { color: themeColors.text }]} numberOfLines={1}>{r.label}</Text>
-                <Text style={[styles.diyAmount, { width: 80, color: themeColors.text }]}>
-                  ₹{r.value.toLocaleString('en-IN')}
-                </Text>
-                <View style={{ width: 76, alignItems: 'flex-end' }}>
-                  {r.handled ? (
-                    <Text style={styles.diyHandled}>We handle it</Text>
-                  ) : (
-                    <View style={styles.diyCheck}>
-                      <Ionicons name="checkmark" size={11} color="#059669" />
-                    </View>
-                  )}
-                </View>
-              </View>
-            ))}
-
-            <View style={[styles.diyTotals, { borderTopColor: themeColors.border }]}>
-              <Text style={[styles.diyTotalLabel, { color: themeColors.text }]}>Total / person</Text>
-              <Text style={[styles.diyStrike, { width: 80 }]}>₹{diy.total.toLocaleString('en-IN')}</Text>
-              <Text style={[styles.diyPkgTotal, { width: 76 }]}>₹{ctaPrice.toLocaleString('en-IN')}</Text>
-            </View>
-
-            <LinearGradient
-              colors={['#10b981', '#22c55e']}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.diySavings}
-            >
-              <View style={styles.diyHeaderIcon}>
-                <Ionicons name="trending-down" size={16} color="#fff" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.diySavingsTitle}>
-                  You save ₹{diy.savings.toLocaleString('en-IN')}
-                </Text>
-                <Text style={styles.diySavingsSub}>Book with Prayana &amp; pocket the difference</Text>
-              </View>
-              <View style={styles.diyPct}>
-                <Text style={styles.diyPctText}>-{diy.savingsPercent}%</Text>
-              </View>
-            </LinearGradient>
-          </Card>
         ) : null}
 
-        {/* When to go — booking window plus the festivals that fall on this
-            route. The web keeps a PricingCalendar in a desktop-only sidebar;
-            there is no calendar endpoint, but this data is on the package. */}
-        {pkg.availability?.advanceBookingDays || (pkg.festivalDates || []).length > 0 ? (
-          <Card style={styles.section}>
-            <View style={styles.sectionAccentRow}>
-              <Ionicons name="calendar-outline" size={16} color="#7e22ce" />
-              <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>When to go</Text>
-            </View>
-
-            {pkg.availability?.advanceBookingDays ? (
-              <View style={styles.whenNotice}>
-                <Ionicons name="time-outline" size={14} color="#7e22ce" />
-                <Text style={[styles.whenNoticeText, { color: themeColors.textSecondary }]}>
-                  Book at least{' '}
-                  <Text style={{ fontWeight: fontWeight.bold, color: themeColors.text }}>
-                    {pkg.availability.advanceBookingDays} days
-                  </Text>{' '}
-                  ahead — permits and hotels are arranged in advance.
-                </Text>
-              </View>
-            ) : null}
-
-            {(pkg.festivalDates || []).length > 0 ? (
-              <>
-                <Text style={[styles.whenSub, { color: themeColors.textSecondary }]}>
-                  Festivals on this route
-                </Text>
-                {(pkg.festivalDates || []).slice(0, 5).map((f, i) => (
-                  <View key={i} style={[styles.festRow, { borderTopColor: themeColors.border }]}>
-                    <View style={styles.festDate}>
-                      <Text style={styles.festMonth}>{fmtFestMonth(f.startDate)}</Text>
-                      <Text style={styles.festDay}>{fmtFestDay(f.startDate)}</Text>
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.festName, { color: themeColors.text }]} numberOfLines={1}>{f.name}</Text>
-                      {f.place ? (
-                        <Text style={[styles.festPlace, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                          {f.place}
-                        </Text>
-                      ) : null}
-                      {f.note ? (
-                        <Text style={[styles.festNote, { color: '#b45309' }]} numberOfLines={2}>{f.note}</Text>
-                      ) : null}
-                    </View>
-                  </View>
-                ))}
-              </>
-            ) : null}
-          </Card>
+        {/* Traveller reviews — only when there are real ones. */}
+        {(pkg.rating?.count ?? 0) > 0 ? (
+          <ReviewsCard rating={pkg.rating} reviews={reviews} cardStyle={styles.section} />
         ) : null}
-
-        {/* Trip schedule — day / route / stay at a glance */}
-        {(pkg.itinerary || []).length > 0 ? (
-          <Card style={[styles.section, { padding: 0, overflow: 'hidden' }]}>
-            <View style={styles.schedHeadWrap}>
-              <View style={[styles.sectionAccentRow, { justifyContent: 'space-between' }]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <Ionicons name="calendar" size={16} color="#ea580c" />
-                  <Text style={[styles.sectionTitle, { color: themeColors.text, marginBottom: 0 }]}>Trip schedule</Text>
-                </View>
-                <DownloadButton kind="schedule" pkg={pkg} compact />
-              </View>
-            </View>
-            {/* Horizontally scrollable: at phone widths the three columns do not
-                fit, and fixed flex widths clipped STAY off the right edge. */}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View>
-            <View style={[styles.schedHeadRow, { borderBottomColor: themeColors.border }]}>
-              <Text style={[styles.schedH, { width: 44, color: themeColors.textSecondary }]}>DAY</Text>
-              <Text style={[styles.schedH, { width: SCHED_ROUTE_W, color: themeColors.textSecondary }]}>ROUTE</Text>
-              <Text style={[styles.schedH, { width: SCHED_STAY_W, color: themeColors.textSecondary }]}>STAY</Text>
-            </View>
-            {(pkg.itinerary || []).map((d, i) => {
-              const dayNo = d.dayNumber ?? d.day ?? i + 1;
-              const arrival = (d as any).arrival?.airport;
-              const departure = (d as any).departure?.airport;
-              const stay = d.accommodation?.hotelName;
-              return (
-                <View
-                  key={`sched-${i}`}
-                  style={[
-                    styles.schedRow,
-                    { borderTopColor: themeColors.border },
-                    i % 2 === 1 && { backgroundColor: themeColors.surface },
-                  ]}
-                >
-                  <View style={{ width: 44 }}>
-                    <View style={styles.schedDay}>
-                      <Text style={styles.schedDayText}>{dayNo}</Text>
-                    </View>
-                  </View>
-                  <View style={{ width: SCHED_ROUTE_W, paddingRight: 8 }}>
-                    <Text style={[styles.schedRoute, { color: themeColors.text }]} numberOfLines={2}>
-                      {d.title || (d as any).destination || `Day ${dayNo}`}
-                    </Text>
-                    {arrival ? (
-                      <View style={styles.schedFlight}>
-                        <Ionicons name="airplane" size={10} color="#059669" />
-                        <Text style={[styles.schedFlightText, { color: '#059669' }]} numberOfLines={1}>
-                          Arrive {arrival}
-                        </Text>
-                      </View>
-                    ) : null}
-                    {departure ? (
-                      <View style={styles.schedFlight}>
-                        <Ionicons name="airplane" size={10} color="#dc2626" style={{ transform: [{ rotate: '90deg' }] }} />
-                        <Text style={[styles.schedFlightText, { color: '#dc2626' }]} numberOfLines={1}>
-                          Depart {departure}
-                        </Text>
-                      </View>
-                    ) : null}
-                  </View>
-                  <View style={{ width: SCHED_STAY_W }}>
-                    {stay ? (
-                      <Text style={[styles.schedStay, { color: themeColors.textSecondary }]} numberOfLines={2}>
-                        {stay}
-                      </Text>
-                    ) : (
-                      <Text style={[styles.schedStay, { color: themeColors.textTertiary }]}>—</Text>
-                    )}
-                  </View>
-                </View>
-              );
-            })}
-              </View>
-            </ScrollView>
-          </Card>
-        ) : null}
-
-        {/* Traveller reviews — star breakdown and the review cards (web parity). */}
-        <View onLayout={registerSection('reviews')} />
-        <ReviewsCard rating={pkg.rating} reviews={reviews} cardStyle={styles.section} />
-
 
         {/* You may also like */}
         {similar.length > 0 ? (
-          <View style={styles.section}>
-            <Text style={[styles.sectionTitle, { color: themeColors.text }]}>You may also like</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.md }}>
+          <View>
+            <Text style={[ns.h2, { color: themeColors.text }]}>You may also like</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingHorizontal: 18 }}>
               {similar.map((s) => {
-                const simg = (s.images || []).find((i: any) => i?.url)?.url;
+                const simg = pkgImage(s) || (s.images || []).find((i: any) => i?.url)?.url;
                 return (
                   <TouchableOpacity
                     key={s._id}
@@ -2450,158 +1333,132 @@ export default function PackageDetailScreen() {
         ) : null}
       </ScrollView>
 
-      {/* Sticky section tabs — pinned below the header, outside the ScrollView
-          so they stay put while the content moves under them. */}
-      {showTabs ? (
-      <View
-        onLayout={(e) => { tabBarH.current = e.nativeEvent.layout.height; }}
-        style={[styles.tabBar, { top: insets.top + stripH, backgroundColor: themeColors.surface, borderBottomColor: themeColors.border }]}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-        {/* The floating back button hides while the tabs are pinned (it sat on
-            top of "Itinerary"); this one takes its place. */}
-        {!fromDarshana ? (
-          <TouchableOpacity
-            onPress={goBackToPackages}
-            style={styles.tabBack}
-            hitSlop={{ top: 10, bottom: 10, left: 10, right: 6 }}
+      {/* Compact bar once the photo has scrolled away: back, name, save. */}
+      {showBar ? (
+        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
+          {!fromDarshana ? (
+            <Pressable
+              onPress={goBackToPackages}
+              style={({ pressed }) => [ns.miniBtn, { borderColor: themeColors.border, backgroundColor: themeColors.surface }, pressed && { opacity: 0.7 }]}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="chevron-back" size={20} color={themeColors.text} />
+            </Pressable>
+          ) : null}
+          <Text style={[ns.miniTitle, { color: themeColors.text }]} numberOfLines={1}>{pkg.title}</Text>
+          <Pressable
+            onPress={toggleSaved}
+            style={({ pressed }) => [ns.miniBtn, { borderColor: themeColors.border, backgroundColor: themeColors.surface }, pressed && { opacity: 0.7 }]}
+            hitSlop={8}
             accessibilityRole="button"
-            accessibilityLabel="Go back"
+            accessibilityLabel={saved ? 'Remove from wishlist' : 'Save to wishlist'}
           >
-            <Ionicons name="chevron-back" size={22} color={themeColors.text} />
-          </TouchableOpacity>
-        ) : null}
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabBarRow}>
-          {SECTION_TABS.map((t) => {
-            const active = activeSection === t.id;
-            return (
-              <TouchableOpacity
-                key={t.id}
-                onPress={() => goToSection(t.id)}
-                style={[styles.tabItem, active && { borderBottomColor: packageColors.primary[500] }]}
-                activeOpacity={0.7}
-              >
-                <Ionicons
-                  name={t.icon}
-                  size={15}
-                  color={active ? packageColors.primary[600] : themeColors.textTertiary}
-                />
-                <Text
-                  style={[
-                    styles.tabItemText,
-                    { color: active ? packageColors.primary[600] : themeColors.textSecondary },
-                    active && { fontWeight: fontWeight.bold as any },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {t.label}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-        </View>
-      </View>
-      ) : null}
-
-      {/* Day pills pinned under the tabs while reading the itinerary. */}
-      {showTabs && pinDays && (pkg.itinerary || []).length > 1 ? (
-        <View style={[styles.dayPin, { top: insets.top + stripH + tabBarH.current, backgroundColor: themeColors.surface, borderBottomColor: themeColors.border }]}>
-          <DayPills
-            days={(pkg.itinerary || []).map((d, di) => ({ label: `DAY ${d.dayNumber ?? d.day ?? di + 1}`, title: d.title }))}
-            active={activeDay}
-            onPick={jumpToDay}
-          />
+            <Ionicons name={saved ? 'heart' : 'heart-outline'} size={19} color={saved ? '#f43f5e' : themeColors.text} />
+          </Pressable>
         </View>
       ) : null}
 
-      {/* Floating back button. Rendered AFTER the ScrollView so the image
-          carousel cannot paint over it, and positioned against the real
-          safe-area inset so it never lands in the status bar. */}
-      {!fromDarshana && !showTabs ? (
-      <Pressable
-        onPress={goBackToPackages}
-        style={({ pressed }) => [
-          styles.fab,
-          // Position against the REAL safe-area inset. styles.fab is absolute,
-          // so its `top` resolves against the padded container's edge and the
-          // button landed up in the status bar, where iOS eats the touch.
-          { top: insets.top + spacing.sm },
-          pressed && { opacity: 0.7 },
-        ]}
-        hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
-        accessibilityRole="button"
-        accessibilityLabel="Go back"
-      >
-        <Ionicons name="chevron-back" size={22} color="#fff" />
-      </Pressable>
-      ) : null}
-
-
-      {/* Sticky CTA — reflects the chosen variant + discount (green) */}
-      <View style={[styles.cta, { backgroundColor: themeColors.surface, borderTopColor: themeColors.border }]}>
+      {/* Bottom bar — the chosen option's price and Book now. */}
+      <View style={[ns.cta, { backgroundColor: themeColors.surface, borderTopColor: themeColors.border, paddingBottom: 12 + Math.max(insets.bottom, 8) }]}>
         <View style={{ flex: 1 }}>
-          {/* Variant label above the price, like the web sticky bar. */}
-          {selectedVariant ? (
-            <Text style={[styles.ctaVariant, { color: themeColors.textTertiary }]} numberOfLines={1}>
-              {selectedVariant.displayName || selectedVariant.name}
-            </Text>
-          ) : null}
-          {off > 0 && mrp ? (
-            <Text style={[styles.mrpStrike, { color: themeColors.textTertiary }]}>
-              ₹{mrp.toLocaleString('en-IN')}
-            </Text>
-          ) : null}
-          <Text style={[styles.priceValue, { color: off > 0 ? '#16a34a' : themeColors.text }]}>
-            ₹{ctaPrice.toLocaleString('en-IN')}
-            <Text style={[styles.priceMeta, { color: themeColors.textSecondary }]}>
-              {pkg.pricing?.perPerson === false ? ' total' : ' / person'}
-            </Text>
+          <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+            {selectedVariant && (pkg.variants || []).length > 1 ? `${optionLabel(selectedVariant, pkg.variants || [])} · ` : ''}
+            {barShowsTotal ? `for ${adults} · incl. taxes` : pkg.pricing?.perPerson === false ? 'total' : 'per person'}
           </Text>
-          {/* The figure checkout will show, so the jump to GST isn't a surprise. */}
-          {live && Number(live.display?.finalPrice ?? live.finalPrice) > 0 ? (
-            <Text style={[styles.priceMeta, { color: themeColors.textSecondary }]} numberOfLines={1}>
-              ₹{Number(live.display?.finalPrice ?? live.finalPrice).toLocaleString('en-IN')} total incl. taxes
-            </Text>
-          ) : null}
+          {barShowsTotal ? (
+            <>
+              <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{partyTotal.toLocaleString('en-IN')}</Text>
+              <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                ₹{ctaPrice.toLocaleString('en-IN')} per person + taxes & fees
+                {extrasTotal > 0 ? ` · incl. ₹${extrasTotal.toLocaleString('en-IN')} extras` : ''}
+              </Text>
+            </>
+          ) : (
+            <>
+              <View style={ns.ctaPriceRow}>
+                <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{ctaPrice.toLocaleString('en-IN')}</Text>
+                {off > 0 && mrp ? (
+                  <Text style={[styles.mrpStrike, { color: themeColors.textTertiary }]}>₹{mrp.toLocaleString('en-IN')}</Text>
+                ) : null}
+              </View>
+              {taxLine ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text>
+              ) : null}
+            </>
+          )}
         </View>
         {/* Questions before paying: one tap to a person on WhatsApp. */}
         <TouchableOpacity
           onPress={() => Linking.openURL(`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(`Hi, I have a question about "${pkg.title}"`)}`).catch(() => {})}
-          style={[styles.waBtn, { borderColor: themeColors.border }]}
+          style={[ns.waBtn, { borderColor: themeColors.border }]}
           accessibilityRole="button"
           accessibilityLabel="Ask on WhatsApp"
         >
           <Ionicons name="logo-whatsapp" size={22} color="#16A34A" />
         </TouchableOpacity>
         <TouchableOpacity
-          style={styles.bookBtn}
+          style={[ns.bookBtn, { backgroundColor: themeColors.text }]}
           activeOpacity={0.9}
           onPress={() => {
-            // An on-request option has no price to pay yet: ask for a quote.
-            if (selectedVariant?.pricing?.isOnRequest) {
+            // An on-request option, or a fixed-date trip with no open
+            // departure, has nothing to pay yet: ask for a quote.
+            if (selectedVariant?.pricing?.isOnRequest || noDates) {
+              track('package_quote_tap', { packageId: pkg._id });
               setQuoteOpen(true);
               return;
             }
+            track('package_book_tap', { packageId: pkg._id, option: variantName, date: pickedDate });
+            // Date, travellers and extras are chosen on the checkout screen.
             const params = new URLSearchParams();
-            if (variantName) params.set('variant', variantName);
-            // Ids only — checkout re-reads each extra off the package and the
-            // server prices it, so no client-held price travels with the link.
-            if (selectedAddOnIds.length) params.set('addOns', selectedAddOnIds.join(','));
+            if (selectedVariant?._id || variantName) params.set('variant', selectedVariant?._id || variantName!);
             params.set('adults', String(adults));
             if (pickedDate) params.set('date', pickedDate);
             const q = params.toString() ? `?${params.toString()}` : '';
             // _id, not slug: some slugs resolve to empty duplicate documents.
             const path = `/packages/checkout/${encodeURIComponent(pkg._id)}${q}`;
-            if (!requireAuth({ reason: 'Sign in to book this package. Travelers, dates, and payment will be saved to your account.', redirectAfter: path })) return;
+            if (!requireAuth({ reason: 'Sign in to book this package. Your booking and payments are saved to your account, and your phone and email fill in your details.', redirectAfter: path })) return;
             router.push(path);
           }}
         >
-          <Text style={styles.bookBtnText}>
-            {selectedVariant?.pricing?.isOnRequest ? 'Get a quote' : 'Book Now'}
+          <Text style={[ns.bookBtnText, { color: themeColors.surface }]}>
+            {selectedVariant?.pricing?.isOnRequest || noDates ? 'Get a quote' : 'Book now'}
           </Text>
         </TouchableOpacity>
       </View>
+
+      <MoreSheet
+        visible={moreOpen}
+        onClose={() => setMoreOpen(false)}
+        pkg={pkg}
+        variant={selectedVariant}
+        price={ctaPrice}
+        onShareCard={() => { setShareCardOpen(true); track('package_share_card', { packageId: pkg._id }); }}
+        onShareLink={sharePackage}
+        onTranslated={applyTranslation}
+        compared={comparePicks.includes(pkg._id)}
+        compareCount={comparePicks.length}
+        onCompare={() => {
+          const r = toggleCompare(pkg._id);
+          Toast.show({
+            type: r === 'full' ? 'error' : 'success',
+            text1: r === 'full' ? 'You can compare up to 3 trips' : r === 'added' ? 'Added to compare' : 'Removed from compare',
+          });
+        }}
+        onOpenCompare={() => router.push({ pathname: '/packages/compare', params: { ids: comparePicks.join(',') } } as any)}
+      />
+      <TripShareCard
+        visible={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        photo={photoUrls[0]}
+        title={pkg.title}
+        route={routeLine}
+        nightsDays={days > 0 ? `${nights}N · ${days}D` : undefined}
+        price={cheapestPrice || ctaPrice || undefined}
+        dates={deps.slice(0, 3).map((d) => `${d.day} ${d.mon}`).join(' · ') || undefined}
+        link={`https://prayanaai.com/${fromDarshana ? 'divya-darshana' : 'packages'}/${pkg.slug || pkg._id}`}
+      />
 
       <QuoteSheet
         visible={quoteOpen}
@@ -2615,51 +1472,6 @@ export default function PackageDetailScreen() {
         }}
       />
 
-      {/* Shorts player — plays inside the app rather than kicking out to
-          YouTube. The close bar sits OUTSIDE the WebView's rectangle, because a
-          native web layer hit-tests before RN siblings and would swallow the
-          tap if the button were laid over it. */}
-      <Modal
-        visible={!!playingShort}
-        animationType="slide"
-        transparent={false}
-        onRequestClose={() => setPlayingShort(null)}
-        supportedOrientations={['portrait', 'landscape']}
-      >
-        <SafeAreaView style={styles.playerSafe} edges={['top', 'bottom']}>
-          <View style={styles.playerBar}>
-            <TouchableOpacity
-              onPress={() => setPlayingShort(null)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              style={styles.playerClose}
-            >
-              <Ionicons name="chevron-back" size={24} color="#fff" />
-            </TouchableOpacity>
-            <Text style={styles.playerTitle} numberOfLines={1}>{playingShort?.channel || 'Short'}</Text>
-            <TouchableOpacity
-              onPress={() => setPlayingShort(null)}
-              hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              style={styles.playerDone}
-            >
-              <Text style={styles.playerDoneText}>Done</Text>
-            </TouchableOpacity>
-          </View>
-          {playingShort ? (
-            <WebView
-              source={{ html: youtubeEmbedHtml(playingShort.id), baseUrl: 'https://prayanaai.com' }}
-              originWhitelist={['*']}
-              style={styles.playerWeb}
-              allowsInlineMediaPlayback
-              mediaPlaybackRequiresUserAction={false}
-              allowsFullscreenVideo
-              javaScriptEnabled
-              domStorageEnabled
-              scrollEnabled={false}
-              bounces={false}
-            />
-          ) : null}
-        </SafeAreaView>
-      </Modal>
       <HotelSheet
         hotel={hotelOpen}
         onClose={() => setHotelOpen(null)}
@@ -2675,99 +1487,9 @@ export default function PackageDetailScreen() {
 const styles = StyleSheet.create({
   // Sticky section tabs. Pinned under the header (outside the ScrollView) so
   // they remain visible as the content scrolls beneath.
-  dayPin: {
-    position: 'absolute', left: 0, right: 0, zIndex: 19, elevation: 3,
-    paddingHorizontal: spacing.lg, paddingTop: 8, borderBottomWidth: 1,
-  },
-  tabBar: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 0,
-    borderBottomWidth: 1,
-    zIndex: 20,
-    elevation: 4,
-  },
-  tabBarRow: { paddingHorizontal: spacing.md },
-  toolsToggle: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: spacing.sm, alignSelf: 'flex-start', paddingVertical: 4 },
-  toolsToggleText: { fontSize: 12.5, fontWeight: '700' },
-  pickLabel: { fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
-  dateChip: { width: 64, borderWidth: 1.5, borderRadius: 14, paddingVertical: 8, alignItems: 'center' },
-  dateDay: { fontSize: 20, fontWeight: '900' },
-  dateMon: { fontSize: 11, fontWeight: '700' },
-  dateLeft: { fontSize: 10, fontWeight: '800', marginTop: 2 },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stepBtn: { width: 32, height: 32, borderRadius: 16, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
-  stepVal: { fontSize: 16, fontWeight: '900', minWidth: 18, textAlign: 'center' },
-  waBtn: { width: 48, height: 48, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
-  tabBack: { paddingLeft: spacing.md, paddingRight: 2, paddingVertical: 10 },
-  tabItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 11,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  tabItemText: { fontSize: fontSize.sm, fontWeight: '600' },
-
   container: { flex: 1, backgroundColor: colors.backgroundSecondary },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.lg },
   errorTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
-
-  toolRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  weatherWrap: { marginHorizontal: spacing.lg, marginTop: spacing.md },
-  legGap: { alignItems: 'center', marginHorizontal: 8 },
-  legText: { fontSize: 10, fontWeight: '600', marginTop: 1 },
-  fabRight: { position: 'absolute', right: spacing.lg, flexDirection: 'row', gap: 10, zIndex: 100, elevation: 30 },
-  fabRound: {
-    width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-  fab: {
-    position: 'absolute',
-    // `top` is supplied at the call site from useSafeAreaInsets — a static
-    // value here put the button under the status bar on notched devices.
-    left: spacing.lg,
-    zIndex: 100,
-    elevation: 30,
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(0,0,0,0.55)',
-  },
-
-  carousel: { width: SCREEN_W, height: 280, backgroundColor: colors.gray[200] },
-  carouselImage: { width: SCREEN_W, height: 280 },
-  dots: {
-    position: 'absolute',
-    bottom: spacing.md,
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: 'rgba(255,255,255,0.5)' },
-  dotActive: { backgroundColor: '#fff', width: 18 },
-
-  headerSection: {
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-    backgroundColor: colors.background,
-    gap: spacing.xs,
-  },
-  title: {
-    fontSize: fontSize['2xl'],
-    fontWeight: fontWeight.bold,
-    color: colors.text,
-    marginTop: spacing.sm,
-  },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginTop: 4 },
-  metaText: { fontSize: fontSize.sm, color: colors.textSecondary },
 
   section: {
     marginHorizontal: spacing.lg,
@@ -2775,328 +1497,103 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     gap: spacing.sm,
   },
-  sectionTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.semibold,
-    color: colors.text,
-    marginBottom: spacing.sm,
-  },
-  // Section accent pill (web parity: 4×20 blue→indigo bar before the title)
-  sectionAccentRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: spacing.sm },
-  sectionAccent: { width: 4, height: 20, borderRadius: 2, backgroundColor: '#f97316' },
-  variantHint: { fontSize: fontSize.xs, marginBottom: 2 },
-  // 78% of the viewport, matching the web carousel — the card carries hotel
-  // rows, feature rows and highlights, so a 168px chip could never hold it.
-  variantCard: { width: Math.round(SCREEN_W * 0.78), borderWidth: 2, borderRadius: 12, padding: spacing.md, gap: 4 },
-  variantDelta: { fontSize: 11, fontWeight: fontWeight.semibold },
-  ctaVariant: { fontSize: 11, fontWeight: fontWeight.medium, marginBottom: 1 },
-  photoCount: {
-    position: 'absolute', bottom: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 4,
-    backgroundColor: 'rgba(255,255,255,0.92)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
-  },
-  photoCountText: { fontSize: 11, fontWeight: fontWeight.bold, color: '#374151' },
-  socialProof: { fontSize: 12, marginTop: 6 },
-  // Optional add-ons
-  aoHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, marginBottom: 12 },
-  aoHeadIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  aoTitle: { fontSize: 15, fontWeight: '700' },
-  aoSub: { fontSize: 11, marginTop: 2, lineHeight: 15 },
-  aoCard: {
-    flexDirection: 'row',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    borderWidth: 1,
-    marginBottom: 8,
-  },
-  aoImg: { width: 64, height: 64, borderRadius: 8, backgroundColor: '#f3f4f6' },
-  aoTopRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 },
-  aoNameWrap: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
-  aoCheck: {
-    width: 16, height: 16, borderRadius: 8, borderWidth: 1,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  aoName: { fontSize: 12.5, fontWeight: '700', flexShrink: 1 },
-  aoPrice: { fontSize: 12.5, fontWeight: '700' },
-  aoUnit: { fontSize: 10, fontWeight: '500' },
-  aoDesc: { fontSize: 11, lineHeight: 15, marginTop: 4 },
-  aoIncWrap: { marginTop: 6, gap: 3 },
-  aoIncRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  aoIncText: { fontSize: 10.5, flexShrink: 1 },
-  aoTotalRow: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    marginTop: 4, paddingTop: 10, borderTopWidth: 1,
-  },
-  aoTotalK: { fontSize: 12, fontWeight: '600' },
-  aoTotalV: { fontSize: 13, fontWeight: '700' },
-  qfHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: spacing.md },
-  qfHeadIcon: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  qfHeadText: { fontSize: 12, fontWeight: fontWeight.bold, letterSpacing: 0.8 },
-  qfGrid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: spacing.md },
-  qfCell: { width: '50%', flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: 8 },
-  qfIcon: { width: 32, height: 32, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  qfLabel: { fontSize: 11 },
-  qfValue: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, marginTop: 1 },
-  aboutCard: { backgroundColor: '#f8fbff' },
-  aboutHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: spacing.md },
-  aboutIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
-  aboutTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold },
-  aboutSub: { fontSize: 12, marginTop: 1 },
-  aboutBody: { fontSize: fontSize.sm, lineHeight: 22 },
-  // Shorts rail — portrait 9:16 cards, like the web
-  // 160 x 284 — the web's w-[160px] with a 9:16 aspect, 16px radius.
-  shortCard: { width: 160, height: 284, borderRadius: 16, overflow: 'hidden', backgroundColor: '#000' },
-  shortPlay: {
-    position: 'absolute', top: 10, right: 10,
-    width: 30, height: 30, borderRadius: 15, backgroundColor: 'rgba(255,255,255,0.92)',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  shortMeta: { position: 'absolute', left: 10, right: 10, bottom: 10 },
-  shortTitle: { color: '#fff', fontSize: 12, fontWeight: fontWeight.bold, lineHeight: 16 },
-  shortChannel: { color: 'rgba(255,255,255,0.8)', fontSize: 11, marginTop: 3 },
-  playerSafe: { flex: 1, backgroundColor: '#000' },
-  playerBar: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  playerClose: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  playerTitle: { flex: 1, color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
-  playerDone: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.16)' },
-  playerDoneText: { color: '#fff', fontSize: 13, fontWeight: fontWeight.bold },
-  playerWeb: { flex: 1, backgroundColor: '#000' },
-  qaHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  qaHeadIcon: { width: 30, height: 30, borderRadius: 999, backgroundColor: '#fff7ed', alignItems: 'center', justifyContent: 'center' },
-  qaTitle: { flex: 1, fontSize: fontSize.md, fontWeight: fontWeight.bold },
-  qaList: { marginTop: spacing.md, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth },
-  qaItem: { paddingVertical: 12 },
-  qaQ: { fontSize: fontSize.sm, lineHeight: 20 },
-  qaMeta: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 6 },
-  qaMetaText: { fontSize: 12 },
-  qaResolved: { flexDirection: 'row', alignItems: 'center', gap: 3, marginLeft: 10 },
-  qaResolvedText: { fontSize: 12, color: '#059669', fontWeight: fontWeight.medium },
-  qaAsk: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#fff7ed', borderRadius: 10, paddingVertical: 12, marginTop: spacing.sm },
-  qaAskText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: '#ea580c' },
-  mapHead: { padding: spacing.lg, paddingBottom: spacing.sm },
-  cityStrip: { alignItems: 'center', paddingHorizontal: spacing.lg, paddingTop: spacing.md },
-  cityPillRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  cityNum: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  cityNumText: { color: '#fff', fontSize: 11, fontWeight: fontWeight.bold },
-  cityName: { fontSize: 13, fontWeight: fontWeight.medium },
-  mapExpand: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 12 },
-  mapExpandText: { fontSize: 13, fontWeight: fontWeight.bold, color: '#ea580c' },
-  destRail: { gap: spacing.md, paddingTop: spacing.md },
-  destCard: { width: 150, height: 112, borderRadius: 14, overflow: 'hidden', backgroundColor: colors.gray[200] },
-  destMeta: { position: 'absolute', left: 10, right: 10, bottom: 9 },
-  destCardName: { color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.bold },
-  destCardNights: { color: 'rgba(255,255,255,0.85)', fontSize: 11, marginTop: 1 },
-  assuredCard: { borderRadius: 16, padding: spacing.xl, paddingVertical: spacing.xl },
-  assuredHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  assuredIcon: { width: 42, height: 42, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.18)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.3)', alignItems: 'center', justifyContent: 'center' },
-  assuredTitle: { color: '#fff', fontSize: fontSize.md, fontWeight: fontWeight.bold },
-  assuredSub: { color: 'rgba(255,255,255,0.85)', fontSize: 12, marginTop: 1 },
-  assuredGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.lg, rowGap: 14 },
-  assuredCell: { width: '50%', flexDirection: 'row', alignItems: 'flex-start', gap: 7, paddingRight: 10 },
-  assuredText: { flex: 1, color: '#fff', fontSize: 12, lineHeight: 17 },
-  diyHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: spacing.lg },
-  diyHeaderIcon: { width: 36, height: 36, borderRadius: 12, backgroundColor: 'rgba(255,255,255,0.18)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.25)', alignItems: 'center', justifyContent: 'center' },
-  diyHeaderTitle: { color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.bold },
-  diyHeaderSub: { color: '#ffedd5', fontSize: 11, marginTop: 1 },
-  diyColHead: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingVertical: 9, borderBottomWidth: StyleSheet.hairlineWidth },
-  diyColH: { fontSize: 10, fontWeight: fontWeight.bold, letterSpacing: 0.7 },
-  diyItemRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.lg, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
-  diyIcon: { width: 24, height: 24, borderRadius: 8, backgroundColor: '#fff7ed', alignItems: 'center', justifyContent: 'center' },
-  diyLabel: { flex: 1, fontSize: 12 },
-  diyAmount: { fontSize: 12, fontWeight: fontWeight.semibold, textAlign: 'right' },
-  diyCheck: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#d1fae5', alignItems: 'center', justifyContent: 'center' },
-  diyHandled: { fontSize: 11, color: '#059669', fontWeight: fontWeight.medium },
-  diyTotals: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: spacing.lg, paddingVertical: 12, borderTopWidth: 1.5, backgroundColor: '#f9fafb' },
-  diyTotalLabel: { flex: 1, fontSize: fontSize.sm, fontWeight: fontWeight.bold },
-  // rose-500, not red — matches the web's struck-through DIY total.
-  diyStrike: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: '#f43f5e', textAlign: 'right', textDecorationLine: 'line-through' },
-  diyPkgTotal: { fontSize: 15, fontWeight: fontWeight.bold, color: '#059669', textAlign: 'right' },
-  diySavings: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: spacing.lg },
-  diySavingsTitle: { color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.bold },
-  diySavingsSub: { color: 'rgba(255,255,255,0.9)', fontSize: 11, marginTop: 1 },
-  diyPct: { backgroundColor: '#fff', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4 },
-  diyPctText: { fontSize: 12, fontWeight: fontWeight.bold, color: '#059669' },
-  schedHeadWrap: { padding: spacing.lg, paddingBottom: spacing.md },
-  schedHeadRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.lg, paddingBottom: 8, borderBottomWidth: StyleSheet.hairlineWidth },
-  schedH: { fontSize: 10, fontWeight: fontWeight.bold, letterSpacing: 0.7 },
-  schedRow: { flexDirection: 'row', alignItems: 'flex-start', paddingHorizontal: spacing.lg, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth },
-  schedDay: { width: 28, height: 28, borderRadius: 8, backgroundColor: '#fff7ed', alignItems: 'center', justifyContent: 'center' },
-  schedDayText: { fontSize: 13, fontWeight: fontWeight.bold, color: '#ea580c' },
-  schedRoute: { fontSize: 13, fontWeight: fontWeight.semibold, lineHeight: 18 },
-  schedFlight: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 3 },
-  schedFlightText: { flex: 1, fontSize: 11, fontWeight: fontWeight.medium },
-  schedStay: { fontSize: 11, lineHeight: 15 },
-  reviewSummary: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.md },
-  reviewAvg: { fontSize: 34, fontWeight: fontWeight.bold },
-  emptyReviews: { alignItems: 'center', gap: 8, paddingVertical: spacing.lg },
-  whenNotice: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, backgroundColor: '#faf5ff', borderRadius: 10, padding: spacing.md, marginTop: spacing.md },
-  whenNoticeText: { flex: 1, fontSize: 12, lineHeight: 17 },
-  whenSub: { fontSize: 11, fontWeight: fontWeight.bold, letterSpacing: 0.6, marginTop: spacing.lg, marginBottom: 2, textTransform: 'uppercase' },
-  festRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 10, borderTopWidth: StyleSheet.hairlineWidth },
-  festDate: { width: 42, alignItems: 'center', backgroundColor: '#faf5ff', borderRadius: 8, paddingVertical: 5 },
-  festMonth: { fontSize: 9, fontWeight: fontWeight.bold, color: '#7e22ce', letterSpacing: 0.5 },
-  festDay: { fontSize: 15, fontWeight: fontWeight.bold, color: '#7e22ce' },
-  festName: { fontSize: 13, fontWeight: fontWeight.semibold },
-  festPlace: { fontSize: 11, marginTop: 1 },
-  festNote: { fontSize: 11, marginTop: 2, lineHeight: 15 },
-  inclCard: { backgroundColor: '#f0fdf9', borderRadius: 16, padding: spacing.lg },
-  exclCard: { backgroundColor: '#fff5f6', borderRadius: 16, padding: spacing.lg },
-  inclHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: spacing.md },
-  inclIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  inclSub: { fontSize: 12, marginTop: 1, fontWeight: fontWeight.medium },
-  inclRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 9, paddingVertical: 5 },
-  inclBullet: { width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
   simCard: { width: 190, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
   simImg: { width: '100%', height: 110 },
   simTitle: { fontSize: 13, fontWeight: fontWeight.semibold, lineHeight: 17 },
   simPrice: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, marginTop: 4 },
-  trustStrip: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: spacing.md, paddingTop: spacing.md, borderTopWidth: StyleSheet.hairlineWidth },
-  trustPill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 7 },
-  trustText: { fontSize: 11, fontWeight: fontWeight.medium },
-  reachCard: { backgroundColor: '#fffbeb' },
-  reachRoute: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, marginTop: 6 },
-  reachRows: { marginTop: spacing.sm, paddingTop: spacing.sm, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
-  reachRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  reachTotalRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, marginTop: 2 },
-  reachK: { fontSize: 13 },
-  reachV: { fontSize: 13, fontWeight: fontWeight.semibold },
-  reachTotal: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: '#b45309' },
-  reachNote: { fontSize: 11, lineHeight: 15, marginTop: 8 },
-  refundLadder: { marginTop: spacing.sm, gap: 8 },
   refundRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   refundDot: { width: 8, height: 8, borderRadius: 4 },
   refundText: { flex: 1, fontSize: 13 },
   refundPct: { fontSize: 13, fontWeight: fontWeight.bold },
-  bookBtn: {
-    backgroundColor: '#ea580c', borderRadius: 12,
-    paddingHorizontal: 28, paddingVertical: 14, alignItems: 'center', justifyContent: 'center',
-    shadowColor: '#ea580c', shadowOpacity: 0.3, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 4,
-  },
-  bookBtnText: { color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.bold },
-  spreadTrack: { height: 4, borderRadius: 2, backgroundColor: '#f3f4f6', marginTop: 6, overflow: 'hidden' },
-  spreadFill: { height: 4, borderRadius: 2 },
-  vHotels: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, marginTop: 8, gap: 6 },
-  vHotelRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  vHotelImg: { width: 28, height: 28, borderRadius: 4, backgroundColor: '#f3f4f6', marginTop: 1 },
-  vHotelPh: { alignItems: 'center', justifyContent: 'center' },
-  vHotelText: { fontSize: 11, lineHeight: 15 },
-  vHotelName: { fontWeight: fontWeight.semibold },
-  vHotelRating: { flexDirection: 'row', alignItems: 'center', gap: 2, marginTop: 1 },
-  vHotelRatingText: { fontSize: 10, color: '#d97706', fontWeight: fontWeight.semibold },
-  vFeatures: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 8, marginTop: 8, gap: 5 },
-  vFeatRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  vFeatText: { flex: 1, fontSize: 11, fontWeight: fontWeight.medium },
-  vHighlights: { marginTop: 8, gap: 4 },
-  vHiRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  vHiText: { flex: 1, fontSize: 11 },
-  popularBadge: { position: 'absolute', top: -9, alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#ea580c', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  popularText: { color: '#fff', fontSize: 8, fontWeight: '800', letterSpacing: 0.5 },
-  variantName: { fontSize: 11, fontWeight: fontWeight.semibold, letterSpacing: 0.5, marginTop: 4 },
-  variantPrice: { fontSize: fontSize.xl, fontWeight: fontWeight.bold },
   variantPer: { fontSize: 11, fontWeight: fontWeight.normal, color: '#9ca3af' },
-  variantOnReq: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: '#ea580c' },
-  variantFeat: { fontSize: 11 },
-  variantSelect: { marginTop: 6, paddingVertical: 6, borderRadius: 8, backgroundColor: 'rgba(148,163,184,0.18)', alignItems: 'center' },
-  variantSelectText: { fontSize: 12, fontWeight: fontWeight.bold },
-  livePriceRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: spacing.md },
-  breakdown: { borderTopWidth: StyleSheet.hairlineWidth, marginTop: spacing.sm, paddingTop: spacing.sm, gap: 6 },
-  bdRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  bdK: { fontSize: fontSize.sm },
-  bdV: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
-  bdTotal: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: '#16a34a' },
-  bodyText: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 22 },
-  bulletRow: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start', marginBottom: spacing.xs },
-  bulletDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: packageColors.primary[500],
-    marginTop: 8,
-  },
-  bulletText: { flex: 1, fontSize: fontSize.sm, color: colors.text, lineHeight: 22 },
-
-  dayBlock: {
-    paddingVertical: spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  dayHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingVertical: 4 },
-  dayBody: { paddingLeft: 40, paddingTop: 6 },
-  // "DAY n" pill, blue — the page's accent is Tailwind blue, not the orange
-  // brand colour the shared palette defaults to.
-  dayBadge: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dayBadgeOpen: { backgroundColor: '#ea580c' },
-  dayBadgeClosed: { backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa' },
-  dayBadgeText: {
-    fontWeight: fontWeight.bold,
-    fontSize: 11,
-    letterSpacing: 0.4,
-  },
-  dayTitle: {
-    fontSize: fontSize.md,
-    fontWeight: fontWeight.semibold,
-    color: colors.text,
-    marginBottom: 4,
-  },
-  dayMeta: {
-    fontSize: fontSize.xs,
-    color: colors.textTertiary,
-    flex: 1,
-  },
-  dayLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, marginTop: 6 },
-  actRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  actThumb: { width: 56, height: 56, borderRadius: 10, backgroundColor: colors.gray[100] },
-  actThumbPh: { alignItems: 'center', justifyContent: 'center' },
-  actTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
-  actTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start' },
-  actTitleLink: { color: '#ea580c' },
-  whyBlock: { borderLeftWidth: 2, borderLeftColor: '#fb923c', paddingLeft: 8, marginTop: 4 },
-  whyText: { fontSize: 13, lineHeight: 18 },
-  whyLabel: { fontWeight: fontWeight.bold, color: '#ea580c' },
-  gtkText: { fontSize: 12, lineHeight: 17, marginTop: 4 },
-  gtkLabel: { fontWeight: fontWeight.bold },
-  hotelRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, marginTop: spacing.sm },
-  hotelImg: { width: 52, height: 52, borderRadius: 10 },
-  stayRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10 },
-  stayImg: { width: 52, height: 52, borderRadius: 10, backgroundColor: colors.gray[100] },
-  stayImgPh: { alignItems: 'center', justifyContent: 'center' },
-  stayLabel: { fontSize: 10, fontWeight: fontWeight.bold, letterSpacing: 0.6 },
-  stayName: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, marginTop: 1 },
-  hotelName: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
-  hotelCity: { fontSize: fontSize.xs },
-  hotelRating: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
-
-  checkRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingVertical: 4 },
-  checkText: { flex: 1, fontSize: fontSize.sm, color: colors.text },
-
-  cta: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.lg,
-    backgroundColor: colors.background,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
   mrpStrike: {
     fontSize: fontSize.xs,
     color: colors.textTertiary,
     textDecorationLine: 'line-through',
   },
-  priceValue: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: packageColors.primary[600] },
-  priceMeta: {
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.normal,
-    color: colors.textSecondary,
+});
+
+// The detail page layout: big photo, stay tiles, day list, Good to know rows.
+
+const ns = StyleSheet.create({
+  hero: { height: 260, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden', backgroundColor: '#e5e7eb' },
+  heroImg: { width: SCREEN_W, height: 260 },
+  heroTop: { position: 'absolute', top: 12, left: 16, right: 16, flexDirection: 'row', gap: 10 },
+  roundBtn: {
+    width: 42, height: 42, borderRadius: 21, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center',
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 3,
   },
+  photoPill: { position: 'absolute', right: 14, bottom: 14, backgroundColor: 'rgba(17,24,39,0.72)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  photoPillText: { color: '#fff', fontSize: 12, fontWeight: '600' },
+  thumbRow: { flexDirection: 'row', gap: 10, paddingHorizontal: 18, marginTop: -30 },
+  thumb: {
+    width: 60, height: 60, borderRadius: 16, borderWidth: 3, borderColor: '#fff', overflow: 'hidden', backgroundColor: '#e5e7eb',
+    shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 3,
+  },
+  thumbImg: { width: '100%', height: '100%' },
+  thumbMore: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(17,24,39,0.6)', alignItems: 'center', justifyContent: 'center' },
+  thumbMoreText: { color: '#fff', fontSize: 15, fontWeight: '800' },
+  intro: { paddingHorizontal: 18, paddingTop: 14 },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  tag: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 5 },
+  tagText: { fontSize: 12, fontWeight: '700' },
+  bigTitle: { fontSize: 24, lineHeight: 29, fontWeight: '800', letterSpacing: -0.3 },
+  routeLine: { fontSize: 13, lineHeight: 19, fontWeight: '500', marginTop: 6 },
+  ratingRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 8 },
+  ratingText: { fontSize: 13, fontWeight: '700' },
+  ratingCount: { fontSize: 13 },
+  aboutText: { fontSize: 14, lineHeight: 21, marginTop: 10 },
+  readMore: { fontSize: 14, fontWeight: '700', marginTop: 2 },
+  incRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 16 },
+  incItem: { width: 64, alignItems: 'center', gap: 6 },
+  incIcon: { width: 48, height: 48, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  incLabel: { fontSize: 11.5, lineHeight: 15, fontWeight: '600', textAlign: 'center' },
+  h2: { fontSize: 18, fontWeight: '800', letterSpacing: -0.2, marginTop: 22, marginBottom: 10, paddingHorizontal: 18 },
+  h2Sub: { fontSize: 13, fontWeight: '500' },
+  listCard: { marginHorizontal: 18, borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
+  mapRouteLine: { fontSize: 13, lineHeight: 18, paddingHorizontal: 18, marginTop: -4, marginBottom: 10 },
+  mapCard: { marginHorizontal: 18, borderWidth: 1, borderRadius: 20, overflow: 'hidden' },
+  hotelRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 11 },
+  hotelImg: { width: 40, height: 40, borderRadius: 11 },
+  hotelCity: { fontSize: 11.5, fontWeight: '600' },
+  hotelName: { fontSize: 14, fontWeight: '700', marginTop: 1 },
+  dayRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 13 },
+  dayNum: { width: 38, alignItems: 'center' },
+  dayNumK: { fontSize: 10.5, fontWeight: '700', letterSpacing: 0.6 },
+  dayNumV: { fontSize: 19, fontWeight: '800', lineHeight: 23 },
+  dayName: { fontSize: 14.5, fontWeight: '700', lineHeight: 20 },
+  daySub: { fontSize: 12, fontWeight: '500', marginTop: 2 },
+  dayOpen: { paddingLeft: 68, paddingRight: 16, paddingBottom: 14, gap: 10 },
+  dayText: { fontSize: 13.5, lineHeight: 20 },
+  dayPhoto: { width: '100%', height: 110, borderRadius: 14, backgroundColor: '#e5e7eb' },
+  placeWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  placeChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5, maxWidth: '100%' },
+  placeChipText: { fontSize: 12, fontWeight: '600', flexShrink: 1 },
+  dayLine2: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  dayLineText: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
+  knowRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 13 },
+  knowIcon: { width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  knowTitle: { fontSize: 14.5, fontWeight: '700' },
+  knowSub: { fontSize: 12.5, fontWeight: '500', marginTop: 2 },
+  reqNote: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
+  knowBody: { paddingLeft: 64, paddingRight: 16, paddingBottom: 14 },
+  knowLine: { flexDirection: 'row', gap: 8 },
+  knowText: { fontSize: 13.5, lineHeight: 19, flexShrink: 1 },
+  knowHead: { fontSize: 11, fontWeight: '700', letterSpacing: 0.6, marginTop: 6 },
+  miniBar: {
+    position: 'absolute', left: 0, right: 0, zIndex: 20, elevation: 6, flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingHorizontal: 16, paddingVertical: 8, borderBottomWidth: 1,
+  },
+  miniBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  miniTitle: { flex: 1, fontSize: 15.5, fontWeight: '800' },
+  cta: {
+    position: 'absolute', left: 0, right: 0, bottom: 0, flexDirection: 'row', alignItems: 'center', gap: 10,
+    paddingHorizontal: 16, paddingTop: 12, paddingBottom: 16, borderTopWidth: 1,
+  },
+  ctaSmall: { fontSize: 12, fontWeight: '500' },
+  ctaPriceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  ctaPrice: { fontSize: 21, fontWeight: '800', lineHeight: 26 },
+  waBtn: { width: 50, height: 50, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  bookBtn: { height: 50, paddingHorizontal: 26, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  bookBtnText: { fontSize: 16, fontWeight: '800' },
 });

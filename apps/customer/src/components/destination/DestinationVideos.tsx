@@ -96,6 +96,12 @@ interface Props {
    * untouched.
    */
   searchName?: string;
+  /**
+   * Trip page: only the Shorts rail (no topic chips, no regular grid, no
+   * header) and nothing at all when there are no clips. Searches
+   * "<place> travel", as the web's package page does.
+   */
+  compact?: boolean;
 }
 
 const TOPICS = [
@@ -119,7 +125,7 @@ const GRID_GAP = spacing.md;
 // from-red-500 to-rose-600) — this is the Prayana secondary accent, not orange.
 const SHORTS_GRADIENT = ['#ef4444', '#e11d48'] as const;
 
-export const DestinationVideos: React.FC<Props> = ({ locationName, searchName }) => {
+export const DestinationVideos: React.FC<Props> = ({ locationName, searchName, compact }) => {
   // What we actually query YouTube for. Falls back to the destination name, so
   // the existing destination-page call site behaves exactly as before.
   const queryName = searchName?.trim() || locationName;
@@ -147,13 +153,18 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
   const shortsListRef = useRef<FlatList<any>>(null);
 
   const topicMeta = TOPICS.find((x) => x.id === topic) || TOPICS[0];
-  const suffix = topicMeta.suffix;
+  const suffix = compact ? 'travel' : topicMeta.suffix;
 
   // Regular videos. The endpoint returns a mix, so Shorts are filtered out here
   // and shown in their own rail instead of jamming 9:16 clips into a 4:3 grid.
   useEffect(() => {
     let cancelled = false;
     const run = async () => {
+      // The compact rail shows Shorts only, so skip the regular search.
+      if (compact) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       try {
         const res: any = await videosAPI.search({
@@ -175,7 +186,7 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
     return () => {
       cancelled = true;
     };
-  }, [queryName, suffix]);
+  }, [queryName, suffix, compact]);
 
   // Shorts are fetched SEPARATELY with shorts=1, exactly like the web does.
   useEffect(() => {
@@ -190,7 +201,12 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
         });
         if (cancelled) return;
         const list: any[] = res?.results || res?.data || [];
-        setShorts(Array.isArray(list) ? list : []);
+        const arr = Array.isArray(list) ? list : [];
+        // Trip page: clips that name the place lead (a "Manali travel" search
+        // also returns Shimla clips); the rest still fill the rail.
+        const key = queryName.toLowerCase();
+        const names = (x: any) => String(x?.title || '').toLowerCase().includes(key);
+        setShorts(compact ? [...arr.filter(names), ...arr.filter((x) => !names(x))] : arr);
       } catch (e: any) {
         if (cancelled) return;
         console.warn('[DestinationVideos] shorts failed:', e?.message);
@@ -203,7 +219,7 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
     return () => {
       cancelled = true;
     };
-  }, [queryName, suffix]);
+  }, [queryName, suffix, compact]);
 
   // Play in-app rather than handing the user off to the YouTube app.
   const openVideo = useCallback((video: any, vertical: boolean) => {
@@ -273,9 +289,13 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
       ? { height: screenH, width: (screenH * 9) / 16 }
       : { width: screenW, height: (screenW * 16) / 9 };
 
+  // The trip page's rail leaves no gap behind when a place has no clips.
+  if (compact && !shortsLoading && shorts.length === 0) return null;
+
   return (
     <View>
       {/* Topic filter chips — drive both the video and the shorts fetch */}
+      {!compact && (
       <View style={styles.topicRow}>
         {TOPICS.map((t) => {
           const active = topic === t.id;
@@ -303,13 +323,15 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
           );
         })}
       </View>
+      )}
 
       {/* ── Shorts rail ────────────────────────────────────────────────────
           9:16 cards on a horizontal swipe, above the regular grid — the web's
           ShortsRail. Keeping Shorts out of the 4:3 grid is what stops the grid
           from going ragged. */}
       {showShorts && (
-        <View style={styles.shortsSection}>
+        <View style={compact ? null : styles.shortsSection}>
+          {!compact && (
           <View style={styles.shortsHeader}>
             <LinearGradient
               colors={SHORTS_GRADIENT}
@@ -329,6 +351,7 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
               </Text>
             </View>
           </View>
+          )}
 
           <ScrollView
             horizontal
@@ -392,6 +415,7 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
         </View>
       )}
 
+      {!compact && (<>
       {/* ── Regular videos ─────────────────────────────────────────────────
           Even 2-column grid. Every thumbnail is locked to 4:3 (the web's
           pb-[75%]) so rows line up no matter what size YouTube hands back. */}
@@ -474,6 +498,8 @@ export const DestinationVideos: React.FC<Props> = ({ locationName, searchName })
           })}
         </View>
       )}
+
+      </>)}
 
       {/* ── In-app player ──────────────────────────────────────────────────
           Mirrors the web's VideoToursRail modal: the official YouTube embed

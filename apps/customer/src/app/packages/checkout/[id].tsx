@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,20 +9,22 @@ import {
   KeyboardAvoidingView,
   Keyboard,
   Platform,
+  BackHandler,
   TextInput as RNTextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useTripRequests, requestLines } from '../../../lib/tripRequests';
+import { useTripRequests, requestLines, customisationPayload } from '../../../lib/tripRequests';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import {
   Card,
   Button,
-  Stepper,
   TextInput,
-  colors,
+  colors as baseColors,
+  useTheme,
+  fonts,
   spacing,
   fontSize,
   fontWeight,
@@ -32,6 +34,7 @@ import {
   holidayPackagesAPI,
   openCheckout,
   toPaise,
+  fetchUserProfile,
 } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { ENV } from '../../../config/env';
@@ -40,15 +43,17 @@ import DateField from '../../../components/common/DateField';
 import { phoneChange } from '../../../lib/phoneInput';
 import { openInApp, SITE_URL } from '../../../lib/openInApp';
 import { isPlaceholderName } from '../../../lib/userName';
+import { isGuest } from '../../../lib/guestSession';
 import { BookingSuccess } from '../../../components/booking/BookingSuccess';
 import { normalizeImageUrl } from '../../../lib/imageUrl';
-
-// Packages use the theme's blue accent rather than the app-wide orange, so the
-// holiday-package flow reads as its own product. Aliased once here: every
-// `packageColors.primary[n]` below resolves to accent[n] via this object, which keeps
-// the shade ramp (50..900) and the rest of the palette untouched.
-// One accent across the app: packages used to be themed blue.
-const packageColors = colors;
+import { activeAddOns, addOnUnitLabel, isSelectableAddOn, type PackageAddOn } from '../../../lib/addOnPricing';
+import { saveResumeBooking, clearResumeBooking } from '../../../lib/resumeBooking';
+import { track } from '../../../lib/analytics';
+import { optionLabel, sharedBasis } from '../../../components/packages/StayPicker';
+import { CheckoutBar } from '../../../components/booking/CheckoutBar';
+import { bookColors } from '../../../lib/bookButton';
+import { Image } from 'expo-image';
+import { pkgImage } from '../../../components/packages/HolidayCards';
 
 
 // Docs the server requires the customer to accept before a package booking
@@ -56,7 +61,9 @@ const packageColors = colors;
 const PACKAGE_LEGAL_DOCS = requiredDocsFor('booking:package');
 const PACKAGE_ACCEPTANCE = PACKAGE_LEGAL_DOCS.map((d) => ({ slug: d.slug, version: d.version }));
 
-type Step = 'travelers' | 'dates' | 'contact' | 'pay';
+// Date & travellers → contact → review & pay. The date used to be its own
+// full-page step; it is now a row of chips above the traveller counts.
+type Step = 'travelers' | 'contact' | 'pay';
 
 type PayPlan = 'full' | 'installment_50_50' | 'installment_30_40_30';
 const PLANS: { key: PayPlan; label: string; desc: string }[] = [
@@ -87,6 +94,7 @@ type Pkg = {
   pricing?: { startingFrom: number; currency?: string; mrp?: number };
   duration?: { days: number; nights: number };
   variants?: Variant[];
+  addOns?: PackageAddOn[];
   // Operator notice period — the server rejects any start date inside it.
   availability?: { advanceBookingDays?: number };
   // "fixed" packages run only on set departures; the server requires the start
@@ -108,8 +116,23 @@ const toLocalISODate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // "2026-10-03T00:00:00.000Z" -> "Sat, 3 Oct 2026"
+/**
+ * A departure's day in India. Operators enter "15 Dec" and it is stored as
+ * midnight India time in UTC ("2026-12-14T18:30:00Z"), so cutting the string
+ * at the "T" gave 14 Dec: the chip, the bar and the booking all said a day
+ * early. The server and the web read these as India days too.
+ */
+const indiaDay = (iso?: string | null): string => {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return String(iso).slice(0, 10);
+  return new Date(t + 330 * 60000).toISOString().slice(0, 10);
+};
+
 const fmtDepDate = (iso: string) => {
-  const d = new Date(iso);
+  // A plain day ("2026-12-15") is that calendar day wherever the phone is;
+  // new Date() would read it as UTC midnight and show the 14th west of UTC.
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
   if (Number.isNaN(+d)) return iso.slice(0, 10);
   return d.toLocaleDateString('en-IN', {
     weekday: 'short', day: 'numeric', month: 'short', year: 'numeric',
@@ -121,6 +144,15 @@ const variantPrice = (v?: Variant | null) =>
   v?.pricing?.display?.amount ?? v?.pricing?.basePrice ?? v?.pricePerPerson ?? 0;
 
 export default function PackageCheckoutScreen() {
+  const { themeColors, isDarkMode } = useTheme();
+  const colors = useMemo(() => ({
+    ...baseColors, ...themeColors, isDark: isDarkMode,
+    // Same page/card grounds and Book colour as the monuments checkout.
+    pageBg: isDarkMode ? themeColors.background : '#F5F5F0',
+    cardBg: isDarkMode ? themeColors.surface : '#FFFFFF',
+    bk: bookColors(isDarkMode),
+  }), [themeColors, isDarkMode]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   const router = useRouter();
   const { id, variant: variantParam, addOns: addOnsParam, adults: adultsParam, date: dateParam } = useLocalSearchParams<{
     id: string;
@@ -130,18 +162,23 @@ export default function PackageCheckoutScreen() {
     adults?: string;
     date?: string;
   }>();
-  // Extras chosen on the detail screen, carried as ids only. The server
-  // re-reads each one off the package and prices it, so nothing the client
-  // holds can change what is charged.
-  const selectedAddOnIds = useMemo(
+  // Optional extras, picked here (a link may carry some already). Ids only:
+  // the server re-reads each one off the package and prices it, so nothing
+  // the client holds can change what is charged.
+  const [selectedAddOnIds, setSelectedAddOnIds] = useState<string[]>(
     () => String(addOnsParam || '').split(',').map((x) => x.trim()).filter(Boolean),
-    [addOnsParam],
   );
+  const toggleAddOn = (addOnId: string) => {
+    setSelectedAddOnIds((prev) => (prev.includes(addOnId) ? prev.filter((x) => x !== addOnId) : [...prev, addOnId]));
+    Haptics.selectionAsync();
+  };
   const selectedAddOnPayload = useMemo(
     () => selectedAddOnIds.map((addOnId) => ({ addOnId })),
     [selectedAddOnIds],
   );
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  // Contact details came from the account (shown as a note on that step).
+  const [fromAccount, setFromAccount] = useState(false);
 
   const [pkg, setPkg] = useState<Pkg | null>(null);
   const [loading, setLoading] = useState(true);
@@ -162,6 +199,8 @@ export default function PackageCheckoutScreen() {
   const [step, setStep] = useState<Step>('travelers');
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [bookingRef, setBookingRef] = useState<string | null>(null);
+  // What the current booking was created with (see handlePay).
+  const bookingKeyRef = useRef<string | null>(null);
   // Set once payment is verified: the screen becomes the celebration (as
   // activities have) instead of a toast and a jump to My Bookings.
   const [confirmed, setConfirmed] = useState(false);
@@ -217,9 +256,30 @@ export default function PackageCheckoutScreen() {
   }, [pkg]);
 
   const selectedDeparture = useMemo(
-    () => bookableDepartures.find((d) => d.startDate.slice(0, 10) === startDate) || null,
+    () => bookableDepartures.find((d) => indiaDay(d.startDate) === startDate) || null,
     [bookableDepartures, startDate],
   );
+
+  // Date handed over from the package page (or a lone departure): fill the end
+  // date too, so the Dates step doesn't stop with "Travel dates required".
+  useEffect(() => {
+    if (!pkg || endDate) return;
+    if (pkg.packageType === 'fixed') {
+      const dep = (startDate && bookableDepartures.find((d) => indiaDay(d.startDate) === startDate))
+        || (!startDate && bookableDepartures.length === 1 ? bookableDepartures[0] : null);
+      if (dep) {
+        setStartDate(indiaDay(dep.startDate));
+        setEndDate(indiaDay(dep.endDate));
+      }
+    } else if (startDate) {
+      const nights = Number(pkg.duration?.nights);
+      if (Number.isFinite(nights) && nights > 0) {
+        const end = new Date(startDate);
+        end.setDate(end.getDate() + nights);
+        setEndDate(toLocalISODate(end));
+      }
+    }
+  }, [pkg, startDate, endDate, bookableDepartures]);
 
   const handleStartDateChange = (next: string) => {
     setStartDate(next);
@@ -263,13 +323,13 @@ export default function PackageCheckoutScreen() {
   // Step 4: legal acceptance (required by the server before booking)
   const [agreedLegal, setAgreedLegal] = useState(false);
   const [specialRequests, setSpecialRequests] = useState('');
-  // Changes asked for on the package page (activities, meals). Sent as a
-  // request for the team to confirm; never added to what is charged.
+  // Changes made on the package page (activities, meals). The server prices
+  // added meals and catalogue activities into the quote and the charge; the
+  // rest (skips, swaps, anything it can't price) goes to the team to confirm.
   const tripReq = useTripRequests();
-  const changeLines = useMemo(
-    () => (tripReq.packageId && tripReq.packageId === id ? requestLines(tripReq) : []),
-    [tripReq, id],
-  );
+  const ownReq = !!tripReq.packageId && tripReq.packageId === id;
+  const changeLines = useMemo(() => (ownReq ? requestLines(tripReq) : []), [tripReq, ownReq]);
+  const customKey = JSON.stringify(ownReq ? customisationPayload(tripReq) ?? null : null);
 
   useEffect(() => {
     let mounted = true;
@@ -314,6 +374,27 @@ export default function PackageCheckoutScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
+  // The sign-in record often lacks the phone (Google) or the email (phone
+  // OTP). The saved profile has both, including the email a phone user gave
+  // at sign-up, so fill from it too. Never overwrites what was typed.
+  useEffect(() => {
+    if (!user || isGuest(user)) return;
+    let alive = true;
+    fetchUserProfile()
+      .then((res: any) => {
+        if (!alive) return;
+        const p = res?.data?.profile || res?.data || {};
+        let filled = false;
+        if (p.name && !isPlaceholderName(p.name)) { setName((cur) => cur || p.name); filled = true; }
+        const em = p.email || p.emailPreference;
+        if (em && em !== 'guest@prayana.ai') { setEmail((cur) => cur || em); filled = true; }
+        if (p.phone) { setPhone((cur) => cur || String(p.phone)); filled = true; }
+        if (filled) setFromAccount(true);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const totalTravelers = adults + children;
 
   const selectedVariant = useMemo(() => {
@@ -351,6 +432,7 @@ export default function PackageCheckoutScreen() {
           travelDate: startDate || undefined,
           selectedAddOns: selectedAddOnPayload,
           couponCode: couponCode || undefined,
+          customizations: JSON.parse(customKey) || undefined,
         });
         if (alive) setLivePrice(res?.data || null);
       } catch {
@@ -360,7 +442,23 @@ export default function PackageCheckoutScreen() {
       }
     })();
     return () => { alive = false; };
-  }, [pkg, variantName, adults, children, startDate, selectedAddOnPayload, couponCode]);
+  }, [pkg, variantName, adults, children, startDate, selectedAddOnPayload, couponCode, customKey]);
+
+  // Priced extras from the quote, and what's left as a request. An older
+  // server returns no customisationLines: then everything stays a request.
+  const pricedLines: any[] = Array.isArray(livePrice?.customisationLines) ? livePrice.customisationLines : [];
+  const serverPricesChanges = Array.isArray(livePrice?.customisationLines);
+  const requestOnlyLines = useMemo(() => {
+    if (!ownReq) return [] as string[];
+    if (!serverPricesChanges) return changeLines;
+    const unpriced = new Set((livePrice?.unpricedCustomisations || []).map((u: any) => u.title));
+    const skips: typeof tripReq.meals = {};
+    Object.entries(tripReq.meals).forEach(([d, m]) => {
+      const off = Object.fromEntries(Object.entries(m).filter(([, w]) => w === false));
+      if (Object.keys(off).length) skips[Number(d)] = off;
+    });
+    return requestLines({ added: tripReq.added.filter((a) => unpriced.has(a.title)), swapped: tripReq.swapped, meals: skips });
+  }, [ownReq, serverPricesChanges, changeLines, livePrice, tripReq]);
 
   // What we display + charge: server finalPrice when available, else the estimate.
   const estimatedTotal = useMemo(() => {
@@ -373,7 +471,7 @@ export default function PackageCheckoutScreen() {
   const canSplit = daysToTrip >= 14 && estimatedTotal > 0;
   const payNow = firstPart(estimatedTotal, canSplit ? plan : 'full');
 
-  const stepIndex = step === 'travelers' ? 0 : step === 'dates' ? 1 : step === 'contact' ? 2 : 3;
+  const stepIndex = step === 'travelers' ? 0 : step === 'contact' ? 1 : 2;
 
   const validateStep = (s: Step): boolean => {
     if (s === 'travelers') {
@@ -382,14 +480,11 @@ export default function PackageCheckoutScreen() {
         return false;
       }
       if (totalTravelers < 1) {
-        Toast.show({ type: 'error', text1: 'At least one traveler required' });
+        Toast.show({ type: 'error', text1: 'At least one traveller required' });
         return false;
       }
-      return true;
-    }
-    if (s === 'dates') {
       if (!startDate || !endDate) {
-        Toast.show({ type: 'error', text1: 'Travel dates required' });
+        Toast.show({ type: 'error', text1: pkg?.packageType === 'fixed' ? 'Pick a date' : 'Pick a start date' });
         return false;
       }
       if (new Date(startDate) >= new Date(endDate)) {
@@ -430,8 +525,20 @@ export default function PackageCheckoutScreen() {
   const handleNext = () => {
     if (!validateStep(step)) return;
     Haptics.selectionAsync();
-    setStep(step === 'travelers' ? 'dates' : step === 'dates' ? 'contact' : 'pay');
+    setStep(step === 'travelers' ? 'contact' : 'pay');
   };
+
+  // Back goes to the previous step; only step 1 leaves checkout. It used to
+  // leave from any step, losing everything typed so far.
+  const goBackStep = (): boolean => {
+    if (step === 'pay') { setStep('contact'); return true; }
+    if (step === 'contact') { setStep('travelers'); return true; }
+    return false;
+  };
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => (confirmed ? false : goBackStep()));
+    return () => sub.remove();
+  }); // re-registered each render so it always sees the current step
 
   const handlePay = async () => {
     if (!pkg) return;
@@ -441,14 +548,25 @@ export default function PackageCheckoutScreen() {
     }
     setSubmitting(true);
     try {
-      let currentBookingId = bookingId;
+      // A booking is created on the first Pay tap and reused if the payment
+      // sheet is closed. If the plan, travellers, dates, stay, coupon or
+      // details changed since then, the old booking would charge the old
+      // amount (e.g. 50% after switching to "Pay in full"), so make a new one.
+      const bookingKey = JSON.stringify([
+        variantId, startDate, endDate, selectedDeparture?._id || null, adults, children,
+        canSplit ? plan : 'full', livePrice?.coupon?.applied ? livePrice.coupon.code : null,
+        selectedAddOnPayload, name.trim(), email.trim(), phone.trim(), specialRequests.trim(), changeLines,
+      ]);
+      let currentBookingId = bookingKeyRef.current === bookingKey ? bookingId : null;
 
       if (!currentBookingId) {
         const createRes = await holidayPackagesAPI.createBooking({
           packageId: pkg._id,
           variantName,
-          travelStartDate: startDate,
-          travelEndDate: endDate,
+          // A departure's own stored dates, as the web sends them; a flexible
+          // trip's picked days.
+          travelStartDate: selectedDeparture ? selectedDeparture.startDate : startDate,
+          travelEndDate: selectedDeparture?.endDate ? selectedDeparture.endDate : endDate,
           // Required for fixed departures — the server decrements that
           // departure's slot count and rejects a mismatched date.
           ...(selectedDeparture ? { departureId: selectedDeparture._id } : {}),
@@ -462,18 +580,13 @@ export default function PackageCheckoutScreen() {
           customerPhone: phone.trim(),
           specialRequests: [
             specialRequests.trim(),
-            changeLines.length ? `Requested trip changes (to confirm):\n${changeLines.map((l) => `• ${l}`).join('\n')}` : '',
+            pricedLines.length ? `Added to the trip (in the price):\n${pricedLines.map((l: any) => `• ${l.label} — ₹${Number(l.total).toLocaleString('en-IN')}`).join('\n')}` : '',
+            requestOnlyLines.length ? `Requested trip changes (to confirm):\n${requestOnlyLines.map((l) => `• ${l}`).join('\n')}` : '',
           ].filter(Boolean).join('\n\n') || undefined,
           // Recorded for the team; carries no surcharge, so the price charged
           // is unchanged until they confirm.
-          ...(changeLines.length ? {
-            customizations: {
-              requestOnly: true,
-              addedActivities: tripReq.added.map((a) => ({ dayNumber: a.day, activity: { title: a.title, externalId: a.externalId } })),
-              swappedActivities: tripReq.swapped.map((w) => ({ dayNumber: w.day, from: w.from, newActivity: { title: w.to } })),
-              mealPlanChanges: tripReq.meals,
-            },
-          } : {}),
+          // The picks only; the server prices them (never an amount from here).
+          ...(changeLines.length ? { customizations: JSON.parse(customKey) || undefined } : {}),
           // Ids only — the server prices each extra off the package itself.
           selectedAddOns: selectedAddOnPayload,
           // Required — server rejects the booking without these acceptances.
@@ -489,10 +602,12 @@ export default function PackageCheckoutScreen() {
           return;
         }
         currentBookingId = createRes.data._id;
+        bookingKeyRef.current = bookingKey;
         setBookingId(currentBookingId);
         setBookingRef(createRes.data.bookingReference || null);
       }
 
+      track('package_pay_tap', { packageId: pkg._id, plan });
       // Pay the first (due-now) installment. For "full" this is the whole amount.
       const orderRes = await holidayPackagesAPI.createPaymentOrder(currentBookingId!, { installmentNumber: 1 });
       if (!orderRes?.success || !orderRes?.data?.orderId) {
@@ -547,6 +662,8 @@ export default function PackageCheckoutScreen() {
 
       if (verifyRes?.success) {
         tripReq.reset();
+        clearResumeBooking();
+        track('package_booking_paid', { packageId: pkg._id, plan });
         setConfirmed(true);
       } else {
         Toast.show({
@@ -566,11 +683,58 @@ export default function PackageCheckoutScreen() {
     }
   };
 
+  useEffect(() => { if (pkg?._id) track('package_checkout_open', { packageId: pkg._id }); }, [pkg?._id]);
+  useEffect(() => { if (pkg?._id) track('package_checkout_step', { packageId: pkg._id, step }); }, [pkg?._id, step]);
+
+  // Remember this unfinished booking so home can offer "Continue booking".
+  useEffect(() => {
+    if (!pkg?._id || confirmed) return;
+    const v = (pkg.variants || []).find((x) => (variantId ? x._id === variantId : x.name === variantName));
+    saveResumeBooking({
+      packageId: pkg._id,
+      title: pkg.title,
+      image: pkgImage(pkg),
+      variant: v?._id || v?.name,
+      variantLabel: (pkg.variants || []).length > 1 ? v?.displayName || v?.name : undefined,
+      adults,
+      date: startDate || undefined,
+    });
+  }, [pkg, variantId, variantName, adults, startDate, confirmed]);
+
+  // Booking needs an account: the booking, its payments and reminders are
+  // tied to it, and its phone/email fill in the contact step. A deep link or
+  // the "Continue booking" card can reach here signed out.
+  if (!authLoading && isGuest(user)) {
+    const q = new URLSearchParams();
+    if (variantParam) q.set('variant', String(variantParam));
+    if (adultsParam) q.set('adults', String(adultsParam));
+    if (dateParam) q.set('date', String(dateParam));
+    if (addOnsParam) q.set('addOns', String(addOnsParam));
+    const back = `/packages/checkout/${encodeURIComponent(String(id))}${q.toString() ? `?${q.toString()}` : ''}`;
+    return (
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <View style={styles.center}>
+          <Ionicons name="person-circle-outline" size={52} color={colors.textSecondary} />
+          <Text style={styles.errorTitle}>Sign in to book this trip</Text>
+          <Text style={[styles.hint, { textAlign: 'center', marginBottom: 16, paddingHorizontal: 24 }]}>
+            Your booking and payments are saved to your account, and your phone and email fill in your contact details.
+          </Text>
+          <Button
+            title="Sign in"
+            onPress={() => router.push({ pathname: '/(auth)/login', params: { redirectTo: back } } as any)}
+            variant="primary"
+            size="md"
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['top']}>
         <View style={styles.center}>
-          <ActivityIndicator size="large" color={packageColors.primary[500]} />
+          <ActivityIndicator size="large" color={colors.textSecondary} />
         </View>
       </SafeAreaView>
     );
@@ -612,15 +776,20 @@ export default function PackageCheckoutScreen() {
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace('/packages'))} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-          <Ionicons name="chevron-back" size={26} color={colors.text} />
+        <TouchableOpacity
+          onPress={() => {
+            if (goBackStep()) return;
+            if (router.canGoBack()) router.back();
+            else router.replace('/packages');
+          }}
+          style={styles.topBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+        >
+          <Ionicons name="chevron-back" size={24} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.topBarTitle}>Checkout</Text>
-        <View style={{ width: 26 }} />
-      </View>
-
-      <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
-        <Stepper steps={['Travelers', 'Dates', 'Contact', 'Pay']} currentStep={stepIndex} />
+        <Text style={styles.topStep}>{`${stepIndex + 1} of 3 · ${['Date & travellers', 'Contact', 'Review & pay'][stepIndex]}`}</Text>
       </View>
 
       <KeyboardAvoidingView
@@ -632,28 +801,38 @@ export default function PackageCheckoutScreen() {
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
         >
-          {/* Summary card */}
-          <Card style={styles.summary}>
-            <Text style={styles.summaryTitle} numberOfLines={2}>
-              {pkg.title}
-            </Text>
-            <Text style={styles.summaryMeta}>
-              {pkg.duration?.days || 0} days · {totalTravelers} traveler
-              {totalTravelers === 1 ? '' : 's'}
-            </Text>
-            <View style={styles.summaryPriceRow}>
-              <Text style={styles.summaryLabel}>{livePrice ? 'Total incl. taxes' : 'Estimated total'}</Text>
-              <Text style={styles.summaryPrice}>
-                ₹{estimatedTotal.toLocaleString('en-IN')}
-              </Text>
+          {/* Summary: what is being booked. The total lives in the bar below. */}
+          <View style={[styles.card, styles.summary]}>
+            <View style={styles.thumb}>
+              {pkgImage(pkg) ? (
+                <Image source={{ uri: pkgImage(pkg) }} style={StyleSheet.absoluteFill} contentFit="cover" />
+              ) : (
+                <Ionicons name="image-outline" size={22} color={colors.textTertiary} />
+              )}
             </View>
-          </Card>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.summaryTitle} numberOfLines={2}>{pkg.title}</Text>
+              <Text style={styles.summaryMeta} numberOfLines={1}>
+                {[
+                  pkg.duration?.nights ? `${pkg.duration.nights}N/${pkg.duration?.days}D` : `${pkg.duration?.days || 0} days`,
+                  `${totalTravelers} traveller${totalTravelers === 1 ? '' : 's'}`,
+                  startDate ? fmtDepDate(startDate) : '',
+                ].filter(Boolean).join(' · ')}
+              </Text>
+              {selectedVariant && (pkg.variants || []).length > 1 ? (
+                <Text style={styles.summaryMeta} numberOfLines={1}>{optionLabel(selectedVariant, pkg.variants!)}</Text>
+              ) : null}
+            </View>
+          </View>
 
           {step === 'travelers' && (
             <>
               {pkg.variants && pkg.variants.length > 0 ? (
                 <View style={styles.section}>
-                  <Text style={styles.sectionTitle}>Choose variant</Text>
+                  <Text style={styles.sectionTitle}>{pkg.variants.length > 1 ? 'Choose your stay' : 'Your stay'}</Text>
+                  {sharedBasis(pkg.variants) ? (
+                    <Text style={[styles.variantHint, { marginTop: -8, marginBottom: 2 }]}>Prices {sharedBasis(pkg.variants)}</Text>
+                  ) : null}
                   {pkg.variants.map((v) => {
                     const active = v._id ? variantId === v._id : variantName === v.name;
                     return (
@@ -668,7 +847,7 @@ export default function PackageCheckoutScreen() {
                         activeOpacity={0.85}
                       >
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.variantName}>{v.displayName || v.name}</Text>
+                          <Text style={styles.variantName}>{optionLabel(v, pkg.variants!)}</Text>
                           {(v.highlights?.length || v.inclusions?.length) ? (
                             <Text style={styles.variantHint} numberOfLines={2}>
                               {(v.highlights || v.inclusions || []).slice(0, 3).join(' · ')}
@@ -691,8 +870,88 @@ export default function PackageCheckoutScreen() {
                 </View>
               ) : null}
 
+              {/* When — a row of date chips for a group departure, or one start
+                  date for a flexible trip (the end follows from the nights). */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>Travelers</Text>
+                <Text style={styles.sectionTitle}>{pkg?.packageType === 'fixed' ? 'Pick a date' : 'When do you start?'}</Text>
+                {pkg?.packageType === 'fixed' ? (
+                  bookableDepartures.length > 0 ? (
+                    <>
+                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateChips}>
+                        {bookableDepartures.map((d) => {
+                          const iso = indiaDay(d.startDate);
+                          const on = startDate === iso;
+                          const left = (d.availableSlots ?? 0) - (d.bookedSlots ?? 0);
+                          const dt = new Date(`${iso}T00:00:00`);
+                          const wk = dt.toLocaleDateString('en-IN', { weekday: 'short' });
+                          const mon = dt.toLocaleDateString('en-IN', { month: 'short' });
+                          return (
+                            <TouchableOpacity
+                              key={d._id}
+                              onPress={() => {
+                                setStartDate(iso);
+                                setEndDate(indiaDay(d.endDate));
+                                track('package_date_pick', { packageId: pkg._id, date: iso });
+                              }}
+                              activeOpacity={0.8}
+                              style={[styles.dateChip, on && styles.dateChipOn]}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: on }}
+                              accessibilityLabel={`${wk} ${dt.getDate()} ${mon}${left > 0 && left <= 6 ? `, ${left} seats left` : ''}`}
+                            >
+                              <Text style={[styles.dateChipSmall, on && styles.dateChipTextOn]}>{wk}</Text>
+                              <Text style={[styles.dateChipDay, on && styles.dateChipTextOn]}>{dt.getDate()}</Text>
+                              <Text style={[styles.dateChipSmall, on && styles.dateChipTextOn]}>{mon}</Text>
+                              {/* Only a real, low count is worth saying. */}
+                              {left > 0 && left <= 6 ? (
+                                <Text style={[styles.dateChipLeft, on && styles.dateChipTextOn]}>{left} left</Text>
+                              ) : null}
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </ScrollView>
+                      <Text style={styles.hint}>
+                        {selectedDeparture
+                          ? `${fmtDepDate(indiaDay(selectedDeparture.startDate))}${selectedDeparture.endDate ? ` → ${fmtDepDate(indiaDay(selectedDeparture.endDate))}` : ''} · group departure`
+                          : 'Group departure — it runs only on these dates.'}
+                      </Text>
+                    </>
+                  ) : (
+                    <Text style={styles.hint}>No departures are open for booking right now. Please check back soon.</Text>
+                  )
+                ) : (
+                  <>
+                    <DateField
+                      label="Start date"
+                      value={startDate}
+                      onChange={handleStartDateChange}
+                      placeholder="Select start date"
+                      minimumDate={minStartDate}
+                    />
+                    {fixedLength ? (
+                      <Text style={styles.hint}>
+                        {startDate && endDate
+                          ? `Ends ${fmtDepDate(endDate)} · ${pkg?.duration?.nights} night${Number(pkg?.duration?.nights) === 1 ? '' : 's'}`
+                          : `${pkg?.duration?.nights}-night trip — the end date follows your start date.`}
+                      </Text>
+                    ) : (
+                      <>
+                        <DateField
+                          label="End date"
+                          value={endDate}
+                          onChange={setEndDate}
+                          placeholder="Select end date"
+                          minimumDate={startDate ? new Date(startDate) : minStartDate}
+                        />
+                        <Text style={styles.hint}>Dates can be flexible — the operator will confirm based on availability.</Text>
+                      </>
+                    )}
+                  </>
+                )}
+              </View>
+
+              <View style={styles.section}>
+                <Text style={styles.sectionTitle}>Travellers</Text>
                 <CounterRow
                   label="Adults"
                   sublabel="13+ years"
@@ -710,87 +969,49 @@ export default function PackageCheckoutScreen() {
                   onChange={setChildren}
                 />
               </View>
+
+              {/* Optional extras — the server prices each one; the total above updates. */}
+              {activeAddOns(pkg.addOns).filter(isSelectableAddOn).length > 0 ? (
+                <View style={styles.section}>
+                  <Text style={styles.sectionTitle}>Add extras</Text>
+                  {activeAddOns(pkg.addOns).filter(isSelectableAddOn).map((a) => {
+                    const on = selectedAddOnIds.includes(a._id!);
+                    return (
+                      <TouchableOpacity
+                        key={a._id}
+                        style={[styles.variantCard, on && styles.variantCardActive]}
+                        onPress={() => toggleAddOn(a._id!)}
+                        activeOpacity={0.85}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                      >
+                        <Ionicons name={on ? 'checkbox' : 'square-outline'} size={22} color={on ? colors.bk.ink : colors.textTertiary} style={{ marginRight: 10 }} />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.variantName}>{a.name}</Text>
+                          {a.description ? (
+                            <Text style={styles.variantHint} numberOfLines={2}>{a.description}</Text>
+                          ) : null}
+                        </View>
+                        <View style={{ alignItems: 'flex-end' }}>
+                          <Text style={styles.variantPrice}>+₹{Number(a.price).toLocaleString('en-IN')}</Text>
+                          <Text style={styles.variantHint}>{addOnUnitLabel(a.priceUnit).replace(/^\s*\/\s*/, 'per ')}</Text>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              ) : null}
             </>
-          )}
-
-          {step === 'dates' && (
-            <View style={styles.section}>
-              <Text style={styles.sectionTitle}>
-                {pkg?.packageType === 'fixed' ? 'Choose a departure' : 'Travel dates'}
-              </Text>
-
-              {pkg?.packageType === 'fixed' ? (
-                bookableDepartures.length > 0 ? (
-                  <>
-                    {bookableDepartures.map((d) => {
-                      const iso = d.startDate.slice(0, 10);
-                      const active = startDate === iso;
-                      const left = (d.availableSlots ?? 0) - (d.bookedSlots ?? 0);
-                      return (
-                        <TouchableOpacity
-                          key={d._id}
-                          onPress={() => {
-                            setStartDate(iso);
-                            setEndDate((d.endDate || '').slice(0, 10));
-                          }}
-                          activeOpacity={0.8}
-                          style={[styles.depRow, active && styles.depRowActive]}
-                        >
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.depDate, active && styles.depDateActive]}>
-                              {fmtDepDate(d.startDate)}
-                              {d.endDate ? ` → ${fmtDepDate(d.endDate)}` : ''}
-                            </Text>
-                            <Text style={styles.depSeats}>
-                              {left > 0 ? `${left} seats left` : 'Sold out'}
-                            </Text>
-                          </View>
-                          {active ? <Text style={styles.depTick}>✓</Text> : null}
-                        </TouchableOpacity>
-                      );
-                    })}
-                    <Text style={styles.hint}>
-                      This is a group departure — it runs only on these dates.
-                    </Text>
-                  </>
-                ) : (
-                  <Text style={styles.hint}>
-                    No departures are open for booking right now. Please check back soon.
-                  </Text>
-                )
-              ) : (
-                <>
-                  <DateField
-                    label="Start date"
-                    value={startDate}
-                    onChange={handleStartDateChange}
-                    placeholder="Select start date"
-                    minimumDate={minStartDate}
-                  />
-                  <DateField
-                    label="End date"
-                    value={endDate}
-                    onChange={setEndDate}
-                    placeholder="Select end date"
-                    minimumDate={startDate ? new Date(startDate) : minStartDate}
-                    // A 5N/6D package's end date is not a free choice — it is
-                    // start + nights. Leaving it editable let the dates drift
-                    // out of step with the duration the price is based on.
-                    editable={!fixedLength}
-                  />
-                  <Text style={styles.hint}>
-                    {fixedLength
-                      ? `This is a fixed ${pkg?.duration?.nights}-night package — the end date follows your start date.`
-                      : 'Dates can be flexible — the operator will confirm based on availability.'}
-                  </Text>
-                </>
-              )}
-            </View>
           )}
 
           {step === 'contact' && (
             <View style={styles.section}>
               <Text style={styles.sectionTitle}>Contact details</Text>
+              {fromAccount ? (
+                <Text style={[styles.hint, { marginTop: -4, marginBottom: 8 }]}>
+                  Filled in from your account. Change them if someone else is the lead traveller.
+                </Text>
+              ) : null}
               <TextInput label="Full name" value={name} onChangeText={setName} placeholder="Your name" />
               <TextInput
                 label="Email"
@@ -819,20 +1040,20 @@ export default function PackageCheckoutScreen() {
           )}
 
           {step === 'pay' && (
-            <View style={styles.section}>
+            <View style={styles.sectionPlain}>
               <Text style={styles.sectionTitle}>Review & pay</Text>
               <Card style={styles.review}>
-                <ReviewRow label="Package" value={selectedVariant?.displayName || variantName || ''} />
-                <ReviewRow label="Travelers" value={`${adults} adult${adults === 1 ? '' : 's'}${children ? ` · ${children} child${children === 1 ? '' : 'ren'}` : ''}`} />
+                <ReviewRow label="Stay" value={selectedVariant ? optionLabel(selectedVariant, pkg.variants || []) : variantName || ''} />
+                <ReviewRow label="Travellers" value={`${adults} adult${adults === 1 ? '' : 's'}${children ? ` · ${children} child${children === 1 ? '' : 'ren'}` : ''}`} />
                 <ReviewRow label="Travel" value={startDate ? `${fmtDepDate(startDate)}${endDate ? ` → ${fmtDepDate(endDate)}` : ''}` : ''} />
                 <ReviewRow label="Contact" value={`${name} · ${phone}`} />
                 <ReviewRow label="Email" value={email} />
               </Card>
 
-              {changeLines.length > 0 && (
+              {requestOnlyLines.length > 0 && (
                 <Card style={[styles.review, styles.changesCard]}>
-                  <Text style={styles.changesTitle}>Requested changes ({changeLines.length})</Text>
-                  {changeLines.map((l) => (
+                  <Text style={styles.changesTitle}>Requested changes ({requestOnlyLines.length})</Text>
+                  {requestOnlyLines.map((l) => (
                     <Text key={l} style={styles.changesLine}>• {l}</Text>
                   ))}
                   <Text style={styles.changesNote}>
@@ -845,7 +1066,7 @@ export default function PackageCheckoutScreen() {
               <Card style={styles.review}>
                 {pricing ? (
                   <View style={{ alignItems: 'center', paddingVertical: spacing.md }}>
-                    <ActivityIndicator color={packageColors.primary[600]} />
+                    <ActivityIndicator color={colors.textSecondary} />
                     <Text style={[styles.hint, { marginTop: spacing.sm }]}>Getting your best price…</Text>
                   </View>
                 ) : livePrice ? (
@@ -872,6 +1093,14 @@ export default function PackageCheckoutScreen() {
                         value={`₹${Number(a.total ?? a.price ?? 0).toLocaleString('en-IN')}`}
                       />
                     ))}
+                    {/* Meals and activities added on the trip page, priced by the server. */}
+                    {pricedLines.map((l: any, i: number) => (
+                      <ReviewRow
+                        key={`${l.type}-${l.day}-${l.meal || l.externalId || i}`}
+                        label={`${l.label}${l.units > 1 ? ` × ${l.units}` : ''}`}
+                        value={`₹${Number(l.total).toLocaleString('en-IN')}`}
+                      />
+                    ))}
                     {livePrice.coupon?.applied && (
                       <ReviewRow label={`Coupon ${livePrice.coupon.code}`} value={`−₹${Number(livePrice.coupon.discountAmount).toLocaleString('en-IN')}`} />
                     )}
@@ -887,7 +1116,7 @@ export default function PackageCheckoutScreen() {
 
               {/* Promo code */}
               <View style={styles.couponRow}>
-                <Ionicons name="pricetag-outline" size={18} color="#f97316" />
+                <Ionicons name="pricetag-outline" size={18} color={colors.textSecondary} />
                 <RNTextInput
                   value={couponInput}
                   onChangeText={(t) => setCouponInput(t.toUpperCase())}
@@ -970,7 +1199,7 @@ export default function PackageCheckoutScreen() {
                 accessibilityState={{ checked: agreedLegal }}
               >
                 <View style={[styles.checkbox, agreedLegal && styles.checkboxOn]}>
-                  {agreedLegal && <Ionicons name="checkmark" size={14} color="#fff" />}
+                  {agreedLegal && <Ionicons name="checkmark" size={14} color={colors.bk.fg} />}
                 </View>
                 <Text style={styles.legalText}>
                   I agree to the{' '}
@@ -994,26 +1223,21 @@ export default function PackageCheckoutScreen() {
           shrank the container and the bar rode up onto the phone field.
           Hidden while typing so it cannot overlay the keyboard either. */}
       {keyboardUp ? null : (
-      <View style={styles.footer}>
-          <Button
-            title={step === 'pay' ? `Pay ₹${payNow.toLocaleString('en-IN')}${payNow < estimatedTotal ? ' now' : ''}` : 'Continue'}
-            onPress={step === 'pay' ? handlePay : handleNext}
-            variant="primary"
-            size="lg"
-            fullWidth
-            loading={submitting}
-            // Tappable without the terms ticked: handlePay explains what's missing
-            // instead of a greyed-out button with no reason.
-            disabled={submitting}
-            icon={
-              <Ionicons
-                name={step === 'pay' ? 'lock-closed' : 'arrow-forward'}
-                size={18}
-                color="#fff"
-              />
-            }
-          />
-      </View>
+        <CheckoutBar
+          amount={`₹${(step === 'pay' ? payNow : estimatedTotal).toLocaleString('en-IN')}`}
+          line={
+            step === 'pay' && payNow < estimatedTotal
+              ? `now · ₹${estimatedTotal.toLocaleString('en-IN')} in total`
+              : `${totalTravelers} traveller${totalTravelers === 1 ? '' : 's'}${startDate ? ` · ${fmtDepDate(startDate)}` : ''}`
+          }
+          hint={pricing ? 'Updating price…' : livePrice ? 'incl. taxes & fees' : 'estimate'}
+          title={step === 'pay' ? `Pay ₹${payNow.toLocaleString('en-IN')}` : 'Continue'}
+          icon={step === 'pay' ? 'lock-closed' : 'arrow-forward'}
+          onPress={step === 'pay' ? handlePay : handleNext}
+          // Tappable without the terms ticked: handlePay explains what's missing.
+          loading={submitting}
+          barBg={colors.cardBg}
+        />
       )}
     </SafeAreaView>
   );
@@ -1034,6 +1258,15 @@ function CounterRow({
   max: number;
   onChange: (n: number) => void;
 }) {
+  const { themeColors, isDarkMode } = useTheme();
+  const colors = useMemo(() => ({
+    ...baseColors, ...themeColors, isDark: isDarkMode,
+    // Same page/card grounds and Book colour as the monuments checkout.
+    pageBg: isDarkMode ? themeColors.background : '#F5F5F0',
+    cardBg: isDarkMode ? themeColors.surface : '#FFFFFF',
+    bk: bookColors(isDarkMode),
+  }), [themeColors, isDarkMode]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   return (
     <View style={styles.counterRow}>
       <View style={{ flex: 1 }}>
@@ -1046,7 +1279,7 @@ function CounterRow({
           disabled={value <= min}
           style={[styles.counterBtn, value <= min && { opacity: 0.4 }]}
         >
-          <Ionicons name="remove" size={20} color={packageColors.primary[500]} />
+          <Ionicons name="remove" size={20} color={colors.text} />
         </TouchableOpacity>
         <Text style={styles.counterValue}>{value}</Text>
         <TouchableOpacity
@@ -1054,7 +1287,7 @@ function CounterRow({
           disabled={value >= max}
           style={[styles.counterBtn, value >= max && { opacity: 0.4 }]}
         >
-          <Ionicons name="add" size={20} color={packageColors.primary[500]} />
+          <Ionicons name="add" size={20} color={colors.text} />
         </TouchableOpacity>
       </View>
     </View>
@@ -1062,6 +1295,15 @@ function CounterRow({
 }
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
+  const { themeColors, isDarkMode } = useTheme();
+  const colors = useMemo(() => ({
+    ...baseColors, ...themeColors, isDark: isDarkMode,
+    // Same page/card grounds and Book colour as the monuments checkout.
+    pageBg: isDarkMode ? themeColors.background : '#F5F5F0',
+    cardBg: isDarkMode ? themeColors.surface : '#FFFFFF',
+    bk: bookColors(isDarkMode),
+  }), [themeColors, isDarkMode]);
+  const styles = useMemo(() => makeStyles(colors), [colors]);
   if (!value) return null;
   return (
     <View style={styles.reviewRow}>
@@ -1071,113 +1313,79 @@ function ReviewRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
-  couponRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#fdba74', borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: spacing.md, backgroundColor: '#fff7ed' },
+type ThemeTokens = ReturnType<typeof useTheme>['themeColors'];
+type ThemedColors = Omit<typeof baseColors, keyof ThemeTokens> & ThemeTokens & { isDark: boolean; pageBg: string; cardBg: string; bk: ReturnType<typeof bookColors> };
+const makeStyles = (colors: ThemedColors) => StyleSheet.create({
+  couponRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: spacing.md, backgroundColor: colors.cardBg },
   couponInput: { flex: 1, fontSize: fontSize.md, fontWeight: '700', color: colors.text, paddingVertical: 10, letterSpacing: 1 },
-  couponAction: { color: '#ea580c', fontWeight: '800', fontSize: fontSize.md },
-  planRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: colors.border, borderRadius: 14, padding: 12, backgroundColor: colors.surface },
-  planRowOn: { borderColor: '#f97316', backgroundColor: '#fff7ed' },
+  couponAction: { color: colors.bk.ink, fontFamily: fonts.bold, fontSize: fontSize.md },
+  planRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: colors.border, borderRadius: 16, padding: 14, backgroundColor: colors.cardBg },
+  planRowOn: { borderColor: colors.bk.border, backgroundColor: colors.bk.tint },
   planTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.text },
   planNow: { fontSize: fontSize.md, fontWeight: '900', color: colors.text },
   radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
-  radioOn: { borderColor: '#f97316' },
-  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#f97316' },
-  container: { flex: 1, backgroundColor: colors.backgroundSecondary },
+  radioOn: { borderColor: colors.bk.ink },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.bk.ink },
+  container: { flex: 1, backgroundColor: colors.pageBg },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.lg },
   errorTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
-    backgroundColor: colors.background,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  topBarTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
-  scroll: { paddingHorizontal: spacing.lg, paddingBottom: 120 },
-  summary: { marginTop: spacing.lg, padding: spacing.lg },
-  summaryTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text },
-  summaryMeta: { fontSize: fontSize.sm, color: colors.textSecondary, marginTop: 4 },
-  summaryPriceRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  summaryLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  summaryPrice: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: packageColors.primary[600] },
+  topBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, backgroundColor: colors.pageBg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  topBarTitle: { flex: 1, fontSize: 17, fontFamily: fonts.extrabold, color: colors.text, marginLeft: 4 },
+  scroll: { padding: 16, paddingBottom: 32 },
+  summary: { flexDirection: 'row', alignItems: 'center', gap: 14, marginTop: 0, padding: 14 },
+  summaryTitle: { fontSize: 16, fontFamily: fonts.extrabold, color: colors.text },
+  summaryMeta: { fontSize: 13, color: colors.textSecondary, marginTop: 2 },
 
-  section: { marginTop: spacing.xl, gap: spacing.md },
-  sectionTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
+  card: { backgroundColor: colors.cardBg, borderRadius: 20 },
+  thumb: { width: 64, height: 64, borderRadius: 14, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: colors.isDark ? '#1F2937' : '#E5E7EB' },
+  topBack: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  dateChips: { gap: 8, paddingVertical: 2 },
+  dateChip: {
+    width: 64, alignItems: 'center', paddingVertical: 10, borderRadius: 14, borderWidth: 1,
+    borderColor: colors.border, backgroundColor: colors.cardBg,
+  },
+  dateChipOn: { backgroundColor: colors.bk.bg, borderColor: colors.bk.bg },
+  dateChipSmall: { fontSize: 12, color: colors.textSecondary },
+  dateChipDay: { fontSize: 20, fontFamily: fonts.bold, color: colors.text, marginVertical: 1 },
+  dateChipLeft: { fontSize: 10, fontFamily: fonts.semibold, color: '#b45309', marginTop: 2 },
+  dateChipTextOn: { color: colors.bk.fg },
+  topStep: { fontSize: 13, fontFamily: fonts.semibold, color: colors.textTertiary, marginRight: 8 },
+  sectionPlain: { marginTop: 14, gap: 12 },
+  section: { backgroundColor: colors.cardBg, borderRadius: 20, padding: 18, marginTop: 14, gap: 12 },
+  sectionTitle: { fontSize: 16, fontFamily: fonts.extrabold, color: colors.text },
 
-  variantCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    backgroundColor: colors.background,
-    gap: spacing.md,
-  },
-  variantCardActive: {
-    borderColor: packageColors.primary[500],
-    backgroundColor: packageColors.primary[50],
-  },
-  variantName: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text },
+  variantCard: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 16, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg, gap: spacing.md },
+  variantCardActive: { borderColor: colors.bk.border, backgroundColor: colors.bk.tint },
+  variantName: { fontSize: 15, fontFamily: fonts.bold, color: colors.text },
   variantHint: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
-  variantPrice: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: packageColors.primary[600] },
+  variantPrice: { fontSize: 15, fontFamily: fonts.extrabold, color: colors.text },
 
-  counterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: spacing.md,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  counterLabel: { fontSize: fontSize.md, fontWeight: fontWeight.medium, color: colors.text },
+  counterRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
+  counterLabel: { fontSize: 15, fontFamily: fonts.semibold, color: colors.text },
   counterSub: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
-  counterControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  counterBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: packageColors.primary[500],
-  },
-  counterValue: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text, minWidth: 24, textAlign: 'center' },
+  counterControls: { flexDirection: 'row', alignItems: 'center' },
+  counterBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.border },
+  counterValue: { width: 34, textAlign: 'center', fontSize: 16, fontFamily: fonts.bold, color: colors.text },
 
   hint: { fontSize: fontSize.sm, color: colors.textTertiary, lineHeight: 20 },
   // Fixed-departure picker
-  depRow: {
-    flexDirection: 'row', alignItems: 'center',
-    paddingVertical: 14, paddingHorizontal: 14,
-    borderRadius: 12, borderWidth: 1, borderColor: colors.gray[200],
-    backgroundColor: colors.surface, marginBottom: 10,
-  },
-  depRowActive: { borderColor: packageColors.primary[500], backgroundColor: packageColors.primary[50] },
+  depRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
+  depRowActive: { borderColor: colors.bk.border, backgroundColor: colors.bk.tint },
   depDate: { fontSize: fontSize.md, fontWeight: fontWeight.semibold as any, color: colors.text },
-  depDateActive: { color: packageColors.primary[700] },
+  depDateActive: { color: colors.text },
   depSeats: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 3 },
-  depTick: { fontSize: 18, color: packageColors.primary[600], fontWeight: fontWeight.bold as any },
+  depTick: { fontSize: 18, color: colors.bk.ink, fontWeight: fontWeight.bold as any },
   legalRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.md },
   checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  checkboxOn: { backgroundColor: packageColors.primary[600], borderColor: packageColors.primary[600] },
+  checkboxOn: { backgroundColor: colors.bk.bg, borderColor: colors.bk.bg },
   legalText: { flex: 1, fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
-  legalLink: { color: packageColors.primary[600], fontWeight: fontWeight.semibold },
+  legalLink: { color: colors.text, fontFamily: fonts.bold, textDecorationLine: 'underline' },
 
-  review: { padding: spacing.lg, gap: spacing.sm },
-  changesCard: { borderWidth: 1, borderColor: '#fcd34d', backgroundColor: '#fffbeb' },
-  changesTitle: { fontSize: 14, fontWeight: '800', color: '#78350f' },
-  changesLine: { fontSize: 13, color: '#78350f', lineHeight: 19 },
-  changesNote: { fontSize: 11.5, color: '#92400e', marginTop: 4, lineHeight: 16 },
+  review: { padding: 18, gap: spacing.sm, backgroundColor: colors.cardBg, borderRadius: 20 },
+  changesCard: { borderWidth: 1, borderColor: colors.isDark ? '#92400e' : '#fcd34d', backgroundColor: colors.isDark ? 'rgba(245,158,11,0.10)' : '#fffbeb' },
+  changesTitle: { fontSize: 14, fontWeight: '800', color: colors.isDark ? '#fcd34d' : '#78350f' },
+  changesLine: { fontSize: 13, color: colors.isDark ? '#fde68a' : '#78350f', lineHeight: 19 },
+  changesNote: { fontSize: 11.5, color: colors.isDark ? '#fbbf24' : '#92400e', marginTop: 4, lineHeight: 16 },
   reviewRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1193,14 +1401,4 @@ const styles = StyleSheet.create({
     textAlign: 'right',
   },
 
-  footer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: spacing.lg,
-    backgroundColor: colors.background,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
 });

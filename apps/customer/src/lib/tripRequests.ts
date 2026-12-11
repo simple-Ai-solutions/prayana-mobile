@@ -1,12 +1,12 @@
-// Trip changes a traveller asks for on a package page — activities to add or
-// swap, and meals to add or drop — carried to checkout and sent with the
-// booking for the team to confirm.
+// Trip changes a traveller makes on a package page — activities to add or
+// swap, and meals to add or drop — carried to checkout with the booking.
 //
-// Deliberately a REQUEST, not a price: the booking server does not yet price
-// customisations itself (it would trust any surcharge a client sent), so the
-// app never adds these to what is charged. The team confirms each change and
-// any difference in price before travel. A hotel change is not here: it is a
-// switch of package option, which the server does price.
+// Added meals (₹300 breakfast, ₹500 lunch or dinner, per traveller) and added
+// activities from our catalogue are PRICED BY THE SERVER
+// (services/packageCustomisationPricing): the app sends what was picked, never
+// an amount, and shows the figures the server quote returns. Skipping a meal
+// and swapping an activity stay requests the team confirms. A hotel change is
+// not here: it is a switch of package option, which the server also prices.
 import { create } from 'zustand';
 
 export type AddedActivity = { day: number; title: string; city?: string; externalId?: string; fromPrice?: number };
@@ -70,3 +70,16 @@ export function requestLines(s: Pick<State, 'added' | 'swapped' | 'meals'>): str
 
 export const requestCount = (s: Pick<State, 'added' | 'swapped' | 'meals'>) =>
   s.added.length + s.swapped.length + Object.values(s.meals).reduce((n, m) => n + Object.keys(m).length, 0);
+
+/** Per traveller, per meal — the server's figures, for labels only. */
+export const MEAL_PRICE: Record<MealKey, number> = { breakfast: 300, lunch: 500, dinner: 500 };
+
+/** What the server prices: the picks, never an amount. */
+export function customisationPayload(s: Pick<State, 'added' | 'swapped' | 'meals'>) {
+  if (!requestCount(s)) return undefined;
+  return {
+    addedActivities: s.added.map((a) => ({ dayNumber: a.day, activity: { title: a.title, externalId: a.externalId } })),
+    swappedActivities: s.swapped.map((w) => ({ dayNumber: w.day, from: w.from, newActivity: { title: w.to } })),
+    mealPlanChanges: s.meals,
+  };
+}
