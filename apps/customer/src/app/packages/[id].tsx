@@ -859,12 +859,13 @@ export default function PackageDetailScreen() {
     return `₹${partyTotal.toLocaleString('en-IN')} ${who} incl. taxes`;
   })();
   // Added meals/activities the server priced (before tax).
+  // Meals can be for just some of the party, so extras are shown as one
+  // amount next to the per-person price (not split per head).
   const extrasTotal = Math.round(Number(live?.customizationSurcharge) || 0);
   // The bar follows the Per person / For N switch and shows only that basis:
   // "For N" → the party's total incl. taxes (extras included);
   // "Per person" → the per-person price with each person's share of the extras.
   const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && forParty;
-  const extrasPerPerson = extrasTotal > 0 && pkg.pricing?.perPerson !== false ? Math.round(extrasTotal / Math.max(1, adults)) : 0;
 
   // Tapping the "included" icons opens that row and brings it into view.
   const openKnow = (id: string) => {
@@ -1384,8 +1385,8 @@ export default function PackageDetailScreen() {
           ) : (
             <>
               <View style={ns.ctaPriceRow}>
-                <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{(ctaPrice + extrasPerPerson).toLocaleString('en-IN')}</Text>
-                {off > 0 && mrp && !extrasPerPerson ? (
+                <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{ctaPrice.toLocaleString('en-IN')}</Text>
+                {off > 0 && mrp ? (
                   <Text style={[styles.mrpStrike, { color: themeColors.textTertiary }]}>₹{mrp.toLocaleString('en-IN')}</Text>
                 ) : null}
               </View>
@@ -1393,7 +1394,7 @@ export default function PackageDetailScreen() {
                 taxLine ? <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text> : null
               ) : ctaPrice > 0 ? (
                 <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                  {extrasPerPerson ? `incl. ₹${extrasPerPerson.toLocaleString('en-IN')} extras · + taxes` : '+ taxes & fees'}
+                  {extrasTotal > 0 ? `+ ₹${extrasTotal.toLocaleString('en-IN')} meals & extras · + taxes` : '+ taxes & fees'}
                 </Text>
               ) : null}
             </>
