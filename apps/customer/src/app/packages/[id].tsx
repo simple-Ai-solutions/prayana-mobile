@@ -309,8 +309,6 @@ export default function PackageDetailScreen() {
   }, [pkg?._id]);
   const pickVariantByName = useCallback((n: string) => { setVariantName(n); setVariantId(null); }, []);
   const [live, setLive] = useState<any>(null); // calculate-price result
-  // Set when the chosen option is priced for a bigger group (server GROUP_TOO_SMALL).
-  const [groupMin, setGroupMin] = useState(0);
   // "Per person" or "For 2" in Choose your stay; the booking bar follows it.
   const [forParty, setForParty] = useState(false);
   // Meals and activities added in Day by day, priced by the server quote.
@@ -421,12 +419,9 @@ export default function PackageDetailScreen() {
           travelDate: pickedDate || undefined,
           customizations: JSON.parse(customKey) || undefined,
         });
-        if (alive) { setLive(res?.data || null); setGroupMin(0); }
-      } catch (e: any) {
-        if (alive) {
-          setLive(null);
-          setGroupMin(e?.code === 'GROUP_TOO_SMALL' ? Number(e?.data?.minGroupSize) || 0 : 0);
-        }
+        if (alive) setLive(res?.data || null);
+      } catch {
+        if (alive) setLive(null);
       } finally {
         if (alive) setPricing(false);
       }
@@ -1419,10 +1414,6 @@ export default function PackageDetailScreen() {
               </View>
               {pkg.pricing?.perPerson === false ? (
                 taxLine ? <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text> : null
-              ) : groupMin > adults ? (
-                <Text style={[ns.ctaSmall, { color: '#c2410c' }]} numberOfLines={1}>
-                  Price for groups of {groupMin}+
-                </Text>
               ) : ctaPrice > 0 ? (
                 <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
                   {extrasTotal > 0 ? `+ ₹${extrasTotal.toLocaleString('en-IN')} meals & extras · ${gstNote(gstRate(selectedVariant))}` : gstNote(gstRate(selectedVariant))}
