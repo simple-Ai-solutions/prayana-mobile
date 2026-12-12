@@ -14,7 +14,6 @@
 // price.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TextInput, ActivityIndicator, RefreshControl, Pressable, Animated } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { EsimAllCountriesSheet } from '../../components/esim/EsimAllCountriesSheet';
 // Nested inside a gesture-handler ScrollView, plain RN Touchables drop taps.
 import { ScrollView, TouchableOpacity } from 'react-native-gesture-handler';
@@ -33,7 +32,7 @@ import { EsimRegionRows, EsimGlobalHero } from '../../components/esim/EsimHomePa
 import { EsimMultiTripCard, EsimMultiTripSheet } from '../../components/esim/EsimMultiTrip';
 import { EsimAskAi } from '../../components/esim/EsimLive';
 import { bookColors } from '../../lib/bookButton';
-import { EsimActiveCard, EsimChips, EsimCountryCircles, EsimDestGrid, EsimFlagOrbit, EsimHomeSkeleton, EsimPerkLine, HomeDeal } from '../../components/esim/EsimHomeParts';
+import { EsimActiveCard, EsimChips, EsimDestGrid, EsimTopPicks, EsimHomeSkeleton, EsimPerkLine, HomeDeal } from '../../components/esim/EsimHomeParts';
 import { BUNDLE_MIN_PRICE_INR } from '../../components/esim/EsimBundleBonus';
 import { useAuth } from '@prayana/shared-hooks';
 import { isGuest } from '../../lib/guestSession';
@@ -69,7 +68,6 @@ const GLOBAL_MIN_COUNTRIES = 50;
 
 type Tab = 'countries' | 'regions' | 'global';
 const AScrollView = Animated.createAnimatedComponent(ScrollView);
-const ORBIT_SEEN_KEY = 'esim_orbit_seen_v1';
 type Deal = BrowseDeal & HomeDeal & { fromINR: number; planCount: number; localFromINR?: number };
 
 const is5G = (b: EsimBundle) => /5g/i.test(Array.isArray(b.speed) ? b.speed.join(' ') : String(b.speed ?? ''));
@@ -136,15 +134,7 @@ export default function EsimScreen() {
   const [mine, setMine] = useState<EsimOrder | null>(null);
   const [multiOpen, setMultiOpen] = useState(false);
   const [regionAll, setRegionAll] = useState(false);
-  // The big globe on the first visit; a smaller one after that.
-  const [orbitCompact, setOrbitCompact] = useState(false);
   const scrollY = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    AsyncStorage.getItem(ORBIT_SEEN_KEY).then((v) => {
-      if (v) setOrbitCompact(true);
-      else AsyncStorage.setItem(ORBIT_SEEN_KEY, '1').catch(() => {});
-    }).catch(() => {});
-  }, []);
 
   // The customer's own eSIM, for the card at the top. Quietly skipped on error.
   useEffect(() => {
@@ -319,11 +309,17 @@ export default function EsimScreen() {
   }, [router, requireAuth]);
 
   const byIso = useMemo(() => new Map(countries.map((c) => [c.iso, c])), [countries]);
-  const nameOf = useMemo(() => Object.fromEntries(countries.map((c) => [c.iso, c.name])), [countries]);
   const pick = useCallback((codes: string[]) => codes.map((c) => byIso.get(c)).filter(Boolean) as EsimCountry[], [byIso]);
 
   const spotlight = useMemo(() => pick(SPOTLIGHT), [pick]);
   const trending = useMemo(() => countries.slice(0, TRENDING), [countries]);
+  // Top picks leave out the countries the list below opens with, so no
+  // country photo shows twice on the first screen.
+  const topPicks = useMemo(() => {
+    const below = new Set(trending.slice(0, GRID).map((c) => c.iso));
+    const rest = spotlight.filter((c) => !below.has(c.iso));
+    return rest.length >= 4 ? rest : spotlight;
+  }, [spotlight, trending]);
   const asia = useMemo(() => pick(ESIM_REGIONS.find((r) => r.name === 'Asia Pacific')?.sampleCodes ?? []), [pick]);
   const europe = useMemo(() => pick(ESIM_REGIONS.find((r) => r.name === 'Europe')?.sampleCodes ?? []), [pick]);
   const middleEast = useMemo(() => pick(MIDDLE_EAST), [pick]);
@@ -412,7 +408,7 @@ export default function EsimScreen() {
             <Text style={[s.mineText, { color: themeColors.text }]}>My eSIMs</Text>
           </TouchableOpacity>
         </View>
-        <EsimFlagOrbit onPick={openCountry} count={countries.length || undefined} names={nameOf} compact={orbitCompact} scrollY={scrollY} />
+        <EsimTopPicks countries={topPicks} deals={deals} onPick={openCountry} />
         </View>
 
         {/* [1] Pinned: search + Countries / Regions / Global */}
@@ -476,8 +472,6 @@ export default function EsimScreen() {
             </View>
           ) : tab === 'countries' ? (
             <>
-              <EsimCountryCircles countries={spotlight} onPick={openCountry} />
-
               {mine ? <EsimActiveCard order={mine} onOpen={() => router.push(mine._id === 'sample' ? '/esim/my-orders?sample=1' : { pathname: '/esim/order/[orderId]', params: { orderId: mine._id } })} /> : null}
 
               <EsimChips chips={CHIPS} value={chip} onChange={setChip} />

@@ -5,7 +5,7 @@
 // Red is kept for the main action only; everything else is neutral so the
 // destination photos do the talking.
 import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Pressable, ScrollView, Animated, Easing, Image as RNImage } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView, Animated, Easing, Image as RNImage, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -20,10 +20,66 @@ import { formatData, flagUrl } from '../../lib/esim';
 
 export type HomeDeal = {
   fromINR?: number;
+  /** Cheapest plan for this country alone (regional and global plans left out). */
+  localFromINR?: number;
   /** The plan most trips need (about a week, a few GB), as a card shows it. */
   typicalLabel?: string;
   typicalINR?: number;
 };
+
+/** "Top picks": big swipeable country photos, like the monuments page. */
+export function EsimTopPicks({ countries, deals, onPick }: {
+  countries: { iso: string; name: string }[];
+  deals: Record<string, HomeDeal | undefined>;
+  onPick: (iso: string) => void;
+}) {
+  const { width } = useWindowDimensions();
+  const { themeColors, isDarkMode } = useTheme();
+  const cardW = Math.min(320, Math.round(width * 0.72));
+  const cardH = Math.round(cardW * 0.62);
+  const list = countries.filter((c) => countryImage(c.iso));
+  if (!list.length) return null;
+  return (
+    <View>
+      <Text style={[s.picksTitle, { color: themeColors.text }]}>Top picks</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={cardW + 12}
+        snapToAlignment="start"
+        decelerationRate="fast"
+        contentContainerStyle={s.picksRow}
+      >
+        {list.map((c) => {
+          // The country's own cheapest plan: the sheet opens on "<country> only".
+          const from = deals[c.iso]?.localFromINR ?? deals[c.iso]?.fromINR;
+          return (
+            <Pressable
+              key={c.iso}
+              onPress={() => onPick(c.iso)}
+              style={({ pressed }) => [s.pick, { width: cardW, height: cardH, backgroundColor: isDarkMode ? '#1F2937' : '#E5E7EB', opacity: pressed ? 0.9 : 1 }]}
+              accessibilityRole="button"
+              accessibilityLabel={`${c.name} eSIM${from ? `, from ${inr(from)}` : ''}`}
+            >
+              <Image source={{ uri: countryImage(c.iso, 640)! }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" />
+              <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.78)']} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
+              {from ? (
+                <View style={s.pickPrice}><Text style={s.pickPriceText}>from {inr(from)}</Text></View>
+              ) : null}
+              <View style={s.pickFoot}>
+                <View style={s.pickFlag}><CountryFlag countryCode={c.iso} size={22} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.pickName} numberOfLines={1}>{shortName(c.name)}</Text>
+                  <Text style={s.pickSub} numberOfLines={1}>Data eSIM · instant QR</Text>
+                </View>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
 
 /** Round photo + name, scrolled sideways. */
 export function EsimCountryCircles({ countries, onPick }: {
@@ -245,6 +301,15 @@ export function EsimHomeSkeleton() {
 const CARD_GAP = 12;
 
 const s = StyleSheet.create({
+  picksTitle: { fontSize: 16, fontWeight: '800', marginTop: 18, marginBottom: 10, paddingHorizontal: 16 },
+  picksRow: { paddingHorizontal: 16, gap: 12, paddingBottom: 6 },
+  pick: { borderRadius: 20, overflow: 'hidden' },
+  pickPrice: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  pickPriceText: { color: '#111827', fontSize: 12, fontWeight: '800' },
+  pickFoot: { position: 'absolute', left: 14, right: 14, bottom: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pickFlag: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  pickName: { color: '#fff', fontSize: 19, fontWeight: '800' },
+  pickSub: { color: 'rgba(255,255,255,0.88)', fontSize: 12.5, fontWeight: '600', marginTop: 1 },
   circles: { paddingHorizontal: 16, gap: 14, paddingTop: 14, paddingBottom: 4 },
   circleItem: { alignItems: 'center', width: 64, gap: 6 },
   circle: { width: 62, height: 62, borderRadius: 31, overflow: 'hidden', borderWidth: 1 },
