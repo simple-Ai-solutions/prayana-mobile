@@ -511,6 +511,25 @@ export default function PackageDetailScreen() {
   const groupRates = useGroupRates(pkg?.pricing?.perPerson === false ? undefined : pkg?._id, chosenVariant, pickedDate);
   const rateAt = useRatesAt(pkg?._id, pkg?.variants || [], pickedDate, adults, groupRates.slabbed);
 
+  // The big photo turns to the next one every few seconds and loops through
+  // all of them. A swipe holds it for a while; full screen stops it.
+  const heroRef = useRef<ScrollView>(null);
+  const heroCount = useRef(0);
+  const heroIdx = useRef(0);
+  const heroHeldUntil = useRef(0);
+  useEffect(() => {
+    if (viewer) return;
+    const t = setInterval(() => {
+      const n = heroCount.current;
+      if (n < 2 || Date.now() < heroHeldUntil.current) return;
+      const next = (heroIdx.current + 1) % n;
+      heroIdx.current = next;
+      heroRef.current?.scrollTo({ x: next * SCREEN_W, animated: true });
+      setActiveImageIdx(next);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [viewer]);
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
@@ -596,6 +615,7 @@ export default function PackageDetailScreen() {
 
   // ---- Values for the page layout ----
   const photoUrls = images.map((i) => i.url).filter(Boolean) as string[];
+  heroCount.current = images.length;
   const openPhotos = (index: number) => {
     if (photoUrls.length) setViewer({ images: photoUrls, index: Math.min(index, photoUrls.length - 1) });
   };
@@ -905,11 +925,15 @@ export default function PackageDetailScreen() {
             save sit on it and scroll away with it; the compact bar takes over. */}
         <View style={ns.hero} onLayout={(e) => { heroH.current = e.nativeEvent.layout.height; }}>
           <ScrollView
+            ref={heroRef}
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
+            onScrollBeginDrag={() => { heroHeldUntil.current = Date.now() + 8000; }}
             onMomentumScrollEnd={(e) => {
-              setActiveImageIdx(Math.round(e.nativeEvent.contentOffset.x / SCREEN_W));
+              const i = Math.round(e.nativeEvent.contentOffset.x / SCREEN_W);
+              heroIdx.current = i;
+              setActiveImageIdx(i);
             }}
           >
             {images.map((img, idx) =>
