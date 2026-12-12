@@ -151,6 +151,10 @@ export default function PackagesScreen() {
   const { themeColors } = useTheme();
 
   const [search, setSearch] = useState('');
+  // What the server is asked for. Its search matches whole words only, so
+  // "tha" found nothing until "thailand" was typed out. While typing, this is
+  // the place the letters start (tha → Thailand); a full word goes as typed.
+  const [liveQ, setLiveQ] = useState('');
   // The PWA splits this page into hero tabs (Packages | Group Tours |
   // Last-minute deals), rendering ONE body at a time. Group Tours was missing
   // from the app entirely — it is fed by ?hasDepartures=true, a server filter,
@@ -204,10 +208,10 @@ export default function PackagesScreen() {
 
   const load = useCallback(async () => {
     try {
-      const initial = !search.trim() && activeCategory === 'all' && scope === 'all' && activeFilterCount === 0;
+      const initial = !liveQ && activeCategory === 'all' && scope === 'all' && activeFilterCount === 0;
       const [searchRes, featuredRes, dealsRes, facetsRes] = await Promise.all([
         holidayPackagesAPI.search({
-          q: search.trim() || undefined,
+          q: liveQ || undefined,
           // The filter sheet's Theme (category) wins over the chip row when set.
           category: filters.category || (activeCategory !== 'all' ? activeCategory : undefined),
           // India / International — server-side scope filter (domestic|international).
@@ -246,7 +250,7 @@ export default function PackagesScreen() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [search, activeCategory, scope, sort, filters, activeFilterCount, facets]);
+  }, [liveQ, activeCategory, scope, sort, filters, activeFilterCount, facets]);
 
   // India and abroad pools for the place circles, fetched once (saved for next time).
   const [pools, setPools] = useState<{ dom: HolidayPackage[]; intl: HolidayPackage[] }>({ dom: [], intl: [] });
@@ -295,7 +299,7 @@ export default function PackagesScreen() {
     setLoadingMore(true);
     try {
       const res: any = await holidayPackagesAPI.search({
-        q: search.trim() || undefined,
+        q: liveQ || undefined,
         category: filters.category || (activeCategory !== 'all' ? activeCategory : undefined),
         scope: scope !== 'all' ? scope : undefined,
         sort,
@@ -319,7 +323,7 @@ export default function PackagesScreen() {
     } finally {
       setLoadingMore(false);
     }
-  }, [loading, loadingMore, packages.length, total, page, search, filters, activeCategory, scope, sort]);
+  }, [loading, loadingMore, packages.length, total, page, liveQ, filters, activeCategory, scope, sort]);
 
   const onRefresh = useCallback(() => {
     setRefreshing(true);
@@ -531,6 +535,29 @@ export default function PackagesScreen() {
       .slice(0, 6)
       .map((x) => x.name);
   }, [search, placeNames, facets]);
+  // Resolve the typed letters to a place, a beat after typing stops.
+  useEffect(() => {
+    const t = search.trim();
+    const resolve = () => {
+      const q = t.toLowerCase();
+      if (q.length < 2 || placeNames.some((n) => n.toLowerCase() === q)) return t;
+      const trips: Record<string, number> = facets?.city || {};
+      // With India or International picked, guess among that side's places
+      // first ("man" abroad shouldn't become Manali and show nothing).
+      const side = scope === 'domestic' ? pools.dom : scope === 'international' ? pools.intl : null;
+      const sideNames = side ? new Set(pickDestinations(side, 500).map((d) => d.name.toLowerCase())) : null;
+      const names = sideNames && placeNames.some((n) => sideNames.has(n.toLowerCase()))
+        ? placeNames.filter((n) => sideNames.has(n.toLowerCase()))
+        : placeNames;
+      const starts = names.filter((n) => n.toLowerCase().startsWith(q));
+      const pool = starts.length ? starts : names.filter((n) => n.toLowerCase().split(/[\s-]+/).some((w) => w.startsWith(q)));
+      if (!pool.length) return t;
+      return [...pool].sort((a, b) => (trips[b] || 0) - (trips[a] || 0) || a.length - b.length)[0];
+    };
+    if (!t) { setLiveQ(''); return; }
+    const id = setTimeout(() => setLiveQ(resolve()), 250);
+    return () => clearTimeout(id);
+  }, [search, placeNames, facets, scope, pools]);
   const pickSuggestion = (name: string) => {
     setSearch(name);
     setSearchFocus(null);
@@ -627,7 +654,7 @@ export default function PackagesScreen() {
 
   const pickedOffer = [...buildOffers(pools.dom, 'India', 20), ...buildOffers(pools.intl, 'International', 20)].find((o) => o.query.toLowerCase() === search.trim().toLowerCase())?.label;
   const listTitle = savedOnly ? 'Saved trips' : search.trim()
-    ? pickedPlace ? `${pickedPlace} holidays` : pickedOffer ? `${pickedOffer} holidays` : 'Results'
+    ? pickedPlace ? `${pickedPlace} holidays` : pickedOffer ? `${pickedOffer} holidays` : liveQ && liveQ.toLowerCase() !== search.trim().toLowerCase() ? `${liveQ} holidays` : 'Results'
     : themeLabel ? `${themeLabel} holidays` : scope === 'international' ? 'Holidays abroad' : scope === 'domestic' ? 'Holidays in India' : 'All holidays';
 
   const browseHeader = (
