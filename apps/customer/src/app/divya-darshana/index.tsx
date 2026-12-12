@@ -202,7 +202,7 @@ export default function DivyaDarshanaScreen() {
             />
             {q ? (
               <Pressable onPress={search} style={s.searchGo} accessibilityLabel="Search" hitSlop={6}>
-                <Ionicons name="arrow-forward" size={17} color="#fff" />
+                <Ionicons name="arrow-forward" size={17} color={C.ON_BOOK} />
               </Pressable>
             ) : null}
           </View>
@@ -440,7 +440,7 @@ const makeStyles = (C: DDPalette) => StyleSheet.create({
   searchWrap: { marginTop: -28, paddingHorizontal: 20 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 56, borderRadius: 28, backgroundColor: C.CARD, paddingLeft: 18, paddingRight: 8, borderWidth: 1, borderColor: C.SAND, ...SHADOW },
   searchInput: { flex: 1, fontSize: 15.5, color: C.INK, fontFamily: fonts.medium, paddingVertical: 0 },
-  searchGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.SAFFRON, alignItems: 'center', justifyContent: 'center' },
+  searchGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.BOOK, alignItems: 'center', justifyContent: 'center' },
 
   // Promises
   promises: { gap: 8, paddingHorizontal: 20, paddingTop: 14 },
@@ -492,8 +492,8 @@ const makeStyles = (C: DDPalette) => StyleSheet.create({
   buyRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 12 },
   price: { fontSize: 20, color: C.INK, fontFamily: fonts.extrabold },
   per: { fontSize: 12, color: C.MUTED, fontFamily: fonts.medium },
-  reserve: { height: 46, paddingHorizontal: 22, borderRadius: 14, backgroundColor: C.SAFFRON, justifyContent: 'center' },
-  reserveText: { color: '#fff', fontSize: 15.5, fontFamily: fonts.extrabold },
+  reserve: { height: 46, paddingHorizontal: 22, borderRadius: 14, backgroundColor: C.BOOK, justifyContent: 'center' },
+  reserveText: { color: C.ON_BOOK, fontSize: 15.5, fontFamily: fonts.extrabold },
 
 
   empty: { alignItems: 'center', gap: 10, padding: 32 },

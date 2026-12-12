@@ -2,6 +2,7 @@
 // version. The pages follow the app's own Appearance switch like every other
 // screen; the dark one keeps the warmth (brown-black, not grey).
 import { useTheme } from '@prayana/shared-ui';
+import { bookColors } from './bookButton';
 
 const LIGHT = {
   INK: '#2A1A12', // text
@@ -19,6 +20,8 @@ const LIGHT = {
   ON_SOLID: '#FFFFFF',
   BAR: '#2A1A12',
   BAR_SOFT: '#3D2A20',
+  BOOK: bookColors(false).bg, // Reserve: the app's one Book colour, as on monuments
+  ON_BOOK: bookColors(false).fg,
 };
 
 export type DDPalette = typeof LIGHT;
@@ -39,6 +42,8 @@ const DARK: DDPalette = {
   ON_SOLID: '#1C140F',
   BAR: '#2B2019',
   BAR_SOFT: '#3D2D22',
+  BOOK: bookColors(true).bg,
+  ON_BOOK: bookColors(true).fg,
 };
 
 export const useDDPalette = (): DDPalette => (useTheme().isDarkMode ? DARK : LIGHT);
