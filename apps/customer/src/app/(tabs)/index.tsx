@@ -37,7 +37,6 @@ import { SectionHeader } from '../../components/home/SectionHeader';
 import { PressableScale } from '../../components/ui/PressableScale';
 import { PlacesStrip } from '../../components/home/PlacesStrip';
 import { HomeGreeting } from '../../components/home/HomeGreeting';
-import { RecentlyViewedRail } from '../../components/home/RecentlyViewedRail';
 import { AllCategoriesSheet } from '../../components/experiences/AllCategoriesSheet';
 import { SpotlightRail } from '../../components/home/SpotlightRail';
 import { CategoryGrid } from '../../components/home/CategoryGrid';
@@ -450,9 +449,6 @@ export default function HomeScreen() {
         <>
         {/* One pick from each line we sell: trek, bungee, holiday, yatra, eSIM. */}
         <SpotlightRail />
-        {/* Pick up where you left off, right under Trending now. Hidden
-            until this phone has opened an activity. */}
-        <RecentlyViewedRail />
 
         {/* Top 20: the one destination rail kept on home. Pilgrimages,
             interests, visa-free, regions and things to do moved behind
