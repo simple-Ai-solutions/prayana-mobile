@@ -39,7 +39,6 @@ import { PlacesStrip } from '../../components/home/PlacesStrip';
 import { HomeGreeting } from '../../components/home/HomeGreeting';
 import { RecentlyViewedRail } from '../../components/home/RecentlyViewedRail';
 import { AllCategoriesSheet } from '../../components/experiences/AllCategoriesSheet';
-import { ValueDealsRail } from '../../components/home/HomeRails';
 import { SpotlightRail } from '../../components/home/SpotlightRail';
 import { CategoryGrid } from '../../components/home/CategoryGrid';
 import { HomeSearchBar } from '../../components/home/HomeSearchBar';
@@ -454,7 +453,6 @@ export default function HomeScreen() {
         {/* Pick up where you left off, right under Trending now. Hidden
             until this phone has opened an activity. */}
         <RecentlyViewedRail />
-        <ValueDealsRail />
 
         {/* Top 20: the one destination rail kept on home. Pilgrimages,
             interests, visa-free, regions and things to do moved behind
