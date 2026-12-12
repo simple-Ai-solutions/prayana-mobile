@@ -18,8 +18,8 @@ const LIGHT = {
   DASH: '#E7C9B2',
   SOLID: '#2A1A12', // picked chip / date
   ON_SOLID: '#FFFFFF',
-  BAR: '#2A1A12',
-  BAR_SOFT: '#3D2A20',
+  BAR: '#FFFFFF', // bottom bar: white, grey + black buttons
+  BAR_SOFT: '#F1F1F0',
   BOOK: bookColors(false).bg, // Reserve: the app's one Book colour, as on monuments
   ON_BOOK: bookColors(false).fg,
 };
@@ -40,8 +40,8 @@ const DARK: DDPalette = {
   DASH: '#5A4030',
   SOLID: '#F5EBDD',
   ON_SOLID: '#1C140F',
-  BAR: '#2B2019',
-  BAR_SOFT: '#3D2D22',
+  BAR: '#221913',
+  BAR_SOFT: '#33281F',
   BOOK: bookColors(true).bg,
   ON_BOOK: bookColors(true).fg,
 };

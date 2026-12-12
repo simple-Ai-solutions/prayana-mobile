@@ -315,12 +315,12 @@ export default function DivyaDarshanaScreen() {
       <View style={[s.barWrap, { paddingBottom: insets.bottom + 10 }]} pointerEvents="box-none">
         <View style={[s.bar, { height: BAR_H }]}>
           <Pressable onPress={callExpert} style={({ pressed }) => [s.barBtn, s.barGhost, { opacity: pressed ? 0.85 : 1 }]} accessibilityRole="button">
-            <Ionicons name="call-outline" size={17} color="#fff" />
-            <Text style={s.barText}>Talk to an expert</Text>
+            <Ionicons name="call-outline" size={17} color={C.INK} />
+            <Text style={[s.barText, { color: C.INK }]}>Talk to an expert</Text>
           </Pressable>
           <Pressable onPress={planForParents} style={({ pressed }) => [s.barBtn, s.barMain, { opacity: pressed ? 0.85 : 1 }]} accessibilityRole="button" accessibilityHint="Opens WhatsApp with our yatra expert">
-            <Ionicons name="sparkles" size={16} color="#fff" />
-            <Text style={s.barText}>Plan for parents</Text>
+            <Ionicons name="sparkles" size={16} color={C.ON_BOOK} />
+            <Text style={[s.barText, { color: C.ON_BOOK }]}>Plan for parents</Text>
           </Pressable>
         </View>
       </View>
@@ -503,9 +503,9 @@ const makeStyles = (C: DDPalette) => StyleSheet.create({
 
   // Bottom bar
   barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14 },
-  bar: { flexDirection: 'row', gap: 8, padding: 7, borderRadius: 32, backgroundColor: C.BAR, ...SHADOW, shadowOpacity: 0.3 },
+  bar: { flexDirection: 'row', gap: 8, padding: 7, borderRadius: 32, backgroundColor: C.BAR, borderWidth: 1, borderColor: C.SAND, ...SHADOW, shadowOpacity: 0.18 },
   barBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 26 },
   barGhost: { backgroundColor: C.BAR_SOFT },
-  barMain: { backgroundColor: C.SAFFRON },
+  barMain: { backgroundColor: C.BOOK },
   barText: { color: '#fff', fontSize: 14.5, fontFamily: fonts.bold },
 });
