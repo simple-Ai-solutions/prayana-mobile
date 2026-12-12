@@ -45,6 +45,7 @@ import { CategoryGrid } from '../../components/home/CategoryGrid';
 import { HomeSearchBar } from '../../components/home/HomeSearchBar';
 import { TopIndiaRail } from '../../components/home/TopIndiaRail';
 import { ResumeBookingCard } from '../../components/home/ResumeBookingCard';
+import { HomeTopBar, HomeHello, HomeHeroCards, homeTint } from '../../components/home/HomeTop';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 // 4 "More ways" cards fit the viewport at once (web-mobile parity): row padding
@@ -388,30 +389,11 @@ export default function HomeScreen() {
 
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
-      {/* Top header bar — logo + brand + quick actions (matches web) */}
-      <View style={[styles.appHeader, { backgroundColor: themeColors.background }]}>
-        {/* Hairline fades in once the page scrolls under the header. */}
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.appHeaderLine, { backgroundColor: themeColors.border, opacity: headerLine }]}
-        />
-        <View style={styles.appHeaderLeft}>
-          <PrayanaLogo size={26} />
-          <Text style={styles.appHeaderBrand}>PrayanaAI</Text>
-        </View>
-        <View style={styles.appHeaderRight}>
-          {/* Community, country/currency and the theme switch live in
-              Profile now: the header keeps only what people reach for daily. */}
-          <TouchableOpacity onPress={() => router.push('/notifications' as any)} hitSlop={8} accessibilityLabel="Notifications">
-            <NotificationBell color={themeColors.text} />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => router.push('/(tabs)/profile' as any)} style={styles.appHeaderAvatar} hitSlop={8}>
-            <Ionicons name="person" size={16} color="#ffffff" />
-          </TouchableOpacity>
-        </View>
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: homeTint(isDarkMode) }]} edges={['top']}>
+      {/* Top bar: city + weather, bell, avatar (2026-12-12 redesign). */}
+      <HomeTopBar />
       <Animated.ScrollView
+        style={{ backgroundColor: themeColors.background }}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={16}
         onScroll={onPageScroll}
@@ -429,95 +411,20 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* ============================================================ */}
-        {/* HERO SECTION (matching web HeroSection)                       */}
-        {/* ============================================================ */}
-        <View style={styles.hero}>
-          {/* Background — ONE fixed scenic photo with a slow Ken Burns zoom/drift.
-              Kept in its own clipped layer so the transform never moves the content. */}
-          <View style={styles.heroBgClip} pointerEvents="none">
-            <Animated.View style={[StyleSheet.absoluteFill, { transform: [{ translateY: heroParallax }, { scale: heroPull }] }]}>
-            <Animated.Image
-              source={HERO_SCENERY}
-              style={[
-                styles.heroBgImage,
-                { transform: [{ scale: kenScale }, { translateX: kenX }, { translateY: kenY }] },
-              ]}
-              resizeMode="cover"
-            />
-            </Animated.View>
-
-            {/* Cinematic scrim — the web's vertical ramp (0.60 → 0.50 → 0.34 → 0.30 → 0.48). */}
-            <LinearGradient
-              colors={[
-                'rgba(0,0,0,0.60)',
-                'rgba(0,0,0,0.50)',
-                'rgba(0,0,0,0.34)',
-                'rgba(0,0,0,0.30)',
-                'rgba(0,0,0,0.48)',
-              ]}
-              locations={[0, 0.26, 0.52, 0.72, 1]}
-              style={StyleSheet.absoluteFill}
-            />
-
-            {/* Soft "spotlight" behind the text — RN has no radial-gradient, so this
-                approximates the web's radial(150% 105% at 50% 22%) with a very large,
-                heavily-rounded dark ellipse centred over the headline column. */}
-            <View style={styles.heroSpotlight} />
-
-            {/* Bottom fade — melts the hero into the next (white/black) section. */}
-            <LinearGradient
-              colors={
-                isDarkMode
-                  ? ['rgba(0,0,0,0)', 'rgba(0,0,0,0.34)', 'rgba(0,0,0,0.78)', '#000000']
-                  : ['rgba(255,255,255,0)', 'rgba(255,255,255,0.34)', 'rgba(255,255,255,0.78)', '#FFFFFF']
-              }
-              locations={[0, 0.5, 0.82, 1]}
-              style={styles.heroFade}
-            />
-          </View>
-
-          {/* Greeting + live weather for the detected city. */}
-          <HomeGreeting />
-
-          {/* Headline — script + serif, typed destination in teal */}
-          <Text style={styles.heroScript}>Plan your</Text>
-          <Text style={styles.heroSerif}>
-            perfect escape to{' '}
-            {/* The typed city is the one moving thing up here; the blinking
-                caret beside it, and the same city typing in the search bar,
-                made the top of home busy. */}
-            <TypedCity style={styles.heroSerifAccent} still={reduceMotion} />
-          </Text>
-
-          {/* Primary CTA — red→orange logo gradient pill, pulsing halo + spinning sparkles */}
-          <View style={styles.ctaWrap}>
-            <PressableScale
-              onPress={() => setShowPlanChoice(true)}
-              style={styles.ctaButton}
-              accessibilityRole="button"
-            >
-              <LinearGradient
-                colors={[BRAND.red, BRAND.flame]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 0 }}
-                style={styles.ctaGradient}
-              >
-                <Ionicons name="sparkles" size={18} color="#FFFFFF" />
-                <Text style={styles.ctaText}>Plan a Trip with AI</Text>
-                <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-              </LinearGradient>
-            </PressableScale>
-          </View>
-
-        </View>
+        {/* "Hi Tejas, where to?" on the soft top ground. */}
+        <HomeHello />
 
         {/* Search: pinned to the top once the hero scrolls away (see
             stickyHeaderIndices). Must stay the ScrollView's second child. */}
         <HomeSearchBar still={reduceMotion} />
 
-        {/* Everything we sell, two rows of four. */}
+        {/* The two big doors: Holiday packages and Plan with AI. */}
+        <HomeHeroCards onPlan={() => setShowPlanChoice(true)} />
         <CategoryGrid onOpenCategories={() => setCategoriesOpen(true)} />
+
+        {/* Places as round photos, then an unfinished checkout as a banner. */}
+        {isIndiaUser ? <PlacesStrip key={`places-${refreshKey}`} title="Where to next?" clean /> : null}
+        <ResumeBookingCard banner />
 
         {/* "How was it?" for a recent completed booking with no review yet. */}
         <ReviewPrompt />
@@ -540,11 +447,6 @@ export default function HomeScreen() {
           />
         ) : (
         <>
-        {/* An unfinished holiday checkout, one tap to pick it up. */}
-        <ResumeBookingCard />
-        {/* First screen: quick actions, hotspots as round photos, then the
-            big trek cards and the bookable island deals. */}
-        <PlacesStrip />
         {/* One pick from each line we sell: trek, bungee, holiday, yatra, eSIM. */}
         <SpotlightRail />
         {/* Pick up where you left off, right under Trending now. Hidden

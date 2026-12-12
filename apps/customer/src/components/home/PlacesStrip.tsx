@@ -28,7 +28,7 @@ const PLACE_COVERS: Record<string, string> = {
   bhimtal: 'https://prayanaai.com/images/destination-galleries/uttarakhand/bhimtal-lake/gallery-1_google_places_36d9154d.jpg',
 };
 
-export function PlacesStrip() {
+export function PlacesStrip({ title = 'Adventure Hotspots', clean = false }: { title?: string; clean?: boolean } = {}) {
   const { themeColors, isDarkMode } = useTheme();
   const [places, setPlaces] = useState<Place[] | null>(null);
 
@@ -46,7 +46,7 @@ export function PlacesStrip() {
   return (
     <View style={styles.section}>
       <SectionHeader
-        title="Adventure Hotspots"
+        title={title}
         onSeeAll={() => router.push('/global-experiences' as any)}
       />
       <ScrollView
@@ -66,12 +66,12 @@ export function PlacesStrip() {
               style={styles.item}
             >
               <LinearGradient
-                colors={['#4AC0CC', '#FB923C', '#E61417']}
+                colors={clean ? (isDarkMode ? ['#2A3330', '#2A3330'] : ['#FFFFFF', '#FFFFFF']) : ['#4AC0CC', '#FB923C', '#E61417']}
                 start={{ x: 0, y: 1 }}
                 end={{ x: 1, y: 0 }}
-                style={styles.ring}
+                style={[styles.ring, clean && styles.ringClean]}
               >
-                <View style={[styles.gap, { backgroundColor: themeColors.background }]}>
+                <View style={[styles.gap, { backgroundColor: clean ? 'transparent' : themeColors.background }, clean && { padding: 0 }]}>
                   {photo ? (
                     <Image
                       source={{ uri: sizedImageUrl(photo, SIZE) }}
@@ -86,9 +86,11 @@ export function PlacesStrip() {
                 </View>
               </LinearGradient>
               <Text style={[styles.name, { color: themeColors.text }]} numberOfLines={1}>{p.city}</Text>
-              <Text style={[styles.count, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                {p.count} {p.count === 1 ? 'activity' : 'activities'}
-              </Text>
+              {!clean ? (
+                <Text style={[styles.count, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  {p.count} {p.count === 1 ? 'activity' : 'activities'}
+                </Text>
+              ) : null}
             </PressableScale>
           );
         })}
@@ -99,6 +101,7 @@ export function PlacesStrip() {
 
 const styles = StyleSheet.create({
   section: { paddingTop: 32 },
+  ringClean: { padding: 3, shadowColor: '#0F172A', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   row: { paddingHorizontal: SECTION_PAD, gap: 14 },
   item: { width: SIZE + 10, alignItems: 'center' },
   ring: { width: SIZE + 8, height: SIZE + 8, borderRadius: (SIZE + 8) / 2, padding: 2.5 },
