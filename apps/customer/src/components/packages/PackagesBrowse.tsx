@@ -2,7 +2,7 @@
 // destination photos, chips, and wide photo cards whose one dark button is
 // Book. Warm cream page by day, as on Monuments.
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -48,26 +48,39 @@ function photoOf(pkg: any, width: number) {
 
 /* ─── Header ─── */
 
+// A bright beach in the Andamans: one of a trip's own gallery photos, not a
+// card cover, so it never repeats a photo in the list below.
+const HERO_PHOTO = 'https://prayanaai.com/images/destination-galleries/havelock-island-india/havelock-island/gallery-10_google_places_3dccaea1.jpg';
+const SERIF = Platform.OS === 'ios' ? 'Georgia' : 'serif';
+
+/** Top of the holidays page: one big photo with the title over it, like Divya Darshana. */
 export function BrowseHeader({ subtitle, topInset, onBack, onGroupTours, onExpert }: {
   subtitle: string; topInset: number; onBack: () => void; onGroupTours: () => void; onExpert: () => void;
 }) {
-  const { isDarkMode, themeColors } = useTheme();
-  const c = browseColors(isDarkMode, themeColors);
   return (
-    <View style={[s.head, { paddingTop: topInset + 10 }]}>
-      <Pressable onPress={onBack} style={[s.round, { backgroundColor: c.card, borderColor: c.line }]} accessibilityRole="button" accessibilityLabel="Back" hitSlop={6}>
-        <Ionicons name="chevron-back" size={22} color={themeColors.text} />
-      </Pressable>
-      <View style={s.headText}>
-        <Text style={[s.headTitle, { color: themeColors.text }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7}>Holiday packages</Text>
-        <Text style={[s.headSub, { color: themeColors.textSecondary }]} numberOfLines={1}>{subtitle}</Text>
+    <View style={s.hero}>
+      <Image source={{ uri: sizedImageUrl(HERO_PHOTO, 800) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+      <LinearGradient colors={['rgba(15,23,42,0.5)', 'rgba(15,23,42,0.08)', 'rgba(15,23,42,0.82)']} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
+      <View style={[s.heroTop, { paddingTop: topInset + 8 }]}>
+        <Pressable onPress={onBack} style={s.heroBack} accessibilityRole="button" accessibilityLabel="Back" hitSlop={6}>
+          <Ionicons name="chevron-back" size={22} color="#111827" />
+        </Pressable>
+        <View style={{ flex: 1 }} />
+        <Pressable onPress={onExpert} style={[s.heroRound, { backgroundColor: '#16A34A', borderColor: '#16A34A' }]} accessibilityRole="button" accessibilityLabel="Talk to an expert on WhatsApp" hitSlop={4}>
+          <Ionicons name="logo-whatsapp" size={21} color="#fff" />
+        </Pressable>
+        <Pressable onPress={onGroupTours} style={s.heroPill} accessibilityRole="button" accessibilityLabel="Group tours" hitSlop={4}>
+          <Ionicons name="people-outline" size={16} color="#fff" />
+          <Text style={s.heroPillText}>Group tours</Text>
+        </Pressable>
       </View>
-      <Pressable onPress={onExpert} style={[s.round, { backgroundColor: '#16A34A', borderColor: '#16A34A' }]} accessibilityRole="button" accessibilityLabel="Talk to an expert on WhatsApp" hitSlop={4}>
-        <Ionicons name="logo-whatsapp" size={21} color="#fff" />
-      </Pressable>
-      <Pressable onPress={onGroupTours} style={[s.round, { backgroundColor: c.card, borderColor: c.line }]} accessibilityRole="button" accessibilityLabel="Group tours" hitSlop={6}>
-        <Ionicons name="people-outline" size={20} color={themeColors.text} />
-      </Pressable>
+      <View style={s.heroText}>
+        <View style={s.heroBadge}>
+          <View style={s.heroDot} />
+          <Text style={s.heroBadgeText} numberOfLines={1}>{subtitle}</Text>
+        </View>
+        <Text style={s.heroTitle}>Holidays,{'\n'}made easy</Text>
+      </View>
     </View>
   );
 }
@@ -322,6 +335,17 @@ export function PackageRow({ pkg, onPress, compareOn, onCompare, cover }: {
 }
 
 const s = StyleSheet.create({
+  hero: { height: 300, backgroundColor: '#0f172a', borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden', justifyContent: 'space-between' },
+  heroTop: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16 },
+  heroBack: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center' },
+  heroRound: { width: 42, height: 42, borderRadius: 21, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  heroPill: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 40, paddingHorizontal: 14, borderRadius: 20, backgroundColor: 'rgba(15,23,42,0.55)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)' },
+  heroPillText: { color: '#fff', fontSize: 13.5, fontFamily: fonts.bold },
+  heroText: { paddingHorizontal: 20, paddingBottom: 48, gap: 10 },
+  heroBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: 'rgba(15,23,42,0.55)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  heroDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: TEAL },
+  heroBadgeText: { color: '#E0F2F1', fontSize: 12, fontFamily: fonts.semibold },
+  heroTitle: { color: '#fff', fontSize: 31, lineHeight: 36, fontFamily: SERIF, fontWeight: '700' },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingBottom: 12 },
   round: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   headText: { flex: 1, minWidth: 0 },

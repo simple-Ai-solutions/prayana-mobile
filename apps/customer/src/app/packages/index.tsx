@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState, useRef } from 'react';
+import { StatusBar } from 'expo-status-bar';
 import {
   View,
   Text,
@@ -669,7 +670,8 @@ export default function PackagesScreen() {
         />
       </View>
 
-      {searchBox(false)}
+      {/* Search sits over the photo's bottom edge. */}
+      <View style={{ marginTop: -28 }}>{searchBox(false)}</View>
       {suggestBox('full')}
 
       <View style={styles.sortRow} onLayout={(e) => { segRowY.current = e.nativeEvent.layout.y; updateBar(lastY.current); }}>{sortChips}</View>
@@ -706,6 +708,8 @@ export default function PackagesScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: C.page }]}>
+      {/* White icons over the header photo; the theme's once the slim bar takes over. */}
+      <StatusBar style={browseTab !== 'departures' && !compact ? 'light' : isDarkMode ? 'light' : 'dark'} />
       {browseTab === 'departures' ? (
         <View style={{ flex: 1, paddingTop: insets.top }}>
           {departuresTop}
@@ -807,7 +811,8 @@ export default function PackagesScreen() {
       )}
 
       {/* Solid strip behind the clock and battery so the page never scrolls under them. */}
-      {browseTab !== 'departures' ? (
+      {/* Not while the header photo is on screen: it sits under the clock. */}
+      {browseTab !== 'departures' && compact ? (
         <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: C.page }} />
       ) : null}
       {compact && browseTab !== 'departures' ? (
