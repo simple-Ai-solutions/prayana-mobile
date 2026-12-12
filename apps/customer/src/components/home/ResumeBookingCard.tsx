@@ -4,13 +4,15 @@ import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useTheme } from '@prayana/shared-ui';
+import { useTheme, lightColors } from '@prayana/shared-ui';
 import { useResumeBooking, clearResumeBooking, resumePath } from '../../lib/resumeBooking';
 
-export function ResumeBookingCard() {
+/** `light`: always the light look, for pages that stay light in dark mode (Divya Darshana). */
+export function ResumeBookingCard({ light }: { light?: boolean } = {}) {
   const v = useResumeBooking();
   const router = useRouter();
-  const { themeColors } = useTheme();
+  const theme = useTheme();
+  const themeColors = light ? lightColors : theme.themeColors;
   if (!v) return null;
   const when = v.date
     ? new Date(`${v.date}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })

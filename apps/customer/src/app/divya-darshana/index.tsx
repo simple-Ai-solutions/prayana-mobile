@@ -210,7 +210,7 @@ export default function DivyaDarshanaScreen() {
         </View>
 
         {/* An unfinished checkout: one tap back to it (in-app only, never a message). */}
-        <ResumeBookingCard />
+        <ResumeBookingCard light />
 
         {/* ── Promises ── */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.promises}>
