@@ -20,8 +20,9 @@ import { fonts } from '@prayana/shared-ui';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import {
   DARSHANA_CIRCUITS, circuitHay, startCityOf, shortTitle, upcomingDepartures, seatNote, priceOf,
-  inclusionsOf, photosOf, inr, MONTH, type Departure, type PackagePerk,
+  inclusionsOf, photosOf, photoKey, inr, isGroupTour, nightsDays, MONTH, type Departure, type PackagePerk,
 } from '../../lib/darshana';
+import { YatraRow } from '../../components/divya-darshana/YatraRow';
 
 // ── Palette (warm ink, saffron, cream) ──
 const INK = '#2A1A12';
@@ -46,22 +47,7 @@ const PERK_ICON: Record<PackagePerk, keyof typeof Ionicons.glyphMap> = {
 
 const readList = (r: any): any[] =>
   Array.isArray(r?.data) ? r.data : Array.isArray(r?.data?.packages) ? r.data.packages : Array.isArray(r?.packages) ? r.packages : [];
-const isGroup = (p: any) => {
-  const t = (Array.isArray(p.tags) ? p.tags.join(',') : String(p.tags || '')).toLowerCase();
-  return t.includes('grouptour') || t.includes('fixeddeparture') || t.includes('group departure');
-};
-const nightsDays = (p: any) => {
-  const d = p.duration?.days;
-  const n = p.duration?.nights ?? (d ? d - 1 : 0);
-  return d ? `${n}N · ${d}D` : '';
-};
-const fromPrice = (p: any): number | undefined => {
-  const deps = upcomingDepartures(p);
-  const prices = deps.map((d) => priceOf(d, p)).filter((n): n is number => typeof n === 'number' && n > 0);
-  if (prices.length) return Math.min(...prices);
-  const base = p.pricing?.startingFrom || p.variants?.[0]?.pricing?.basePrice;
-  return base > 0 ? base : undefined;
-};
+const isGroup = isGroupTour;
 const img = (u?: string) => (u ? normalizeImageUrl(u) : undefined);
 const openPkg = (p: { _id: string }) => router.push(`/packages/${encodeURIComponent(p._id)}?from=darshana` as any);
 
@@ -123,7 +109,7 @@ export default function DivyaDarshanaScreen() {
   const { hero, tiles, cardPhoto } = useMemo(() => {
     const used = new Set<string>();
     const take = (list: any[]) => {
-      for (const p of list) for (const u of photosOf(p)) if (!used.has(u)) { used.add(u); return u; }
+      for (const p of list) for (const u of photosOf(p)) if (!used.has(photoKey(u))) { used.add(photoKey(u)); return u; }
       return undefined;
     };
     // The header first: dawn on the Kashi ghats, else any ghat, else a Kashi yatra's photo.
@@ -131,7 +117,7 @@ export default function DivyaDarshanaScreen() {
     const heroPick = [/subah-e-banaras/i, /assi-ghat/i, /ghat/i].map((re) => all.find((u) => re.test(u))).find(Boolean);
     const kashi = pkgs.filter((p) => /varanasi|kashi/i.test(circuitHay(p)));
     const hero = heroPick || take(kashi);
-    if (hero) used.add(hero);
+    if (hero) used.add(photoKey(hero));
     const cardPhoto: Record<string, string | undefined> = {};
     [...groups.slice(0, 12), ...more].forEach((p) => { cardPhoto[p._id] = take([p]); });
     const tiles = DARSHANA_CIRCUITS
@@ -292,23 +278,7 @@ export default function DivyaDarshanaScreen() {
                 </View>
                 <Text style={s.sub}>Your own dates, with or without a group.</Text>
                 <View style={{ gap: 10, paddingHorizontal: 20 }}>
-                  {more.map((p) => {
-                    const price = fromPrice(p);
-                    const photo = cardPhoto[p._id];
-                    return (
-                      <Pressable key={p._id} onPress={() => openPkg(p)} style={({ pressed }) => [s.row, { opacity: pressed ? 0.92 : 1 }]} accessibilityRole="button">
-                        <View style={s.rowImg}>
-                          {photo ? <Image source={{ uri: img(photo) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" /> : null}
-                        </View>
-                        <View style={{ flex: 1, gap: 3 }}>
-                          <Text style={s.rowTitle} numberOfLines={2}>{shortTitle(p.title)}</Text>
-                          <Text style={s.rowMeta} numberOfLines={1}>{[nightsDays(p), p.primaryDestination].filter(Boolean).join(' · ')}</Text>
-                          {price ? <Text style={s.rowPrice}>from {inr(price)}<Text style={s.rowPer}> / person</Text></Text> : null}
-                        </View>
-                        <Ionicons name="chevron-forward" size={18} color={MUTED} />
-                      </Pressable>
-                    );
-                  })}
+                  {more.map((p) => <YatraRow key={p._id} pkg={p} photo={cardPhoto[p._id]} onPress={() => openPkg(p)} />)}
                 </View>
               </>
             ) : null}
@@ -502,13 +472,6 @@ const s = StyleSheet.create({
   reserve: { height: 46, paddingHorizontal: 22, borderRadius: 14, backgroundColor: SAFFRON, justifyContent: 'center' },
   reserveText: { color: '#fff', fontSize: 15.5, fontFamily: fonts.extrabold },
 
-  // More yatras rows
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 18, padding: 10, borderWidth: 1, borderColor: SAND },
-  rowImg: { width: 72, height: 72, borderRadius: 14, overflow: 'hidden', backgroundColor: SAND },
-  rowTitle: { fontSize: 14.5, lineHeight: 19, color: INK, fontFamily: fonts.bold },
-  rowMeta: { fontSize: 12, color: MUTED, fontFamily: fonts.medium },
-  rowPrice: { fontSize: 14, color: INK, fontFamily: fonts.extrabold },
-  rowPer: { fontSize: 12, color: MUTED, fontFamily: fonts.medium },
 
   empty: { alignItems: 'center', gap: 10, padding: 32 },
   emptyText: { fontSize: 14, color: MUTED, textAlign: 'center', fontFamily: fonts.medium },
