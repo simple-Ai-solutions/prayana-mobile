@@ -15,13 +15,14 @@ import { useTheme, colors, fontSize, fontWeight, spacing, borderRadius, shadow }
 import { fetchUserProfile } from '@prayana/shared-services';
 import { goBack } from '../../lib/goBack';
 
+// The real VIP perks — the same list the /vip page sells (app/vip/index.tsx).
 const BENEFITS = [
+  { icon: 'pricetag-outline', text: '12% off every booking', color: '#f59e0b' },
+  { icon: 'infinite-outline', text: 'Unlimited AI Quick Itineraries with Isha', color: '#f97316' },
+  { icon: 'wallet-outline', text: '+500 Planner Credits up-front', color: '#8b5cf6' },
+  { icon: 'trending-up-outline', text: '5 Travel Credits per ₹100 spent', color: '#059669' },
   { icon: 'headset-outline', text: 'Priority customer support', color: '#2EC4B6' },
-  { icon: 'pricetag-outline', text: 'Exclusive deals and discounts up to 30%', color: '#f59e0b' },
-  { icon: 'close-circle-outline', text: 'Free cancellations up to 24 hours', color: '#ef4444' },
-  { icon: 'star-outline', text: 'Earn 2× points on all bookings', color: '#8b5cf6' },
-  { icon: 'airplane-outline', text: 'Access to airport lounge passes', color: '#0ea5e9' },
-  { icon: 'sparkles-outline', text: 'Unlimited AI trip planning with Isha', color: '#f97316' },
+  { icon: 'flash-outline', text: 'Priority AI generation', color: '#0ea5e9' },
 ];
 
 const POINT_ACTIONS = [
@@ -170,7 +171,7 @@ export default function MembershipScreen() {
 
         {/* Benefits */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Premium Benefits</Text>
+          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>VIP benefits</Text>
           <View style={[styles.benefitsList, { backgroundColor: themeColors.card }, shadow.sm]}>
             {BENEFITS.map((benefit, idx) => (
               <View

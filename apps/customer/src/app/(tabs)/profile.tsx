@@ -29,7 +29,9 @@ import {
 } from '@prayana/shared-ui';
 import { useAuth } from '@prayana/shared-hooks';
 import { useAppStore } from '@prayana/shared-stores';
-import { fetchUserProfile, createTripAPI, membershipAPI, favoritesAPI } from '@prayana/shared-services';
+import { fetchUserProfile, createTripAPI, membershipAPI, favoritesAPI, bookingAPI, holidayPackagesAPI, referralAPI } from '@prayana/shared-services';
+import { AppearanceRow, CompleteProfileCard, MenuGroup, NextTripCard, ReferCard, WalletRow, pickNextTrip, type NextTrip } from '../../components/profile/ProfileExtras';
+import { useSavedActivities, loadSaved } from '../../lib/savedActivities';
 import { ProfileHero } from '../../components/profile/ProfileHero';
 import Toast from 'react-native-toast-message';
 import { clearTickets } from '../../lib/ticketCache';
@@ -195,6 +197,12 @@ export default function ProfileScreen() {
   const [backendName, setBackendName] = useState('');
   const [backendEmail, setBackendEmail] = useState('');
   const [loggingOut, setLoggingOut] = useState(false);
+  const [nextTrip, setNextTrip] = useState<NextTrip | null>(null);
+  const [wallet, setWallet] = useState({ travel: 0, isha: 0 });
+  const [hasPrefs, setHasPrefs] = useState(true);
+  const [refer, setRefer] = useState<{ code: string; reward: number; message: string } | null>(null);
+  const wishlistCount = useSavedActivities((st) => st.ids.length);
+  useEffect(() => { loadSaved(); }, []);
 
   // ============================================================
   // FETCH USER STATS
@@ -216,6 +224,21 @@ export default function ProfileScreen() {
         membershipAPI.getStatus().catch(() => null),
         favoritesAPI.getFavorites().catch(() => null),
       ]);
+      // Side cards load on their own so a slow one never holds the top card.
+      Promise.all([
+        bookingAPI.getMyBookings().catch(() => null),
+        holidayPackagesAPI.getMyBookings().catch(() => null),
+      ]).then(([a, b]: any[]) => {
+        const acts = Array.isArray(a?.data) ? a.data : [];
+        const pkgs = Array.isArray(b?.data) ? b.data : [];
+        setNextTrip(pickNextTrip(acts, pkgs));
+      });
+      referralAPI.getMe().then((r: any) => {
+        const d = r?.data;
+        if (r?.success && d?.referralCode) {
+          setRefer({ code: d.referralCode, reward: Number(d.rewards?.bookingReferrer?.travel) || 0, message: d.shareMessage || d.shareUrl || d.referralCode });
+        }
+      }).catch(() => {});
       const vip = vipRes?.data || vipRes || {};
       const planned = Array.isArray(tripsRes?.data) ? tripsRes.data.length : Array.isArray(tripsRes) ? tripsRes.length : 0;
       const profile = res?.data?.profile || res?.data;
@@ -224,6 +247,8 @@ export default function ProfileScreen() {
         // edit-profile shows here on return (Firebase displayName isn't updated).
         if (profile.name) setBackendName(profile.name);
         if (profile.email) setBackendEmail(profile.email);
+        setWallet({ travel: profile.membership?.credits?.balance ?? 0, isha: profile.aiCredits?.balance ?? 0 });
+        setHasPrefs(!!(profile.preferences?.interests?.length || profile.preferences?.travelStyle));
         setStats({
           totalTrips: Math.max(profile.travelStats?.tripsCompleted ?? 0, planned),
           totalBookings: profile.membership?.bookingStats?.completedCount ?? 0,
@@ -554,6 +579,7 @@ export default function ProfileScreen() {
   // No email on file reads like an error inside the card; offer to add one.
   const displayEmail = backendEmail || user?.email || null;
   const displayPhoto = user?.photoURL || undefined;
+  const isGuest = !user?.uid || user.uid === 'guest-user';
   const initials = displayName
     .split(' ')
     .map((n: string) => n[0])
@@ -598,7 +624,7 @@ export default function ProfileScreen() {
             cities: stats.cities,
             daysPlanned: stats.daysPlanned,
             coins: stats.loyaltyPoints,
-            saved: stats.saved,
+            saved: stats.saved == null ? wishlistCount : stats.saved + wishlistCount,
             isVip: stats.isVip,
             vipDaysLeft: stats.vipDaysLeft,
           }}
@@ -606,119 +632,69 @@ export default function ProfileScreen() {
           onLevel={() => handleMenuPress({ route: '/profile/membership' } as any)}
           onVip={() => router.push('/vip' as any)}
           onBookings={() => router.push('/bookings' as any)}
-          onSaved={() => handleMenuPress({ route: '/profile/favorites' } as any)}
+          onSaved={() => router.push('/wishlist' as any)}
           onCoins={() => handleMenuPress({ route: '/profile/membership' } as any)}
         />
         <View style={{ height: 6 }} />
 
-        {/* ====== SHORTCUTS ====== */}
-        <View style={styles.quickGrid}>
-          {quickItems.map((item) => (
-            <TouchableOpacity
-              key={item.label}
-              style={[styles.quickTile, { backgroundColor: themeColors.card }]}
-              onPress={() => handleMenuPress(item)}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-            >
-              <View style={[styles.quickIcon, { backgroundColor: `${item.iconColor || colors.primary[500]}${isDarkMode ? '26' : '1A'}` }]}>
-                <Ionicons name={item.icon} size={22} color={item.iconColor || colors.primary[500]} />
-              </View>
-              <Text style={[styles.quickLabel, { color: themeColors.text }]} numberOfLines={2}>
-                {item.label.replace(/^My /, '').replace(' & Rewards', '')}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-
-        {/* ====== DARK MODE TOGGLE ====== */}
-        <View style={styles.menuSection}>
-          <Text style={[styles.menuSectionTitle, { color: themeColors.textSecondary }]}>
-            Appearance
-          </Text>
-          <Card style={[styles.menuCard, { backgroundColor: themeColors.card }]}>
-            <View style={styles.menuItem}>
-              <View style={styles.menuItemLeft}>
-                <View
-                  style={[
-                    styles.menuIconContainer,
-                    { backgroundColor: isDarkMode ? '#1e1b4b' : '#eef2ff' },
-                  ]}
-                >
-                  <Ionicons
-                    name={isDarkMode ? 'moon' : 'sunny-outline'}
-                    size={20}
-                    color={isDarkMode ? '#a5b4fc' : '#6366f1'}
-                  />
-                </View>
-                <View style={styles.menuTextContainer}>
-                  <Text style={[styles.menuLabel, { color: themeColors.text }]}>
-                    Dark Mode
-                  </Text>
-                  <Text style={[styles.menuSubtitle, { color: themeColors.textSecondary }]}>
-                    {isDarkMode ? 'On' : 'Off'}
-                  </Text>
-                </View>
-              </View>
-              <Switch
-                value={isDarkMode}
-                onValueChange={toggleTheme}
-                trackColor={{ false: '#d4d4d4', true: colors.primary[500] }}
-                thumbColor={isDarkMode ? '#ffffff' : '#fafafa'}
-                ios_backgroundColor="#d4d4d4"
+        {/* ====== NEXT TRIP, WALLET, TO-DO, INVITE ====== */}
+        {!isGuest && (
+          <View style={styles.blocks}>
+            {nextTrip && <NextTripCard trip={nextTrip} onPress={() => router.push(nextTrip.route as any)} />}
+            <WalletRow
+              travelCredits={wallet.travel}
+              ishaCredits={wallet.isha}
+              onTravel={() => handleMenuPress({ route: '/profile/membership' } as any)}
+              onIsha={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'profile' } } as any)}
+            />
+            {!loading && (
+              <CompleteProfileCard
+                todos={[
+                  { key: 'email', label: 'Add your email', done: !!displayEmail, onPress: () => router.push('/settings/edit-profile' as any) },
+                  { key: 'phone', label: 'Add your phone number', done: !!(stats.phone || (user as any)?.phoneNumber), onPress: () => router.push('/settings/edit-profile' as any) },
+                  { key: 'prefs', label: 'Tell us how you like to travel', done: hasPrefs, onPress: () => handleMenuPress({ route: '/profile/travel-preferences' } as any) },
+                ]}
               />
-            </View>
-          </Card>
-        </View>
-
-        {/* ====== MENU SECTIONS ====== */}
-        {menuSections.map((section, sectionIndex) => (
-          <View key={section.title} style={styles.menuSection}>
-            <Text style={[styles.menuSectionTitle, { color: themeColors.textSecondary }]}>{section.title}</Text>
-            <Card style={[styles.menuCard, { backgroundColor: themeColors.card }]}>
-              {section.items.map((item, itemIndex) => (
-                <MenuItemRow
-                  key={item.label}
-                  item={item}
-                  isLast={itemIndex === section.items.length - 1}
-                  onPress={() => handleMenuPress(item)}
-                />
-              ))}
-            </Card>
+            )}
+            {refer && <ReferCard code={refer.code} reward={refer.reward} message={refer.message} onMore={() => handleMenuPress({ route: '/profile/refer' } as any)} />}
           </View>
-        ))}
+        )}
 
-        {/* ====== AI ASSISTANT QUICK ACTION ====== */}
-        <View style={styles.aiSection}>
-          <TouchableOpacity
-            style={[styles.aiCard, shadow.md]}
-            onPress={() => router.push('/chat' as any)}
-            activeOpacity={0.85}
-          >
-            <LinearGradient
-              colors={[colors.primary[500], colors.primary[600]]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 0 }}
-              style={styles.aiCardGradient}
-            >
-              <View style={styles.aiCardContent}>
-                <View style={styles.aiIconContainer}>
-                  <Ionicons name="chatbubbles" size={28} color="#ffffff" />
-                </View>
-                <View style={styles.aiTextContainer}>
-                  <Text style={styles.aiTitle}>AI Travel Assistant</Text>
-                  <Text style={styles.aiSubtitle}>
-                    Ask anything about your travels
-                  </Text>
-                </View>
-                <Ionicons
-                  name="arrow-forward-circle"
-                  size={28}
-                  color="rgba(255,255,255,0.8)"
-                />
-              </View>
-            </LinearGradient>
-          </TouchableOpacity>
+        {/* ====== ONE SHORT MENU ====== */}
+        <View style={styles.blocks}>
+          <MenuGroup
+            title="My travel"
+            rows={[
+              { label: 'Bookings', icon: 'receipt-outline', sub: 'Activities, eSIMs and holidays', onPress: () => router.push('/bookings' as any) },
+              { label: 'Trips', icon: 'map-outline', sub: 'Plans you made with Isha', onPress: () => router.push('/(tabs)/trips' as any) },
+              { label: 'Saved activities', icon: 'bookmark-outline', onPress: () => router.push('/wishlist' as any) },
+              { label: 'Saved places', icon: 'heart-outline', onPress: () => handleMenuPress({ route: '/profile/favorites' } as any) },
+              { label: 'Expenses', icon: 'wallet-outline', sub: 'Split & settle trip costs with friends', onPress: () => router.push('/my-expenses' as any) },
+              { label: 'Community', icon: 'people-outline', onPress: () => router.push('/community' as any) },
+            ]}
+          />
+          <MenuGroup
+            title="Account"
+            rows={[
+              { label: 'Edit profile', icon: 'person-outline', onPress: () => router.push('/settings/edit-profile' as any) },
+              { label: 'Membership & rewards', icon: 'ribbon-outline', sub: `${stats.tier} Member`, onPress: () => handleMenuPress({ route: '/profile/membership' } as any) },
+              { label: 'Travel preferences', icon: 'options-outline', onPress: () => handleMenuPress({ route: '/profile/travel-preferences' } as any) },
+              { label: 'Notifications', icon: 'notifications-outline', onPress: () => router.push('/settings/notifications' as any) },
+              { label: 'Country & currency', icon: 'globe-outline', sub: `${userPreferences.countryName} (${userPreferences.currencySymbol}${userPreferences.currency})`, onPress: () => router.push('/settings/country' as any) },
+              { label: 'Saved payment methods', icon: 'card-outline', onPress: () => handleMenuPress({ route: '/profile/payment-methods' } as any) },
+              { label: 'Identity vault', icon: 'lock-closed-outline', sub: 'Passport, Aadhaar, PAN — encrypted', onPress: () => handleMenuPress({ route: '/profile/identity' } as any) },
+              { label: 'Privacy choices', icon: 'shield-checkmark-outline', onPress: () => router.push('/settings/privacy' as any) },
+            ]}
+          />
+          <MenuGroup
+            title="Help"
+            rows={[
+              { label: 'Help & support', icon: 'help-circle-outline', onPress: () => router.push('/support' as any) },
+              { label: 'Send feedback', icon: 'chatbubble-ellipses-outline', onPress: () => handleMenuPress({ route: '/profile/feedback' } as any) },
+              { label: 'About Prayana', icon: 'information-circle-outline', sub: 'Legal, careers and more', onPress: () => router.push('/about' as any) },
+            ]}
+          />
+          <AppearanceRow />
         </View>
 
         {/* ====== SIGN IN / SIGN OUT BUTTON ====== */}
@@ -743,21 +719,9 @@ export default function ProfileScreen() {
               </Text>
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity
-              style={[styles.signOutButton, isDarkMode && { backgroundColor: '#1c1017', borderColor: '#4a1c1c' }]}
-              onPress={handleSignOut}
-              activeOpacity={0.7}
-              disabled={loggingOut}
-            >
-              {loggingOut ? (
-                <ActivityIndicator size="small" color="#ef4444" />
-              ) : (
-                <Ionicons name="log-out-outline" size={20} color="#ef4444" />
-              )}
-              <Text style={styles.signOutText}>
-                {loggingOut ? 'Signing out...' : 'Sign Out'}
-              </Text>
-            </TouchableOpacity>
+            <MenuGroup
+              rows={[{ label: loggingOut ? 'Signing out…' : 'Sign out', icon: 'log-out-outline', danger: true, onPress: loggingOut ? () => {} : handleSignOut }]}
+            />
           )}
         </View>
 
@@ -804,6 +768,7 @@ const styles = StyleSheet.create({
   },
 
   // --- Profile Card ---
+  blocks: { paddingHorizontal: 16, gap: 14, marginTop: 14 },
   profileCardWrapper: {
     marginHorizontal: spacing.xl,
     marginBottom: spacing.lg,
@@ -1050,7 +1015,7 @@ const styles = StyleSheet.create({
 
   // --- Sign Out ---
   signOutSection: {
-    marginHorizontal: spacing.xl,
+    marginHorizontal: 16, marginTop: 14,
     marginBottom: spacing.lg,
   },
   signOutButton: {
