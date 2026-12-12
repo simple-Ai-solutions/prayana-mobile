@@ -82,10 +82,11 @@ function Confetti() {
 // ── Calendar link ────────────────────────────────────────────────────────────
 // A Google Calendar "add event" link works on every phone without asking for
 // calendar permission; it opens prefilled and the user taps Save.
-function calendarUrl(title: string, date: Date, place?: string, ref?: string | null) {
+function calendarUrl(title: string, date: Date, place?: string, ref?: string | null, last?: Date | null) {
   const ymd = (d: Date) =>
     `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  const end = new Date(date);
+  // All-day event: the end is exclusive, so the day after the trip's last day.
+  const end = new Date(last && last > date ? last : date);
   end.setDate(end.getDate() + 1);
   const p = new URLSearchParams({
     action: 'TEMPLATE',
@@ -98,7 +99,8 @@ function calendarUrl(title: string, date: Date, place?: string, ref?: string | n
 }
 
 export function BookingSuccess({
-  title, image, place, date, dateLabel, timeLabel, guestsLabel, totalLabel, bookingRef, instant, payAtVenue, dueLabel,
+  title, image, place, date, endDate, dateLabel, timeLabel, guestsLabel, totalLabel, bookingRef, instant, payAtVenue, dueLabel,
+  steps, shareLabel = 'Share with friends', shareIntro,
   onViewBookings, onBackToActivity, backLabel = 'Back to activity',
 }: {
   title: string;
@@ -114,6 +116,13 @@ export function BookingSuccess({
   payAtVenue?: boolean;
   /** What's still to pay, for a trip paid in instalments: "₹15,000 left to pay by 17 Dec". */
   dueLabel?: string | null;
+  /** Last day of a multi-day trip, so the calendar entry spans it. */
+  endDate?: Date | null;
+  /** "What happens next", in order. The first is shown done. */
+  steps?: { icon: any; title: string; sub?: string }[];
+  shareLabel?: string;
+  /** First line of the shared message, e.g. "We're going on a yatra! 🙏". */
+  shareIntro?: string;
   onViewBookings: () => void;
   onBackToActivity: () => void;
   /** The secondary link; packages say "Back to package". */
@@ -140,17 +149,21 @@ export function BookingSuccess({
 
   const share = () => {
     const lines = [
-      `I'm going on ${title}! 🎉`,
+      shareIntro || `I'm going on ${title}! 🎉`,
+      shareIntro ? `*${title}*` : null,
       `📅 ${dateLabel}${timeLabel ? ` · ${timeLabel}` : ''}`,
       place ? `📍 ${place}` : null,
       bookingRef ? `Booking ${bookingRef}` : null,
       'Booked on Prayana AI',
     ].filter(Boolean);
-    Share.share({ message: lines.join('\n') }).catch(() => {});
+    const message = lines.join('\n');
+    // WhatsApp first (it's where family plans are shared), the share sheet if it isn't installed.
+    const wa = `whatsapp://send?text=${encodeURIComponent(message)}`;
+    Linking.openURL(wa).catch(() => Share.share({ message }).catch(() => {}));
   };
 
   const addToCalendar = () => {
-    Linking.openURL(calendarUrl(title, date, place, bookingRef)).catch(() => {
+    Linking.openURL(calendarUrl(title, date, place, bookingRef, endDate)).catch(() => {
       Toast.show({ type: 'error', text1: "Couldn't open the calendar" });
     });
   };
@@ -239,7 +252,29 @@ export function BookingSuccess({
         </View>
       </Animated.View>
 
-      {!!dueLabel && (
+      {steps?.length ? (
+        <View style={[styles.steps, { backgroundColor: ticketBg, borderColor: isDarkMode ? 'rgba(255,255,255,0.08)' : 'rgba(17,24,39,0.06)' }]}>
+          <Text style={[styles.refLabel, { color: themeColors.textTertiary, marginBottom: 10 }]}>WHAT HAPPENS NEXT</Text>
+          {steps.map((st, i) => {
+            const done = i === 0;
+            const last = i === steps.length - 1;
+            return (
+              <View key={i} style={styles.stepRow}>
+                <View style={styles.stepRail}>
+                  <View style={[styles.stepDot, done ? styles.stepDotDone : { borderColor: isDarkMode ? '#374151' : '#E7E5E4', backgroundColor: ticketBg }]}>
+                    <Ionicons name={done ? 'checkmark' : st.icon} size={14} color={done ? '#fff' : ORANGE} />
+                  </View>
+                  {!last && <View style={[styles.stepLine, { backgroundColor: isDarkMode ? '#374151' : '#E7E5E4' }]} />}
+                </View>
+                <View style={{ flex: 1, paddingBottom: last ? 0 : 14 }}>
+                  <Text style={[styles.stepTitle, { color: themeColors.text }]}>{st.title}</Text>
+                  {!!st.sub && <Text style={[styles.stepSub, { color: themeColors.textSecondary }]}>{st.sub}</Text>}
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ) : !!dueLabel && (
         <Text style={[styles.note, { color: themeColors.textSecondary }]}>
           {dueLabel}. You can pay it from My Bookings.
         </Text>
@@ -253,7 +288,7 @@ export function BookingSuccess({
 
       {/* ── What next ── */}
       <View style={styles.quick}>
-        <QuickAction icon="share-social-outline" label="Share with friends" onPress={share} />
+        <QuickAction icon={shareLabel.includes('family') ? 'logo-whatsapp' : 'share-social-outline'} label={shareLabel} onPress={share} />
         <QuickAction icon="calendar-outline" label="Add to calendar" onPress={addToCalendar} />
       </View>
 
@@ -339,6 +374,14 @@ const styles = StyleSheet.create({
   total: { fontSize: 20, fontWeight: '800', marginTop: 2, letterSpacing: -0.4 },
 
   note: { fontSize: 13, textAlign: 'center', marginTop: 14 },
+  steps: { width: '100%', borderRadius: 18, borderWidth: 1, padding: 16, marginTop: 16 },
+  stepRow: { flexDirection: 'row', gap: 12 },
+  stepRail: { alignItems: 'center', width: 28 },
+  stepDot: { width: 28, height: 28, borderRadius: 14, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center' },
+  stepDotDone: { backgroundColor: '#16A34A', borderColor: '#16A34A' },
+  stepLine: { width: 2, flex: 1, marginVertical: 3, borderRadius: 1 },
+  stepTitle: { fontSize: 14.5, fontWeight: '700', marginTop: 4 },
+  stepSub: { fontSize: 12.5, marginTop: 2, lineHeight: 17 },
   quick: { flexDirection: 'row', gap: 10, width: '100%', marginTop: 20 },
   quickBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 13, borderRadius: 14 },
   quickText: { fontSize: 13.5, fontWeight: '700' },

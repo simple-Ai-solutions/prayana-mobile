@@ -23,6 +23,9 @@ import {
   inclusionsOf, photosOf, photoKey, isWeakCover, inr, isGroupTour, nightsDays, MONTH, type Departure, type PackagePerk,
 } from '../../lib/darshana';
 import { YatraRow } from '../../components/divya-darshana/YatraRow';
+import { indiaDay } from '../../lib/packageTrip';
+import { ResumeBookingCard } from '../../components/home/ResumeBookingCard';
+import { useRequireAuth } from '../../lib/useRequireAuth';
 
 // ── Palette (warm ink, saffron, cream) ──
 const INK = '#2A1A12';
@@ -206,6 +209,9 @@ export default function DivyaDarshanaScreen() {
           </View>
         </View>
 
+        {/* An unfinished checkout: one tap back to it (in-app only, never a message). */}
+        <ResumeBookingCard />
+
         {/* ── Promises ── */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.promises}>
           {PROMISES.map((p) => (
@@ -334,6 +340,15 @@ function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
   const perks = inclusionsOf(pkg).slice(0, 3);
   const rating = pkg.rating?.count > 0 ? pkg.rating.average : null;
   const SHOW = 3; // three dates and "+N" fit one row on a phone
+  const requireAuth = useRequireAuth();
+  // Reserve goes straight to checkout with this date already picked: the card
+  // has shown the date and its price, so the customer just confirms travellers.
+  const reserve = () => {
+    if (!dep) return openPkg(pkg);
+    const path = `/packages/checkout/${encodeURIComponent(pkg._id)}?date=${indiaDay(dep.startDate)}&adults=1`;
+    if (!requireAuth({ reason: 'Sign in to reserve this yatra. Your booking and payments are saved to your account.', redirectAfter: path })) return;
+    router.push(path as any);
+  };
   const day = (d: Departure) => { const t = new Date(d.startDate); return `${t.getDate()} ${MONTH[t.getMonth()]}`; };
 
   return (
@@ -394,7 +409,7 @@ function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
           {price ? <Text style={s.price}>{inr(price)}</Text> : null}
           <Text style={s.per}>per person{dep ? ` · ${day(dep)}` : ''}</Text>
         </View>
-        <Pressable onPress={() => openPkg(pkg)} style={({ pressed }) => [s.reserve, { opacity: pressed ? 0.88 : 1 }]} accessibilityRole="button">
+        <Pressable onPress={reserve} style={({ pressed }) => [s.reserve, { opacity: pressed ? 0.88 : 1 }]} accessibilityRole="button" accessibilityLabel={dep ? `Reserve ${shortTitle(pkg.title)} on ${day(dep)}` : 'Reserve'}>
           <Text style={s.reserveText}>Reserve</Text>
         </Pressable>
       </View>

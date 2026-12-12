@@ -45,7 +45,7 @@ import { phoneChange } from '../../../lib/phoneInput';
 import { openInApp, SITE_URL } from '../../../lib/openInApp';
 import { isPlaceholderName } from '../../../lib/userName';
 import {
-  isSellableDeparture, seatsLeft, gstRate, loadSavedTravellers, rememberTravellers, ageNow, PLATFORM_FEE,
+  isSellableDeparture, seatsLeft, gstRate, loadSavedTravellers, rememberTravellers, ageNow, PLATFORM_FEE, indiaDay, loadSavedEmail, rememberEmail,
   type SavedPerson,
 } from '../../../lib/packageTrip';
 import { isGuest } from '../../../lib/guestSession';
@@ -59,6 +59,7 @@ import { CheckoutBar } from '../../../components/booking/CheckoutBar';
 import { bookColors } from '../../../lib/bookButton';
 import { Image } from 'expo-image';
 import { pkgImage } from '../../../components/packages/HolidayCards';
+import { photosOf, isWeakCover } from '../../../lib/darshana';
 
 
 // Docs the server requires the customer to accept before a package booking
@@ -122,19 +123,6 @@ const toLocalISODate = (d: Date) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // "2026-10-03T00:00:00.000Z" -> "Sat, 3 Oct 2026"
-/**
- * A departure's day in India. Operators enter "15 Dec" and it is stored as
- * midnight India time in UTC ("2026-12-14T18:30:00Z"), so cutting the string
- * at the "T" gave 14 Dec: the chip, the bar and the booking all said a day
- * early. The server and the web read these as India days too.
- */
-const indiaDay = (iso?: string | null): string => {
-  if (!iso) return '';
-  const t = Date.parse(iso);
-  if (Number.isNaN(t)) return String(iso).slice(0, 10);
-  return new Date(t + 330 * 60000).toISOString().slice(0, 10);
-};
-
 const fmtDepDate = (iso: string) => {
   // A plain day ("2026-12-15") is that calendar day wherever the phone is;
   // new Date() would read it as UTC midnight and show the 14th west of UTC.
@@ -291,6 +279,30 @@ export default function PackageCheckoutScreen() {
       })
       .sort((a, b) => +new Date(a.startDate) - +new Date(b.startDate));
   }, [pkg]);
+
+  // Per-person rate of a departure for the chosen stay (its own override, else
+  // the stay's base). Shown under the date chips only when dates differ.
+  const depPrice = (d: any): number | null => {
+    const prices = d?.variantOverrides?.prices || {};
+    const own = (variantName && prices[variantName]) || Object.values(prices)[0];
+    const n = Number((own as any)?.pricePerPerson);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  const depPrices = bookableDepartures.map(depPrice).filter((n): n is number => n != null);
+  const minDepPrice = depPrices.length ? Math.min(...depPrices) : null;
+  const pricesVary = new Set(depPrices).size > 1;
+
+  // The header photo: the package's cover unless it's a dull one, then its
+  // first bright photo (the same pool the yatra cards draw from).
+  const headerImg = useMemo(() => {
+    if (!pkg) return undefined;
+    const cover = pkgImage(pkg);
+    if (cover && !isWeakCover(cover)) return cover;
+    const bright = photosOf(pkg).find((u) => !isWeakCover(u));
+    return bright ? normalizeImageUrl(bright) : cover;
+  }, [pkg]);
+  const dateRowRef = useRef<ScrollView>(null);
+  const dateScrolled = useRef(false);
 
   const selectedDeparture = useMemo(
     () => bookableDepartures.find((d) => indiaDay(d.startDate) === startDate) || null,
@@ -460,7 +472,11 @@ export default function PackageCheckoutScreen() {
         if (p.phone) { setPhone((cur) => cur || String(p.phone)); filled = true; }
         if (filled) setFromAccount(true);
       })
-      .catch(() => {});
+      .catch(() => {})
+      // No email on the account: the one typed at the last checkout.
+      .finally(() => {
+        loadSavedEmail().then((e) => { if (alive && e) setEmail((cur) => cur || e); });
+      });
     return () => { alive = false; };
   }, [user?.uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -842,6 +858,7 @@ export default function PackageCheckoutScreen() {
           { age: Number(guestList[0]?.age) || 0, gender: guestList[0]?.gender || '' },
           guestList.slice(1).map((g) => ({ name: g.name, age: Number(g.age) || 0, gender: g.gender })),
         ).catch(() => {});
+        rememberEmail(email);
         setBookingId(currentBookingId);
         setBookingRef(createRes.data.bookingReference || null);
       }
@@ -941,13 +958,13 @@ export default function PackageCheckoutScreen() {
     saveResumeBooking({
       packageId: pkg._id,
       title: pkg.title,
-      image: pkgImage(pkg),
+      image: headerImg || pkgImage(pkg),
       variant: v?._id || v?.name,
       variantLabel: (pkg.variants || []).length > 1 ? v?.displayName || v?.name : undefined,
       adults,
       date: startDate || undefined,
     });
-  }, [pkg, variantId, variantName, adults, startDate, confirmed]);
+  }, [pkg, variantId, variantName, adults, startDate, confirmed, headerImg]);
 
   // Booking needs an account: the booking, its payments and reminders are
   // tied to it, and its phone/email fill in the contact step. A deep link or
@@ -1006,7 +1023,7 @@ export default function PackageCheckoutScreen() {
     return (
       <BookingSuccess
         title={pkg.title}
-        image={cover ? normalizeImageUrl(typeof cover === 'string' ? cover : (cover as any).url) : null}
+        image={headerImg || (cover ? normalizeImageUrl(typeof cover === 'string' ? cover : (cover as any).url) : null)}
         place={(pkg as any).destination || undefined}
         date={start}
         dateLabel={startDate ? `${fmtDepDate(startDate)}${endDate ? ` → ${fmtDepDate(endDate)}` : ''}` : 'Dates to confirm'}
@@ -1016,6 +1033,16 @@ export default function PackageCheckoutScreen() {
         dueLabel={paidInfo && paidInfo.balance > 0
           ? `₹${Math.round(paidInfo.balance).toLocaleString('en-IN')} left to pay${paidInfo.dueBy ? ` by ${fmtDepDate(String(paidInfo.dueBy))}` : ' before the trip'}`
           : null}
+        endDate={endDate ? new Date(`${endDate}T00:00:00`) : null}
+        steps={[
+          { icon: 'checkmark', title: 'Booked — payment received', sub: bookingRef ? `Reference ${bookingRef} · all details in My Bookings` : 'All details are in My Bookings' },
+          ...(paidInfo && paidInfo.balance > 0
+            ? [{ icon: 'wallet-outline', title: `Pay ₹${Math.round(paidInfo.balance).toLocaleString('en-IN')}${paidInfo.dueBy ? ` by ${fmtDepDate(String(paidInfo.dueBy))}` : ' before the trip'}`, sub: 'From My Bookings, in one tap' }]
+            : []),
+          ...(startDate ? [{ icon: 'airplane-outline', title: `Trip starts ${fmtDepDate(startDate)}`, sub: endDate && endDate !== startDate ? `Back ${fmtDepDate(endDate)}` : undefined }] : []),
+        ]}
+        shareLabel="Share with family"
+        shareIntro={/yatra|pilgrim|darshan|temple|kashi|varanasi|ayodhya|dham/i.test(`${pkg.title} ${(pkg as any).category || ''}`) ? "We're going on a yatra! 🙏" : "We're going on a trip! 🎉"}
         bookingRef={bookingRef}
         instant
         onViewBookings={() => router.replace('/bookings?category=packages' as any)}
@@ -1045,7 +1072,7 @@ export default function PackageCheckoutScreen() {
       </View>
 
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         style={{ flex: 1 }}
       >
         <ScrollView
@@ -1056,8 +1083,8 @@ export default function PackageCheckoutScreen() {
           {/* Summary: what is being booked. The total lives in the bar below. */}
           <View style={[styles.card, styles.summary]}>
             <View style={styles.thumb}>
-              {pkgImage(pkg) ? (
-                <Image source={{ uri: pkgImage(pkg) }} style={StyleSheet.absoluteFill} contentFit="cover" />
+              {headerImg ? (
+                <Image source={{ uri: headerImg }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} />
               ) : (
                 <Ionicons name="image-outline" size={22} color={colors.textTertiary} />
               )}
@@ -1147,13 +1174,28 @@ export default function PackageCheckoutScreen() {
                 {pkg?.packageType === 'fixed' ? (
                   bookableDepartures.length > 0 ? (
                     <>
-                      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.dateChips}>
+                                            <ScrollView
+                        ref={dateRowRef}
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.dateChips}
+                        onContentSizeChange={() => {
+                          // A date carried in from the yatra card or trip page may be
+                          // far along the row: bring it into view once.
+                          if (dateScrolled.current || !startDate) return;
+                          const i = bookableDepartures.findIndex((d) => indiaDay(d.startDate) === startDate);
+                          if (i > 2) dateRowRef.current?.scrollTo({ x: (i - 1) * 72, animated: false });
+                          dateScrolled.current = true;
+                        }}
+                      >
                         {bookableDepartures.map((d) => {
                           const iso = indiaDay(d.startDate);
                           const on = startDate === iso;
                           const left = seatsLeft(d);
                           // Fewer seats than the group: shown, but it can't be picked.
                           const tooFew = left < totalTravelers;
+                          const pp = depPrice(d);
+                          const cheapest = pricesVary && pp != null && pp === minDepPrice;
                           const dt = new Date(`${iso}T00:00:00`);
                           const wk = dt.toLocaleDateString('en-IN', { weekday: 'short' });
                           const mon = dt.toLocaleDateString('en-IN', { month: 'short' });
@@ -1182,6 +1224,10 @@ export default function PackageCheckoutScreen() {
                               <Text style={[styles.dateChipSmall, on && styles.dateChipTextOn]}>{wk}</Text>
                               <Text style={[styles.dateChipDay, on && styles.dateChipTextOn]}>{dt.getDate()}</Text>
                               <Text style={[styles.dateChipSmall, on && styles.dateChipTextOn]}>{mon}</Text>
+                              {/* A date's own per-person rate, only when dates differ. */}
+                              {pricesVary && pp != null ? (
+                                <Text style={[styles.dateChipPrice, on && styles.dateChipTextOn, cheapest && !on && { color: '#15803D' }]}>₹{pp.toLocaleString('en-IN')}</Text>
+                              ) : null}
                               {/* Only a real, low count is worth saying. */}
                               {left <= 10 ? (
                                 <Text style={[styles.dateChipLeft, on && styles.dateChipTextOn]}>{left} left</Text>
@@ -1561,51 +1607,6 @@ export default function PackageCheckoutScreen() {
                 </Text>
               ) : null}
 
-              {/* Cancellation terms, as on the website: shown before the
-                  payment choice, and only from the package's own rules. */}
-              {(() => {
-                const policy = (pkg as any).cancellationPolicy;
-                const rules = [...(policy?.rules || [])].sort((x: any, y: any) => (y.daysBeforeTravel ?? 0) - (x.daysBeforeTravel ?? 0));
-                if (!rules.length && !policy?.description) return null;
-                const strict = policy?.type === 'strict' || policy?.type === 'non_refundable';
-                return (
-                  <Card style={styles.review}>
-                    <View style={styles.termsHead}>
-                      <Ionicons name={strict ? 'warning-outline' : 'shield-checkmark-outline'} size={17} color={strict ? '#d97706' : '#059669'} />
-                      <Text style={styles.sectionTitle}>Cancellation terms</Text>
-                    </View>
-                    {rules.map((r: any, i: number) => {
-                      // A rule covers its own days up to the day before the
-                      // rule above it (15 / 7 / 0 → 15+, 7–14, 0–6).
-                      const prev = rules[i - 1];
-                      const lo = r.daysBeforeTravel ?? 0;
-                      const hi = prev ? (prev.daysBeforeTravel ?? 0) - 1 : null;
-                      const label = hi == null ? `${lo}+ days before` : hi <= lo ? `${lo} day${lo === 1 ? '' : 's'} before` : `${lo}–${hi} days before`;
-                      const none = (r.refundPercent ?? 0) === 0;
-                      return (
-                        <View key={i} style={styles.termsRow}>
-                          <Text style={styles.termsWhen}>{label} departure</Text>
-                          <Text style={[styles.termsPct, none && { color: '#dc2626' }]}>{none ? 'No refund' : `${r.refundPercent}% refunded`}</Text>
-                        </View>
-                      );
-                    })}
-                    {rules.length && (rules[rules.length - 1].daysBeforeTravel ?? 0) > 0 ? (
-                      <View style={styles.termsRow}>
-                        <Text style={styles.termsWhen}>Under {rules[rules.length - 1].daysBeforeTravel} days, or no-show</Text>
-                        <Text style={[styles.termsPct, { color: '#dc2626' }]}>No refund</Text>
-                      </View>
-                    ) : null}
-                    {rules.length ? (
-                      <Text style={[styles.hint, { marginTop: 6 }]}>
-                        Refunds are on the amount paid, less the ₹{PLATFORM_FEE} platform fee, and go back automatically to your
-                        original payment method (usually 5–7 working days).
-                      </Text>
-                    ) : null}
-                    {policy?.description ? <Text style={[styles.hint, { marginTop: 6 }]}>{policy.description}</Text> : null}
-                  </Card>
-                );
-              })()}
-
               {/* Payment plan: the website's three plans. */}
               {canSplit ? (
                 <View style={{ gap: 8, marginTop: spacing.md }}>
@@ -1671,6 +1672,51 @@ export default function PackageCheckoutScreen() {
                 </Card>
               ) : null}
 
+              {/* Cancellation terms, as on the website: shown before Pay,
+                  and only from the package's own rules. */}
+              {(() => {
+                const policy = (pkg as any).cancellationPolicy;
+                const rules = [...(policy?.rules || [])].sort((x: any, y: any) => (y.daysBeforeTravel ?? 0) - (x.daysBeforeTravel ?? 0));
+                if (!rules.length && !policy?.description) return null;
+                const strict = policy?.type === 'strict' || policy?.type === 'non_refundable';
+                return (
+                  <Card style={styles.review}>
+                    <View style={styles.termsHead}>
+                      <Ionicons name={strict ? 'warning-outline' : 'shield-checkmark-outline'} size={17} color={strict ? '#d97706' : '#059669'} />
+                      <Text style={styles.sectionTitle}>Cancellation terms</Text>
+                    </View>
+                    {rules.map((r: any, i: number) => {
+                      // A rule covers its own days up to the day before the
+                      // rule above it (15 / 7 / 0 → 15+, 7–14, 0–6).
+                      const prev = rules[i - 1];
+                      const lo = r.daysBeforeTravel ?? 0;
+                      const hi = prev ? (prev.daysBeforeTravel ?? 0) - 1 : null;
+                      const label = hi == null ? `${lo}+ days before` : hi <= lo ? `${lo} day${lo === 1 ? '' : 's'} before` : `${lo}–${hi} days before`;
+                      const none = (r.refundPercent ?? 0) === 0;
+                      return (
+                        <View key={i} style={styles.termsRow}>
+                          <Text style={styles.termsWhen}>{label} departure</Text>
+                          <Text style={[styles.termsPct, none && { color: '#dc2626' }]}>{none ? 'No refund' : `${r.refundPercent}% refunded`}</Text>
+                        </View>
+                      );
+                    })}
+                    {rules.length && (rules[rules.length - 1].daysBeforeTravel ?? 0) > 0 ? (
+                      <View style={styles.termsRow}>
+                        <Text style={styles.termsWhen}>Under {rules[rules.length - 1].daysBeforeTravel} days, or no-show</Text>
+                        <Text style={[styles.termsPct, { color: '#dc2626' }]}>No refund</Text>
+                      </View>
+                    ) : null}
+                    {rules.length ? (
+                      <Text style={[styles.hint, { marginTop: 6 }]}>
+                        Refunds are on the amount paid, less the ₹{PLATFORM_FEE} platform fee, and go back automatically to your
+                        original payment method (usually 5–7 working days).
+                      </Text>
+                    ) : null}
+                    {policy?.description ? <Text style={[styles.hint, { marginTop: 6 }]}>{policy.description}</Text> : null}
+                  </Card>
+                );
+              })()}
+
               {/* How you'll pay: Razorpay's window collects the details. */}
               <Card style={[styles.review, { marginTop: spacing.md }]}>
                 <View style={styles.termsHead}>
@@ -1733,7 +1779,16 @@ export default function PackageCheckoutScreen() {
           amount={`₹${(step === 'pay' ? payNow : estimatedTotal).toLocaleString('en-IN')}`}
           line={
             step === 'pay' && payNow < estimatedTotal
-              ? `now · ₹${estimatedTotal.toLocaleString('en-IN')} in total`
+              ? (() => {
+                  // "₹5,404 now · ₹5,404 by 10 Dec": what's left and when, from
+                  // the server's schedule; the total if it has none.
+                  const rest = Array.isArray(livePrice?.installments) ? livePrice.installments.filter((i: any) => i.installmentNumber > 1) : [];
+                  const last = rest[rest.length - 1];
+                  const left = estimatedTotal - payNow;
+                  if (!last?.dueDate || left <= 0) return `now · ₹${estimatedTotal.toLocaleString('en-IN')} in total`;
+                  const by = new Date(last.dueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+                  return `now · ₹${left.toLocaleString('en-IN')} later, by ${by}`;
+                })()
               : `${totalTravelers} traveller${totalTravelers === 1 ? '' : 's'}${startDate ? ` · ${fmtDepDate(startDate)}` : ''}`
           }
           hint={pricing ? 'Updating price…' : livePrice ? 'incl. taxes & fees' : 'estimate'}
@@ -1873,6 +1928,7 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   dateChipOn: { backgroundColor: colors.bk.bg, borderColor: colors.bk.bg },
   dateChipSmall: { fontSize: 12, color: colors.textSecondary },
   dateChipDay: { fontSize: 20, fontFamily: fonts.bold, color: colors.text, marginVertical: 1 },
+  dateChipPrice: { fontSize: 11.5, fontFamily: fonts.bold, marginTop: 3, color: '#57534E' },
   dateChipLeft: { fontSize: 10, fontFamily: fonts.semibold, color: '#b45309', marginTop: 2 },
   dateChipTextOn: { color: colors.bk.fg },
   topStep: { fontSize: 13, fontFamily: fonts.semibold, color: colors.textTertiary, marginRight: 8 },

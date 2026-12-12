@@ -46,6 +46,21 @@ export const gstNote = (pct: number) => `+ ${pct}% GST & ₹${PLATFORM_FEE} plat
 
 /* ─── Departures ─── */
 
+/**
+ * A departure's day in India. Operators enter "15 Dec" and it is stored as
+ * midnight India time in UTC ("2026-12-14T18:30:00Z"), so cutting the string
+ * at the "T" gave 14 Dec: the chip, the bar and the booking all said a day
+ * early. The server and the web read these as India days too.
+ */
+const indiaDay = (iso?: string | null): string => {
+  if (!iso) return '';
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return String(iso).slice(0, 10);
+  return new Date(t + 330 * 60000).toISOString().slice(0, 10);
+};
+export { indiaDay };
+
+
 const SELLABLE = ['open', 'filling_fast'];
 
 export function seatsLeft(d: any): number {
@@ -148,3 +163,13 @@ export async function rememberTravellers(
   const people = [...fresh, ...cur.people.filter((p) => !names.has(key(p.name)))].slice(0, MAX_SAVED);
   await AsyncStorage.setItem(SAVED_KEY, JSON.stringify({ self: { ...lead, year }, people })).catch(() => {});
 }
+
+/* ─── Contact email ─── */
+// A phone-OTP account often has no email; remember the one typed at the last
+// checkout so the next booking doesn't ask again. On this phone only.
+const EMAIL_KEY = 'checkout_email_v1';
+export const loadSavedEmail = () => AsyncStorage.getItem(EMAIL_KEY).catch(() => null);
+export const rememberEmail = (email: string) => {
+  const e = email.trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) AsyncStorage.setItem(EMAIL_KEY, e).catch(() => {});
+};
