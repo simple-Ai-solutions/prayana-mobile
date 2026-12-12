@@ -30,7 +30,7 @@ import {
 import { useAuth } from '@prayana/shared-hooks';
 import { useAppStore } from '@prayana/shared-stores';
 import { fetchUserProfile, createTripAPI, membershipAPI, favoritesAPI, bookingAPI, holidayPackagesAPI, referralAPI } from '@prayana/shared-services';
-import { AppearanceRow, CompleteProfileCard, MenuGroup, NextTripCard, ReferCard, WalletRow, pickNextTrip, type NextTrip } from '../../components/profile/ProfileExtras';
+import { AppearanceRow, CompleteProfileCard, MenuGroup, NextTripCard, ReferCard, pickNextTrip, type NextTrip } from '../../components/profile/ProfileExtras';
 import { useSavedActivities, loadSaved } from '../../lib/savedActivities';
 import { ProfileHero } from '../../components/profile/ProfileHero';
 import Toast from 'react-native-toast-message';
@@ -623,7 +623,7 @@ export default function ProfileScreen() {
             trips: stats.totalTrips,
             cities: stats.cities,
             daysPlanned: stats.daysPlanned,
-            coins: stats.loyaltyPoints,
+            credits: wallet.travel,
             saved: stats.saved == null ? wishlistCount : stats.saved + wishlistCount,
             isVip: stats.isVip,
             vipDaysLeft: stats.vipDaysLeft,
@@ -633,7 +633,7 @@ export default function ProfileScreen() {
           onVip={() => router.push('/vip' as any)}
           onBookings={() => router.push('/bookings' as any)}
           onSaved={() => router.push('/wishlist' as any)}
-          onCoins={() => handleMenuPress({ route: '/profile/membership' } as any)}
+          onCredits={() => handleMenuPress({ route: '/profile/membership' } as any)}
         />
         <View style={{ height: 6 }} />
 
@@ -641,12 +641,6 @@ export default function ProfileScreen() {
         {!isGuest && (
           <View style={styles.blocks}>
             {nextTrip && <NextTripCard trip={nextTrip} onPress={() => router.push(nextTrip.route as any)} />}
-            <WalletRow
-              travelCredits={wallet.travel}
-              ishaCredits={wallet.isha}
-              onTravel={() => handleMenuPress({ route: '/profile/membership' } as any)}
-              onIsha={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'profile' } } as any)}
-            />
             {!loading && (
               <CompleteProfileCard
                 todos={[
@@ -667,6 +661,7 @@ export default function ProfileScreen() {
             rows={[
               { label: 'Bookings', icon: 'receipt-outline', sub: 'Activities, eSIMs and holidays', onPress: () => router.push('/bookings' as any) },
               { label: 'Trips', icon: 'map-outline', sub: 'Plans you made with Isha', onPress: () => router.push('/(tabs)/trips' as any) },
+              { label: 'Isha credits', icon: 'sparkles-outline', sub: `${wallet.isha.toLocaleString('en-IN')} left · used for AI trip plans`, onPress: () => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'profile' } } as any) },
               { label: 'Saved activities', icon: 'bookmark-outline', onPress: () => router.push('/wishlist' as any) },
               { label: 'Saved places', icon: 'heart-outline', onPress: () => handleMenuPress({ route: '/profile/favorites' } as any) },
               { label: 'Expenses', icon: 'wallet-outline', sub: 'Split & settle trip costs with friends', onPress: () => router.push('/my-expenses' as any) },

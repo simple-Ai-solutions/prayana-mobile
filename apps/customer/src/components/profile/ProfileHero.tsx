@@ -1,24 +1,17 @@
 // The top of Profile: who you are, your membership level with how far the next
 // one is, VIP, and three counts. Every number is the user's own from the
-// server; the level ladder mirrors server/services/loyaltyService.js (a tier is
-// earned by bookings OR spend, whichever gets there first).
+// server; the level rules are in lib/tiers.ts.
 import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts, useTheme } from '@prayana/shared-ui';
+import { tierProgress } from '../../lib/tiers';
 
 const TEAL_INK = '#163A35';
 const TEAL = '#6FD3C1';
 
-const LADDER = [
-  { name: 'Bronze', minBookings: 0, minSpend: 0 },
-  { name: 'Silver', minBookings: 3, minSpend: 15000 },
-  { name: 'Gold', minBookings: 8, minSpend: 50000 },
-  { name: 'Platinum', minBookings: 20, minSpend: 150000 },
-  { name: 'VIP', minBookings: 50, minSpend: 500000 },
-];
 
 export type ProfileHeroData = {
   name: string;
@@ -31,7 +24,8 @@ export type ProfileHeroData = {
   trips: number;
   cities: number;
   daysPlanned: number;
-  coins: number;
+  /** Travel Credits balance, ₹ (1 credit = ₹1). */
+  credits: number;
   saved: number | null;
   isVip: boolean;
   vipDaysLeft: number;
@@ -50,17 +44,12 @@ function maskPhone(p: string) {
 }
 
 function progressOf(tier: string, done: number, spend: number) {
-  const i = Math.max(0, LADDER.findIndex((t) => t.name.toLowerCase() === (tier || 'Bronze').toLowerCase()));
-  const next = LADDER[i + 1];
-  if (!next) return null;
-  const cur = LADDER[i];
-  const byBookings = (done - cur.minBookings) / Math.max(1, next.minBookings - cur.minBookings);
-  const bySpend = (spend - cur.minSpend) / Math.max(1, next.minSpend - cur.minSpend);
-  const left = Math.max(0, next.minBookings - done);
+  const p = tierProgress(tier, done, spend);
+  if (!p) return null;
   return {
-    next: next.name,
-    pct: Math.min(1, Math.max(0.04, byBookings, bySpend)),
-    line: `${left} more booking${left === 1 ? '' : 's'} to ${next.name}`,
+    next: p.next.name,
+    pct: Math.max(0.04, p.pct),
+    line: `${p.bookingsLeft} more booking${p.bookingsLeft === 1 ? '' : 's'} to ${p.next.name}`,
   };
 }
 
@@ -72,7 +61,7 @@ export function ProfileHero({
   onVip,
   onBookings,
   onSaved,
-  onCoins,
+  onCredits,
 }: {
   data: ProfileHeroData;
   loading: boolean;
@@ -81,7 +70,7 @@ export function ProfileHero({
   onVip: () => void;
   onBookings: () => void;
   onSaved: () => void;
-  onCoins: () => void;
+  onCredits: () => void;
 }) {
   const { themeColors, isDarkMode } = useTheme();
   const prog = progressOf(data.tier, data.completedBookings, data.lifetimeSpend);
@@ -188,7 +177,7 @@ export function ProfileHero({
         {[
           { v: loading ? '–' : n(data.completedBookings), l: 'Bookings', on: onBookings, c: themeColors.text },
           { v: loading || data.saved == null ? '–' : n(data.saved), l: 'Saved', on: onSaved, c: themeColors.text },
-          { v: loading ? '–' : n(data.coins), l: 'Trip Coins', on: onCoins, c: '#EA7A30' },
+          { v: loading ? '–' : `₹${n(data.credits)}`, l: 'Credits', on: onCredits, c: '#EA7A30' },
         ].map((x, i) => (
           <React.Fragment key={x.l}>
             {i > 0 && <View style={[s.vline, { backgroundColor: themeColors.border }]} />}

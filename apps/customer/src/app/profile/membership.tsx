@@ -12,7 +12,8 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTheme, colors, fontSize, fontWeight, spacing, borderRadius, shadow } from '@prayana/shared-ui';
-import { fetchUserProfile } from '@prayana/shared-services';
+import { fetchUserProfile, referralAPI } from '@prayana/shared-services';
+import { tierOf, tierProgress } from '../../lib/tiers';
 import { goBack } from '../../lib/goBack';
 
 // The real VIP perks — the same list the /vip page sells (app/vip/index.tsx).
@@ -25,12 +26,6 @@ const BENEFITS = [
   { icon: 'flash-outline', text: 'Priority AI generation', color: '#0ea5e9' },
 ];
 
-const POINT_ACTIONS = [
-  { icon: 'map-outline', label: 'Complete a Trip', points: '+500 pts', color: '#059669' },
-  { icon: 'star-outline', label: 'Write a Review', points: '+100 pts', color: '#f59e0b' },
-  { icon: 'people-outline', label: 'Refer a Friend', points: '+1000 pts', color: '#8b5cf6' },
-  { icon: 'phone-portrait-outline', label: 'Complete Profile', points: '+200 pts', color: '#0ea5e9' },
-];
 
 export default function MembershipScreen() {
   const router = useRouter();
@@ -45,6 +40,9 @@ export default function MembershipScreen() {
   const [loyaltyPoints, setLoyaltyPoints] = useState(0);
   const [creditsBalance, setCreditsBalance] = useState(0);
   const [tier, setTier] = useState('Bronze');
+  const [done, setDone] = useState(0);
+  const [spend, setSpend] = useState(0);
+  const [referReward, setReferReward] = useState(0);
 
   useEffect(() => {
     (async () => {
@@ -54,28 +52,28 @@ export default function MembershipScreen() {
         setLoyaltyPoints(p.membership?.loyaltyPoints ?? 0);
         setCreditsBalance(p.membership?.credits?.balance ?? 0);
         setTier(p.membership?.tier || 'Bronze');
+        setDone(p.membership?.bookingStats?.completedCount ?? 0);
+        setSpend(p.membership?.bookingStats?.lifetimeSpend ?? 0);
       } catch {
         // Not signed in / offline — keep the zero-state defaults.
+      }
+      try {
+        const r: any = await referralAPI.getMe();
+        setReferReward(Number(r?.data?.rewards?.bookingReferrer?.travel) || 0);
+      } catch {
+        // no referral info — the row just leaves the amount out
       }
     })();
   }, []);
 
-  // Tier ladder — the next tier + points needed, so the card reflects the REAL
-  // tier instead of the old hardcoded "You're a Premium Member". Thresholds are
-  // the standard Bronze→Silver→Gold→Platinum loyalty ladder.
-  const TIER_LADDER: { name: string; min: number }[] = [
-    { name: 'Bronze', min: 0 },
-    { name: 'Silver', min: 1000 },
-    { name: 'Gold', min: 5000 },
-    { name: 'Platinum', min: 15000 },
+  // Levels follow the server's rules (lib/tiers.ts): bookings OR spend.
+  const cur = tierOf(tier);
+  const prog = tierProgress(tier, done, spend);
+  const EARN = [
+    { icon: 'bag-check-outline', label: 'Every booking', value: `${cur.earnPer100} credit${cur.earnPer100 === 1 ? '' : 's'} per ₹100`, color: '#059669' },
+    { icon: 'people-outline', label: 'A friend books with your code', value: referReward > 0 ? `₹${referReward.toLocaleString('en-IN')} in credits` : 'Credits for you both', color: '#8b5cf6', route: '/profile/refer' },
+    { icon: 'sparkles-outline', label: 'Isha credits per booking', value: `+${cur.plannerPerBooking}`, color: '#f97316' },
   ];
-  const currentIdx = Math.max(
-    0,
-    TIER_LADDER.map((t) => t.name.toLowerCase()).indexOf((tier || 'Bronze').toLowerCase())
-  );
-  const nextTierObj = TIER_LADDER[currentIdx + 1] || null;
-  const nextTier = nextTierObj?.name || null;
-  const pointsToNext = nextTierObj ? Math.max(0, nextTierObj.min - loyaltyPoints) : 0;
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
@@ -112,13 +110,8 @@ export default function MembershipScreen() {
 
           <View style={styles.tierPoints}>
             <View>
-              <Text style={styles.pointsNum}>{loyaltyPoints.toLocaleString()}</Text>
-              <Text style={styles.pointsLabel}>Trip Coins</Text>
-            </View>
-            <View style={styles.pointsDivider} />
-            <View>
               <Text style={styles.pointsNum}>₹{creditsBalance.toLocaleString('en-IN')}</Text>
-              <Text style={styles.pointsLabel}>Travel Credits</Text>
+              <Text style={styles.pointsLabel}>Travel Credits · 1 credit = ₹1</Text>
             </View>
           </View>
 
@@ -143,7 +136,7 @@ export default function MembershipScreen() {
               )
             }
           >
-            <Text style={styles.redeemBtnText}>Redeem Points</Text>
+            <Text style={styles.redeemBtnText}>Use credits</Text>
             <Ionicons name="arrow-forward" size={16} color="#92400E" />
           </TouchableOpacity>
         </LinearGradient>
@@ -191,38 +184,42 @@ export default function MembershipScreen() {
           </View>
         </View>
 
-        {/* Earn Points */}
+        {/* How Travel Credits are earned — the server's real rules */}
         <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>Earn More Points</Text>
-          <View style={styles.earnGrid}>
-            {POINT_ACTIONS.map((action, idx) => (
-              <View
-                key={idx}
-                style={[styles.earnCard, { backgroundColor: themeColors.card }, shadow.sm]}
+          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>How you earn credits</Text>
+          <View style={[styles.benefitsList, { backgroundColor: themeColors.card }, shadow.sm]}>
+            {EARN.map((e, idx) => (
+              <TouchableOpacity
+                key={e.label}
+                disabled={!e.route}
+                onPress={() => e.route && router.push(e.route as any)}
+                activeOpacity={0.7}
+                style={[
+                  styles.benefitRow,
+                  idx < EARN.length - 1 && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: themeColors.border },
+                ]}
               >
-                <View style={[styles.earnIcon, { backgroundColor: action.color + '20' }]}>
-                  <Ionicons name={action.icon as any} size={22} color={action.color} />
+                <View style={[styles.benefitIcon, { backgroundColor: e.color + '20' }]}>
+                  <Ionicons name={e.icon as any} size={18} color={e.color} />
                 </View>
-                <Text style={[styles.earnLabel, { color: themeColors.text }]}>{action.label}</Text>
-                <Text style={[styles.earnPoints, { color: action.color }]}>{action.points}</Text>
-              </View>
+                <Text style={[styles.benefitText, { color: themeColors.text, flex: 1 }]}>{e.label}</Text>
+                <Text style={{ color: e.color, fontWeight: '700', fontSize: 13 }}>{e.value}</Text>
+              </TouchableOpacity>
             ))}
           </View>
         </View>
 
-        {/* Next tier info */}
+        {/* Next level */}
         <View style={[styles.nextTierCard, { backgroundColor: isDarkMode ? '#1a1a2e' : '#f0f9ff', borderColor: '#bae6fd' }]}>
           <Ionicons name="information-circle-outline" size={20} color="#0ea5e9" />
           <View style={{ flex: 1 }}>
             <Text style={[styles.nextTierTitle, { color: themeColors.text }]}>
-              {nextTier
-                ? `${pointsToNext.toLocaleString()} points to ${nextTier}`
-                : `You're at the top — ${tier} tier`}
+              {prog ? `${prog.bookingsLeft} more booking${prog.bookingsLeft === 1 ? '' : 's'} to ${prog.next.name}` : `You're at the top — ${tier}`}
             </Text>
             <Text style={[styles.nextTierBody, { color: themeColors.textSecondary }]}>
-              {nextTier
-                ? `Keep booking, sharing, and planning to unlock ${nextTier} and its perks.`
-                : `You've reached the highest tier. Keep earning points to redeem for rewards.`}
+              {prog
+                ? `Or spend ₹${prog.spendLeft.toLocaleString('en-IN')} more. ${prog.next.name} gives ${prog.next.discountPct}% off every booking and ${prog.next.earnPer100} credits per ₹100.`
+                : 'You have the best discount and the highest credit rate.'}
             </Text>
           </View>
         </View>

@@ -27,11 +27,12 @@ const TEAL = '#0d9488';
 const HERO = 'https://images.unsplash.com/photo-1524492412937-b28074a5d7da?w=1200&q=80&fit=crop';
 const CTA_IMG = 'https://images.unsplash.com/photo-1469854523086-cc02fe5d8800?w=1200&q=80&fit=crop';
 
+// Plain facts only — no counts we can't check.
 const STATS: Array<{ value: string; label: string; icon: IconName; g: Grad }> = [
-  { value: '1M+', label: 'Destinations indexed', icon: 'globe-outline', g: ['#14b8a6', '#0891b2'] },
-  { value: '200+', label: 'Travel partners', icon: 'people-outline', g: ['#8b5cf6', '#9333ea'] },
-  { value: '10s', label: 'Trip planning time', icon: 'flash-outline', g: ['#f59e0b', '#ea580c'] },
-  { value: '100%', label: 'AI-powered', icon: 'hardware-chip-outline', g: ['#f43f5e', '#db2777'] },
+  { value: 'Mar 2026', label: 'Public launch', icon: 'rocket-outline', g: ['#14b8a6', '#0891b2'] },
+  { value: 'Bengaluru', label: 'Where we build', icon: 'location-outline', g: ['#8b5cf6', '#9333ea'] },
+  { value: '6 ways', label: 'To book: activities, cabs, packages, yatras, experiences, eSIM', icon: 'bag-check-outline', g: ['#f59e0b', '#ea580c'] },
+  { value: 'Isha', label: 'Your AI trip planner', icon: 'sparkles-outline', g: ['#f43f5e', '#db2777'] },
 ];
 
 // **bold** spans are rendered in the heading colour.
@@ -65,7 +66,7 @@ const CHAPTERS: Array<{ n: string; title: string; icon: IconName; tint: string; 
     paras: [
       "We launched the public beta on **March 19, 2026**. Since then, we've been heads-down shipping. Not roadmap-slideshow shipping — actual production releases that travelers use today.",
       'Right now, you can **generate a complete trip itinerary in under 10 seconds**, discover the best food at every destination, and plan day-by-day with AI suggestions that learn from your preferences. Beyond planning, PrayanaAI is a full travel ecosystem: book **curated activities**, arrange **transport** for the whole trip, pick from **handcrafted holiday packages**, explore **global experiences** with partners like Headout, follow guided **Divya Darshan** spiritual journeys across India, and grab a **global eSIM data plan** before you fly. Real-time collaboration lets you plan trips together with friends — including a built-in trip chat.',
-      'Under the hood: **1M+ destinations indexed**, AI itinerary generation with intelligent fallbacks, automated geocoding, smart image enrichment, Razorpay-powered checkout, and a marketplace that supports variants, time-slot pricing, and instant booking. We built this stack from scratch.',
+      'Under the hood: AI itinerary generation with intelligent fallbacks, automated geocoding, smart image enrichment, Razorpay-powered checkout, and a marketplace that supports variants, time-slot pricing, and instant booking. We built this stack from scratch.',
     ],
   },
   {
@@ -90,7 +91,7 @@ const PILLARS: Array<{ title: string; desc: string; icon: IconName; g: Grad }> =
 
 const JOURNEY: Array<{ when: string; title: string; desc: string; icon: IconName; highlight?: boolean }> = [
   { when: 'Jul 2025', title: 'The Spark', icon: 'rocket-outline', desc: 'PrayanaAI founded with a bold vision — to make travel planning effortless using AI' },
-  { when: 'Nov 2025', title: 'Building in Stealth', icon: 'bulb-outline', desc: 'Platform development begins — AI-powered destination discovery, smart itinerary planner, and 1M+ destinations indexed' },
+  { when: 'Nov 2025', title: 'Building in Stealth', icon: 'bulb-outline', desc: 'Platform development begins — AI-powered destination discovery, and smart itinerary planner' },
   { when: 'Mar 2026', title: 'Official Launch 🚀', icon: 'sparkles', highlight: true, desc: 'PrayanaAI went live on March 19th! AI-powered trip planning, instant itinerary generation, and best cuisine recommendations' },
   { when: 'May 2026', title: 'Full Travel Ecosystem Live', icon: 'phone-portrait-outline', desc: 'Activities marketplace, transport, holiday packages, global experiences, Divya Darshan spiritual journeys, and global eSIM data plans — all live in one app' },
   { when: 'Coming Soon', title: 'Hotels & Beyond', icon: 'trending-up', desc: 'Hotel bookings, plus airline & rail integrations and deeper AI personalization across every journey' },
