@@ -41,7 +41,7 @@ import { bookColors } from '../../lib/bookButton';
 import { usePartySize, MAX_PARTY } from '../../lib/packageTrip';
 import { useSavedPackages, loadSavedPackages } from '../../lib/savedPackages';
 import { ENV } from '../../config/env';
-import { BrowseHeader, DestinationCircles, buildOffers, RowSkeleton, Chip, PackageRow, browseColors, pickDestinations } from '../../components/packages/PackagesBrowse';
+import { BrowseHeader, DestinationRail, buildOffers, RowSkeleton, Chip, PackageRow, browseColors, pickDestinations } from '../../components/packages/PackagesBrowse';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const WA_NUMBER = (ENV.enquiryWhatsapp || '919449753920').replace(/\D/g, '');
@@ -680,7 +680,7 @@ export default function PackagesScreen() {
           <View style={styles.trendHead}>
             <Text style={[styles.sectionTitleInline, { color: themeColors.text }]}>Popular places</Text>
           </View>
-          <DestinationCircles
+          <DestinationRail
             items={destinations}
             selected={search}
             onPick={(d) => { setSearch(pickedPlace === d.name ? '' : d.name); showResults(); }}

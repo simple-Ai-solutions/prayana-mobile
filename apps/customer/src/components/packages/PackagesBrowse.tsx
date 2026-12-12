@@ -2,14 +2,15 @@
 // destination photos, chips, and wide photo cards whose one dark button is
 // Book. Warm cream page by day, as on Monuments.
 import React, { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts, useTheme } from '@prayana/shared-ui';
 import { bookColors } from '../../lib/bookButton';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
-import { sizedImageUrl } from '../../lib/imageUrl';
+import { sizedImageUrl, normalizeImageUrl } from '../../lib/imageUrl';
+import { isBlockedPhoto } from '../../data/photoBlocklist';
 import { pkgImage, pkgPrice, pkgPlaces, pkgPerks, shortTitle, CoverImage, dateLine } from './HolidayCards';
 import { gstNote } from '../../lib/packageTrip';
 import { useIsPackageSaved, togglePackageSaved } from '../../lib/savedPackages';
@@ -74,7 +75,17 @@ export function BrowseHeader({ subtitle, topInset, onBack, onGroupTours, onExper
 
 /* ─── Destinations ─── */
 
-export type Destination = { name: string; photo: string; from: number; pkg: any };
+export type Destination = { name: string; photo: string; wide: string; from: number; pkg: any };
+
+// The place card's photo: one of the trip's own photos that isn't its cover,
+// so the big card never repeats the cover on the trip card below it.
+function placePhoto(pkg: any, width: number) {
+  const cover = pkgImage(pkg);
+  const other = (pkg?.images || [])
+    .map((i: any) => i?.url)
+    .find((u: string) => u && !isBlockedPhoto(u, pkg?._id) && normalizeImageUrl(u) !== cover);
+  return other ? sizedImageUrl(normalizeImageUrl(other), width) : photoOf(pkg, width);
+}
 
 /** Up to `max` places, each with a photo and its lowest price in the pool. */
 export function pickDestinations(pool: any[], max = 10): Destination[] {
@@ -88,7 +99,7 @@ export function pickDestinations(pool: any[], max = 10): Destination[] {
     if (!cur) {
       if (!pkgImage(p)) continue;
       if (byName.size >= max) continue;
-      byName.set(key, { name, photo: photoOf(p, CIRCLE), from: price, pkg: p });
+      byName.set(key, { name, photo: photoOf(p, CIRCLE), wide: placePhoto(p, 360), from: price, pkg: p });
     } else if (price && (!cur.from || price < cur.from)) {
       cur.from = price;
     }
@@ -135,6 +146,58 @@ export function DestinationCircles({ items, selected, onPick }: {
               <View style={[s.bone, { width: 52, marginTop: 8, backgroundColor: c.track }]} />
             </View>
           ))}
+    </ScrollView>
+  );
+}
+
+/** Big swipeable photo cards of places, like the monuments "Top picks". */
+export function DestinationRail({ items, selected, onPick }: {
+  items: Destination[]; selected?: string; onPick: (d: Destination) => void;
+}) {
+  const { isDarkMode, themeColors } = useTheme();
+  const c = browseColors(isDarkMode, themeColors);
+  const { width } = useWindowDimensions();
+  const cardW = Math.min(300, Math.round(width * 0.66));
+  const cardH = Math.round(cardW * 0.66);
+  const sel = selected?.trim().toLowerCase();
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      snapToInterval={cardW + 12}
+      snapToAlignment="start"
+      decelerationRate="fast"
+      contentContainerStyle={s.railRow}
+    >
+      {items.length
+        ? items.map((d) => {
+            const on = sel === d.name.toLowerCase();
+            return (
+              <Pressable
+                key={d.name}
+                onPress={() => onPick(d)}
+                style={({ pressed }) => [s.railCard, { width: cardW, height: cardH, backgroundColor: c.track, opacity: pressed ? 0.9 : 1 }, on && { borderWidth: 3, borderColor: TEAL }]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`${d.name}${d.from ? `, from ${inr(d.from)}` : ''}`}
+              >
+                <CoverImage uri={d.wide} style={StyleSheet.absoluteFill} transition={150} cachePolicy="memory-disk" recyclingKey={`rail-${d.name}`} />
+                <LinearGradient colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} locations={[0.4, 1]} style={StyleSheet.absoluteFill} />
+                {d.from ? (
+                  <View style={s.railPrice}>
+                    <Text style={s.railPriceText}>from {inr(d.from)}</Text>
+                  </View>
+                ) : null}
+                {on ? (
+                  <View style={s.railTick}><Ionicons name="checkmark" size={15} color="#fff" /></View>
+                ) : null}
+                <View style={s.railFoot}>
+                  <Text style={s.railName} numberOfLines={1}>{d.name}</Text>
+                </View>
+              </Pressable>
+            );
+          })
+        : [0, 1].map((k) => <View key={k} style={[s.railCard, { width: cardW, height: cardH, backgroundColor: c.track }]} />)}
     </ScrollView>
   );
 }
@@ -329,6 +392,13 @@ const s = StyleSheet.create({
   headSub: { fontSize: 13, fontFamily: fonts.medium, marginTop: 1 },
 
   circleRow: { paddingHorizontal: 12, gap: 4 },
+  railRow: { paddingHorizontal: 16, gap: 12 },
+  railCard: { borderRadius: 20, overflow: 'hidden' },
+  railPrice: { position: 'absolute', top: 10, left: 10, backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  railPriceText: { color: '#111827', fontSize: 12, fontFamily: fonts.extrabold },
+  railTick: { position: 'absolute', top: 10, right: 10, width: 26, height: 26, borderRadius: 13, backgroundColor: TEAL, alignItems: 'center', justifyContent: 'center' },
+  railFoot: { position: 'absolute', left: 14, right: 14, bottom: 12 },
+  railName: { color: '#fff', fontSize: 20, fontFamily: fonts.extrabold },
   circleItem: { width: CIRCLE + 22, alignItems: 'center' },
   circleRing: { width: CIRCLE + 8, height: CIRCLE + 8, borderRadius: (CIRCLE + 8) / 2, alignItems: 'center', justifyContent: 'center' },
   circlePhoto: { width: CIRCLE, height: CIRCLE, borderRadius: CIRCLE / 2 },
