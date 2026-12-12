@@ -100,7 +100,36 @@ const WEAK_COVER = new Set([
   'img-1_google_places_0fab6b8c.jpg', 'gallery-1_google_places_caa41944.jpg',
   'google_places_e0376882.jpg', 'img-1_google_places_839d5f31.jpg',
   'img-1_google_places_0e63c035.jpg', 'img-1_google_places_35b3333c.jpg',
+  // dark shed, a crowded shop front, a building with a passer-by in front
+  'img-1_google_places_3af09ea0.jpg', 'img-1_google_places_34769520.jpg', 'img-1_google_places_2ddbbae6.jpg',
 ]);
+// Yatras whose own photos are all taken by other cards or grey: a bright photo
+// of a place on their route, from our own Varanasi place pages, no other card uses.
+const EXTRA_COVERS: Record<string, string[]> = {
+  // Varanasi Pilgrimage — 4N/5D (2N Varanasi · 2N Ayodhya): Sankat Mochan Hanuman temple
+  '6a8fd6df6dcd6631c2d59242': ['https://prayanaai.com/images/place-names/varanasi/sankat-mochan-hanuman-temple/img-1_google_places_281166f2.jpg'],
+  // Sangam, Sarayu & Ganga: Durga Kund temple (the golden-ghat shot read as a
+  // repeat of Two Holy Cities' ghats right beside it)
+  '6a90218cc4e8da5713be407c': ['https://prayanaai.com/images/place-names/varanasi/durga-temple-durga-kund/img-1_google_places_0452c41b.jpg'],
+  // Rama to Shiva: Kaal Bhairav, Kashi's Shiva temple
+  '6a90218bc4e8da5713be406c': ['https://prayanaai.com/images/place-names/varanasi/kaal-bhairav-temple/img-1_google_places_225205ad.jpg'],
+};
+// Bright photos from our own Varanasi place pages that no package uses. Any
+// yatra that stops in Varanasi may take one, which frees its city's other
+// photos (Ayodhya, Prayagraj) for yatras that only go there.
+const VNS = 'https://prayanaai.com/images/place-names/varanasi/';
+const CITY_EXTRAS: Record<string, string[]> = {
+  varanasi: [
+    `${VNS}nepali-temple/img-1_google_places_c32944ab.jpg`,
+    `${VNS}sankat-mochan-hanuman-temple/img-1_google_places_281166f2.jpg`,
+    `${VNS}kaal-bhairav-temple/img-1_google_places_225205ad.jpg`,
+    `${VNS}durga-temple-durga-kund/img-1_google_places_0452c41b.jpg`,
+    `${VNS}tulsi-manas-temple/img-1_google_places_a81e88eb.jpg`,
+  ],
+};
+const citiesOf = (pkg: any): string[] =>
+  [pkg?.primaryDestination, ...(pkg?.destinations || []).map((d: any) => d?.name || d?.city)]
+    .filter(Boolean).map((c: string) => c.toLowerCase());
 const fileOf = (u = '') => u.split('?')[0].split('/').pop() || u;
 /** What a photo shows: two URLs with the same key are the same picture. */
 export const photoKey = (u = '') => SAME_PHOTO[fileOf(u)] || fileOf(u);
@@ -117,7 +146,9 @@ export function photosOf(pkg: any): string[] {
     .filter((u) => !dead(u) && !NOT_A_COVER.has(fileOf(u)))
     .filter((u) => { const k = photoKey(u); if (seen.has(k)) return false; seen.add(k); return true; });
   const weak = (u: string) => WEAK_COVER.has(fileOf(u));
-  return [...list.filter((u) => !weak(u)), ...list.filter(weak)];
+  const extra = [...(EXTRA_COVERS[pkg?._id] || []), ...citiesOf(pkg).flatMap((c) => CITY_EXTRAS[c] || [])]
+    .filter((u) => { const k = photoKey(u); if (seen.has(k)) return false; seen.add(k); return true; });
+  return [...list.filter((u) => !weak(u)), ...extra, ...list.filter(weak)];
 }
 
 /**
