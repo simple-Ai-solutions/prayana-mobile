@@ -33,7 +33,11 @@ AsyncStorage.removeItem('pkg_party_size_v1').catch(() => {});
  * per traveller. Every "+ taxes" line says so.
  */
 export const gstRate = (variant: any): number => {
-  const n = Number(variant?.pricing?.taxPercent);
+  // Server: `taxPercent ?? 5` — null/unset means 5%. Number(null) is 0, so
+  // test for a real value first or every screen says "0% GST" while 5% is charged.
+  const raw = variant?.pricing?.taxPercent;
+  if (raw === null || raw === undefined || raw === '') return 5;
+  const n = Number(raw);
   return Number.isFinite(n) && n >= 0 ? n : 5;
 };
 // The ₹99 platform fee is once per booking, after GST (server PLATFORM_FEE).

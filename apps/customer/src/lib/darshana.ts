@@ -131,6 +131,8 @@ const citiesOf = (pkg: any): string[] =>
   [pkg?.primaryDestination, ...(pkg?.destinations || []).map((d: any) => d?.name || d?.city)]
     .filter(Boolean).map((c: string) => c.toLowerCase());
 const fileOf = (u = '') => u.split('?')[0].split('/').pop() || u;
+/** A grey or dim shot: a cover only when nothing better is left. */
+export const isWeakCover = (u = '') => WEAK_COVER.has(fileOf(u));
 /** What a photo shows: two URLs with the same key are the same picture. */
 export const photoKey = (u = '') => SAME_PHOTO[fileOf(u)] || fileOf(u);
 

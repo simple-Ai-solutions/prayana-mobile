@@ -98,7 +98,7 @@ function calendarUrl(title: string, date: Date, place?: string, ref?: string | n
 }
 
 export function BookingSuccess({
-  title, image, place, date, dateLabel, timeLabel, guestsLabel, totalLabel, bookingRef, instant, payAtVenue,
+  title, image, place, date, dateLabel, timeLabel, guestsLabel, totalLabel, bookingRef, instant, payAtVenue, dueLabel,
   onViewBookings, onBackToActivity, backLabel = 'Back to activity',
 }: {
   title: string;
@@ -112,6 +112,8 @@ export function BookingSuccess({
   bookingRef?: string | null;
   instant?: boolean;
   payAtVenue?: boolean;
+  /** What's still to pay, for a trip paid in instalments: "₹15,000 left to pay by 17 Dec". */
+  dueLabel?: string | null;
   onViewBookings: () => void;
   onBackToActivity: () => void;
   /** The secondary link; packages say "Back to package". */
@@ -236,6 +238,12 @@ export function BookingSuccess({
           </View>
         </View>
       </Animated.View>
+
+      {!!dueLabel && (
+        <Text style={[styles.note, { color: themeColors.textSecondary }]}>
+          {dueLabel}. You can pay it from My Bookings.
+        </Text>
+      )}
 
       {payAtVenue && (
         <Text style={[styles.note, { color: themeColors.textSecondary }]}>

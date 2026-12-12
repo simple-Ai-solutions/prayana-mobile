@@ -20,7 +20,7 @@ import { fonts } from '@prayana/shared-ui';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import {
   DARSHANA_CIRCUITS, circuitHay, startCityOf, shortTitle, upcomingDepartures, seatNote, priceOf,
-  inclusionsOf, photosOf, photoKey, inr, isGroupTour, nightsDays, MONTH, type Departure, type PackagePerk,
+  inclusionsOf, photosOf, photoKey, isWeakCover, inr, isGroupTour, nightsDays, MONTH, type Departure, type PackagePerk,
 } from '../../lib/darshana';
 import { YatraRow } from '../../components/divya-darshana/YatraRow';
 
@@ -109,7 +109,14 @@ export default function DivyaDarshanaScreen() {
   const { hero, tiles, cardPhoto } = useMemo(() => {
     const used = new Set<string>();
     const take = (list: any[]) => {
-      for (const p of list) for (const u of photosOf(p)) if (!used.has(photoKey(u))) { used.add(photoKey(u)); return u; }
+      // Any yatra's good photo before anyone's grey one
+      for (const weakOk of [false, true]) {
+        for (const p of list) for (const u of photosOf(p)) {
+          if (used.has(photoKey(u)) || (!weakOk && isWeakCover(u))) continue;
+          used.add(photoKey(u));
+          return u;
+        }
+      }
       return undefined;
     };
     // The header first: dawn on the Kashi ghats, else any ghat, else a Kashi yatra's photo.

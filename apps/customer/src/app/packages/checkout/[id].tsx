@@ -232,6 +232,8 @@ export default function PackageCheckoutScreen() {
   // Set once payment is verified: the screen becomes the celebration (as
   // activities have) instead of a toast and a jump to My Bookings.
   const [confirmed, setConfirmed] = useState(false);
+  // From the server once paid: the amount charged now and anything still due.
+  const [paidInfo, setPaidInfo] = useState<{ paid: number; balance: number; dueBy: string | null } | null>(null);
   // Pay in full, or split (the server builds the schedule; installment 1 is charged now).
   const [plan, setPlan] = useState<PayPlan>('installment_50_50');
   // Promo code: typed, then sent with the quote; the server says if it applies.
@@ -898,6 +900,15 @@ export default function PackageCheckoutScreen() {
       });
 
       if (verifyRes?.success) {
+        const inst: any[] = verifyRes?.data?.payment?.installments || [];
+        if (inst.length) {
+          const open = inst.filter((i) => i.status !== 'paid' && i.status !== 'waived' && i.status !== 'refunded');
+          setPaidInfo({
+            paid: inst.filter((i) => i.status === 'paid').reduce((sum, i) => sum + (Number(i.amount) || 0), 0),
+            balance: open.reduce((sum, i) => sum + (Number(i.amount) || 0), 0),
+            dueBy: open.map((i) => i.dueDate).filter(Boolean).sort()[0] || null,
+          });
+        }
         tripReq.reset();
         clearResumeBooking();
         track('package_booking_paid', { packageId: pkg._id, plan });
@@ -1000,7 +1011,11 @@ export default function PackageCheckoutScreen() {
         date={start}
         dateLabel={startDate ? `${fmtDepDate(startDate)}${endDate ? ` → ${fmtDepDate(endDate)}` : ''}` : 'Dates to confirm'}
         guestsLabel={`${adults} adult${adults === 1 ? '' : 's'}${children ? `, ${children} child${children === 1 ? '' : 'ren'}` : ''}`}
-        totalLabel={`₹${estimatedTotal.toLocaleString('en-IN')}`}
+        // What was charged now, not the trip total (a deposit plan pays part)
+        totalLabel={`₹${Math.round(paidInfo?.paid || estimatedTotal).toLocaleString('en-IN')}`}
+        dueLabel={paidInfo && paidInfo.balance > 0
+          ? `₹${Math.round(paidInfo.balance).toLocaleString('en-IN')} left to pay${paidInfo.dueBy ? ` by ${fmtDepDate(String(paidInfo.dueBy))}` : ' before the trip'}`
+          : null}
         bookingRef={bookingRef}
         instant
         onViewBookings={() => router.replace('/bookings?category=packages' as any)}
