@@ -28,7 +28,7 @@ const SETTLE_MS = 160;
 const SWIPE_MIN = 24;
 
 export function SpotlightCarousel<T>({
-  data, keyExtractor, renderItem, itemWidth, gap = 12, accent = '#EA580C',
+  data, keyExtractor, renderItem, itemWidth, gap = 12, accent = '#3FAE9C',
 }: {
   data: T[];
   keyExtractor: (item: T, index: number) => string;

@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { FlashList } from '@shopify/flash-list';
 import {
@@ -160,7 +160,9 @@ export default function PackagesScreen() {
   // Last-minute deals), rendering ONE body at a time. Group Tours was missing
   // from the app entirely — it is fed by ?hasDepartures=true, a server filter,
   // which no other mobile screen was calling.
-  const [browseTab, setBrowseTab] = useState<'packages' | 'departures'>('packages');
+  // Home's "Next group departures" → See all opens straight on Group tours.
+  const { tab: tabParam } = useLocalSearchParams<{ tab?: string }>();
+  const [browseTab, setBrowseTab] = useState<'packages' | 'departures'>(tabParam === 'departures' ? 'departures' : 'packages');
   const [activeCategory, setActiveCategory] = useState<PackageCategory>('all');
   const [scope, setScope] = useState<Scope>('all');
   const [sort, setSort] = useState<string>('rating');

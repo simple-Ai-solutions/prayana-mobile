@@ -128,7 +128,8 @@ function RankCard({ place, rank, playing, near, tick, onPress }: {
           )}
           <Text style={styles.name} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>{place.name}</Text>
           <Text style={styles.strap} numberOfLines={1}>{strapOf(place.description)}</Text>
-          <Text style={[styles.rateLine]} numberOfLines={1}>★ {place.rating}{season ? `  ·  Best ${season}` : ''}</Text>
+          {/* No star rating: the numbers in lib/topIndia are typed in, not from reviews. */}
+          {season ? <Text style={[styles.rateLine]} numberOfLines={1}>Best {season}</Text> : null}
         </View>
       </View>
 
@@ -146,7 +147,7 @@ function RankCard({ place, rank, playing, near, tick, onPress }: {
           ) : from === null ? (
             <>
               <Text style={[styles.fromLabel, { color: themeColors.textSecondary }]}>Your own itinerary</Text>
-              <Text style={[styles.plan, { color: isDarkMode ? '#FB923C' : '#EA580C' }]} numberOfLines={1}>Plan a trip</Text>
+              <Text style={[styles.plan, { color: isDarkMode ? '#7FD1C1' : '#1F7A6C' }]} numberOfLines={1}>Plan a trip</Text>
             </>
           ) : (
             <>
@@ -238,7 +239,7 @@ const styles = StyleSheet.create({
     shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 },
     elevation: 3,
   },
-  rankHash: { color: '#F97316', fontSize: 11, fontWeight: '700' },
+  rankHash: { color: '#3FAE9C', fontSize: 11, fontWeight: '700' },
   rankNum: { color: '#111827', fontSize: 20, fontWeight: '900', lineHeight: 22, letterSpacing: -0.4, fontVariant: ['tabular-nums'] },
 
   photoBody: { position: 'absolute', left: 12, right: 12, bottom: 12 },
@@ -265,5 +266,5 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', gap: 8, paddingHorizontal: spacing.lg, marginTop: -6, marginBottom: 4 },
   chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 7 },
   chipText: { fontSize: 13, fontWeight: '700' },
-  go: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F97316' },
+  go: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: '#163A35' },
 });

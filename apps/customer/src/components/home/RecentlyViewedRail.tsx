@@ -21,7 +21,7 @@ import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 // next card still peeks in at the edge.
 const CARD_W = Math.round(TWO_UP_W * 1.15);
 const THUMB = 72;
-const ACCENT = '#EA580C';
+const ACCENT = '#1F7A6C'; // home teal (2026-12-12)
 
 
 /** Tidies ALL-CAPS names ("KODACHADRI TREK" → "Kodachadri Trek"). */

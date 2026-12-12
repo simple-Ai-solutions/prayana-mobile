@@ -45,6 +45,7 @@ import { CategoryGrid } from '../../components/home/CategoryGrid';
 import { HomeSearchBar } from '../../components/home/HomeSearchBar';
 import { TopIndiaRail } from '../../components/home/TopIndiaRail';
 import { ResumeBookingCard } from '../../components/home/ResumeBookingCard';
+import { DeparturesRow } from '../../components/home/DeparturesRow';
 import { HomeTopBar, HomeHello, HomeHeroCards, homeTint } from '../../components/home/HomeTop';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -424,6 +425,7 @@ export default function HomeScreen() {
 
         {/* Places as round photos, then an unfinished checkout as a banner. */}
         {isIndiaUser ? <PlacesStrip key={`places-${refreshKey}`} title="Where to next?" clean /> : null}
+        {isIndiaUser ? <DeparturesRow key={`deps-${refreshKey}`} /> : null}
         <ResumeBookingCard banner />
 
         {/* "How was it?" for a recent completed booking with no review yet. */}

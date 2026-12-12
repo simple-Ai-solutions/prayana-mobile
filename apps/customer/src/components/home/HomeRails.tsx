@@ -459,7 +459,7 @@ export function TrekkingRail() {
         data={items}
         keyExtractor={(a) => String(a._id)}
         itemWidth={SPOTLIGHT_W}
-        accent="#EA580C"
+        accent="#3FAE9C"
         renderItem={(a, _i, width) => (
           <TrekPosterCard
             activity={a}
@@ -608,7 +608,7 @@ const styles = StyleSheet.create({
   progressTrack: {
     alignSelf: 'center', width: TRACK_W, height: 4, borderRadius: 2, marginTop: 8, overflow: 'hidden',
   },
-  progressThumb: { height: 4, borderRadius: 2, backgroundColor: '#EA580C' },
+  progressThumb: { height: 4, borderRadius: 2, backgroundColor: '#3FAE9C' },
   progressSpacer: { height: 12 },
   section: { paddingTop: 36, paddingBottom: 4 },
   rail: { gap: RAIL_GAP, paddingHorizontal: spacing.lg },
@@ -638,11 +638,11 @@ const styles = StyleSheet.create({
   noticeText: { color: '#6B7280', fontSize: 11 },
   noticeStrong: { color: '#0D9488', fontWeight: '700' },
 
-  place: { color: '#EA580C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
+  place: { color: '#1F7A6C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6, marginBottom: 3 },
   title: { fontSize: 13.5, fontWeight: fontWeight.bold, lineHeight: 18, minHeight: 36 },
   priceRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8, marginTop: 10 },
   strike: { color: '#9CA3AF', fontSize: 10.5, textDecorationLine: 'line-through', marginBottom: 1 },
   price: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3 },
   per: { color: '#6B7280', fontSize: 10, fontWeight: fontWeight.normal },
-  goArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#F97316', alignItems: 'center', justifyContent: 'center' },
+  goArrow: { width: 32, height: 32, borderRadius: 16, backgroundColor: '#163A35', alignItems: 'center', justifyContent: 'center' },
 });
