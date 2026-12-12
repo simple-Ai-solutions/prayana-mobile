@@ -2,16 +2,17 @@
 // title with the route under it (so the five "Varanasi Pilgrimage" packages
 // read differently), what's included, and the price checkout will charge.
 // Used by the Divya Darshana home ("More yatras") and All Yatras.
-import React from 'react';
+import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import {
-  DD_PALETTE as C, MONTH, fromPriceOf, inclusionsOf, inr, isGroupTour, nightsDays, routeOf, shortTitle,
+  MONTH, fromPriceOf, inclusionsOf, inr, isGroupTour, nightsDays, routeOf, shortTitle,
   upcomingDepartures, type PackagePerk,
 } from '../../lib/darshana';
+import { useDDPalette, type DDPalette } from '../../lib/darshanaTheme';
 
 const PERK_ICON: Record<PackagePerk, keyof typeof Ionicons.glyphMap> = {
   Camping: 'bonfire-outline', Stay: 'bed-outline', Meals: 'restaurant-outline',
@@ -25,6 +26,8 @@ export function YatraRow({ pkg, photo, onPress }: { pkg: any; photo?: string; on
   const perks = inclusionsOf(pkg).slice(0, 3);
   const route = routeOf(pkg);
   const title = shortTitle(pkg.title);
+  const C = useDDPalette();
+  const s = useMemo(() => makeStyles(C), [C]);
 
   return (
     <Pressable
@@ -45,7 +48,7 @@ export function YatraRow({ pkg, photo, onPress }: { pkg: any; photo?: string; on
           {nightsDays(pkg) ? <View style={s.dur}><Text style={s.durText}>{nightsDays(pkg)}</Text></View> : null}
           {nextLabel ? (
             <View style={s.group}>
-              <Ionicons name="people" size={11} color="#fff" />
+              <Ionicons name="people" size={11} color={C.ON_SOLID} />
               <Text style={s.groupText}>Group · {nextLabel}</Text>
             </View>
           ) : null}
@@ -71,16 +74,16 @@ export function YatraRow({ pkg, photo, onPress }: { pkg: any; photo?: string; on
   );
 }
 
-const s = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 12, backgroundColor: '#fff', borderRadius: 18, padding: 10, borderWidth: 1, borderColor: C.SAND },
+const makeStyles = (C: DDPalette) => StyleSheet.create({
+  row: { flexDirection: 'row', gap: 12, backgroundColor: C.CARD, borderRadius: 18, padding: 10, borderWidth: 1, borderColor: C.SAND },
   img: { width: 104, height: 128, borderRadius: 14, overflow: 'hidden', backgroundColor: C.SAND },
   imgEmpty: { alignItems: 'center', justifyContent: 'center' },
   body: { flex: 1, gap: 4, paddingVertical: 2 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   dur: { backgroundColor: C.PEACH, borderRadius: 7, paddingHorizontal: 7, paddingVertical: 2 },
   durText: { fontSize: 11, color: C.RUST, fontFamily: fonts.extrabold },
-  group: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.INK, borderRadius: 7, paddingHorizontal: 7, paddingVertical: 2 },
-  groupText: { fontSize: 11, color: '#fff', fontFamily: fonts.bold },
+  group: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: C.SOLID, borderRadius: 7, paddingHorizontal: 7, paddingVertical: 2 },
+  groupText: { fontSize: 11, color: C.ON_SOLID, fontFamily: fonts.bold },
   title: { fontSize: 15, lineHeight: 19, color: C.INK, fontFamily: fonts.extrabold },
   route: { fontSize: 12, color: C.MUTED, fontFamily: fonts.medium },
   perks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 2 },

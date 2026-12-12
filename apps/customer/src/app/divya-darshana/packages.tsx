@@ -14,8 +14,10 @@ import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
 import { holidayPackagesAPI } from '@prayana/shared-services';
 import {
-  DARSHANA_CIRCUITS, DD_PALETTE as C, assignCovers, circuitHay, fromPriceOf, isGroupTour, upcomingDepartures,
+  DARSHANA_CIRCUITS, assignCovers, circuitHay, fromPriceOf, isGroupTour, upcomingDepartures,
 } from '../../lib/darshana';
+import { useTheme } from '@prayana/shared-ui';
+import { useDDPalette, type DDPalette } from '../../lib/darshanaTheme';
 import { YatraRow } from '../../components/divya-darshana/YatraRow';
 
 const CIRCUITS: { key: string; label: string; re?: RegExp }[] = [
@@ -49,9 +51,11 @@ const nightsOf = (p: any) => p.duration?.nights ?? (p.duration?.days ? p.duratio
 const openPkg = (p: any) => router.push(`/packages/${encodeURIComponent(p._id)}?from=darshana` as any);
 
 function Chip({ label, active, onPress, icon }: { label: string; active: boolean; onPress: () => void; icon?: keyof typeof Ionicons.glyphMap }) {
+  const C = useDDPalette();
+  const s = useMemo(() => makeStyles(C), [C]);
   return (
     <Pressable onPress={onPress} style={[s.chip, active && s.chipOn]} accessibilityRole="button" accessibilityState={{ selected: active }}>
-      {icon ? <Ionicons name={icon} size={13} color={active ? '#fff' : C.INK} /> : null}
+      {icon ? <Ionicons name={icon} size={13} color={active ? C.ON_SOLID : C.INK} /> : null}
       <Text style={[s.chipText, active && s.chipTextOn]}>{label}</Text>
     </Pressable>
   );
@@ -59,6 +63,9 @@ function Chip({ label, active, onPress, icon }: { label: string; active: boolean
 
 export default function DivyaDarshanaPackagesScreen() {
   const params = useLocalSearchParams<{ filter?: string; q?: string }>();
+  const C = useDDPalette();
+  const s = useMemo(() => makeStyles(C), [C]);
+  const { isDarkMode } = useTheme();
   const [query, setQuery] = useState(String(params.q || '').trim());
   const [all, setAll] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -119,7 +126,7 @@ export default function DivyaDarshanaPackagesScreen() {
   return (
     <SafeAreaView style={s.safe} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
-      <StatusBar style="dark" />
+      <StatusBar style={isDarkMode ? 'light' : 'dark'} />
 
       <View style={s.top}>
         <Pressable onPress={goBack} style={s.back} hitSlop={8} accessibilityRole="button" accessibilityLabel="Back">
@@ -200,10 +207,10 @@ export default function DivyaDarshanaPackagesScreen() {
   );
 }
 
-const s = StyleSheet.create({
+const makeStyles = (C: DDPalette) => StyleSheet.create({
   safe: { flex: 1, backgroundColor: C.CREAM },
   top: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 10 },
-  back: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#fff', borderWidth: 1, borderColor: C.SAND, alignItems: 'center', justifyContent: 'center' },
+  back: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.CARD, borderWidth: 1, borderColor: C.SAND, alignItems: 'center', justifyContent: 'center' },
   title: { fontSize: 22, color: C.INK, fontFamily: fonts.extrabold },
   kicker: { fontSize: 12, color: C.MUTED, fontFamily: fonts.semibold, marginTop: 1 },
 
@@ -212,10 +219,10 @@ const s = StyleSheet.create({
   queryChip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.PEACH, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 7 },
   queryText: { fontSize: 13, color: C.RUST, fontFamily: fonts.bold },
   chips: { gap: 8, paddingHorizontal: 16 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#fff', borderWidth: 1, borderColor: C.SAND, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
-  chipOn: { backgroundColor: C.INK, borderColor: C.INK },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: C.CARD, borderWidth: 1, borderColor: C.SAND, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  chipOn: { backgroundColor: C.SOLID, borderColor: C.SOLID },
   chipText: { fontSize: 13, color: C.INK, fontFamily: fonts.semibold },
-  chipTextOn: { color: '#fff', fontFamily: fonts.bold },
+  chipTextOn: { color: C.ON_SOLID, fontFamily: fonts.bold },
 
   list: { paddingHorizontal: 16, paddingBottom: 40, flexGrow: 1 },
   countRow: { paddingTop: 8, paddingBottom: 12, gap: 6 },
@@ -226,6 +233,6 @@ const s = StyleSheet.create({
 
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 60, gap: 12, paddingHorizontal: 24 },
   emptyText: { fontSize: 14, color: C.MUTED, textAlign: 'center', fontFamily: fonts.medium },
-  btn: { height: 44, paddingHorizontal: 22, borderRadius: 22, backgroundColor: C.INK, justifyContent: 'center' },
-  btnText: { color: '#fff', fontSize: 14.5, fontFamily: fonts.bold },
+  btn: { height: 44, paddingHorizontal: 22, borderRadius: 22, backgroundColor: C.SOLID, justifyContent: 'center' },
+  btnText: { color: C.ON_SOLID, fontSize: 14.5, fontFamily: fonts.bold },
 });

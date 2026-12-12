@@ -26,15 +26,11 @@ import { YatraRow } from '../../components/divya-darshana/YatraRow';
 import { indiaDay } from '../../lib/packageTrip';
 import { ResumeBookingCard } from '../../components/home/ResumeBookingCard';
 import { useRequireAuth } from '../../lib/useRequireAuth';
+import { useDDPalette, type DDPalette } from '../../lib/darshanaTheme';
+import { useTheme } from '@prayana/shared-ui';
 
-// ── Palette (warm ink, saffron, cream) ──
-const INK = '#2A1A12';
-const INK_SOFT = '#3D2A20';
-const SAFFRON = '#E8772E';
-const RUST = '#B4441B';
-const CREAM = '#FDF8F1';
-const SAND = '#F1E6D6';
-const MUTED = '#8A6E5A';
+// Palette (warm ink, saffron, cream): light or dark with the app's theme.
+const HERO_INK = '#2A1A12';
 const SERIF = Platform.OS === 'ios' ? 'Georgia' : 'serif';
 
 const EXPERT_PHONE = '+919449753920';
@@ -56,6 +52,9 @@ const openPkg = (p: { _id: string }) => router.push(`/packages/${encodeURICompon
 
 export default function DivyaDarshanaScreen() {
   const insets = useSafeAreaInsets();
+  const C = useDDPalette();
+  const s = useMemo(() => makeStyles(C), [C]);
+  const { isDarkMode } = useTheme();
   const [pkgs, setPkgs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
@@ -152,9 +151,9 @@ export default function DivyaDarshanaScreen() {
   const BAR_H = 64;
 
   return (
-    <View style={[s.safe, { backgroundColor: CREAM }]}>
+    <View style={[s.safe, { backgroundColor: C.CREAM }]}>
       <Stack.Screen options={{ headerShown: false }} />
-      <StatusBar style={pastHero ? 'dark' : 'light'} />
+      <StatusBar style={pastHero && !isDarkMode ? 'dark' : 'light'} />
       <ScrollView
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
@@ -171,7 +170,7 @@ export default function DivyaDarshanaScreen() {
           <LinearGradient colors={['rgba(42,26,18,0.55)', 'rgba(42,26,18,0.15)', 'rgba(42,26,18,0.85)']} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
           <View style={[s.heroTop, { paddingTop: insets.top + 8 }]}>
             <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} style={s.back} accessibilityRole="button" accessibilityLabel="Back" hitSlop={6}>
-              <Ionicons name="chevron-back" size={22} color={INK} />
+              <Ionicons name="chevron-back" size={22} color={HERO_INK} />
             </Pressable>
             <Pressable onPress={() => router.push('/bookings' as any)} style={s.myYatras} accessibilityRole="button">
               <Ionicons name="ticket-outline" size={15} color="#fff" />
@@ -190,12 +189,12 @@ export default function DivyaDarshanaScreen() {
         {/* ── Search, over the photo's edge ── */}
         <View style={s.searchWrap}>
           <View style={s.search}>
-            <Ionicons name="search" size={19} color={MUTED} />
+            <Ionicons name="search" size={19} color={C.MUTED} />
             <TextInput
               value={q}
               onChangeText={setQ}
               placeholder="Search temples, yatras or cities"
-              placeholderTextColor="#A8907E"
+              placeholderTextColor={C.PLACEHOLDER}
               style={s.searchInput}
               returnKeyType="search"
               onSubmitEditing={search}
@@ -210,20 +209,20 @@ export default function DivyaDarshanaScreen() {
         </View>
 
         {/* An unfinished checkout: one tap back to it (in-app only, never a message). */}
-        <ResumeBookingCard light />
+        <ResumeBookingCard />
 
         {/* ── Promises ── */}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.promises}>
           {PROMISES.map((p) => (
             <View key={p} style={s.promise}>
-              <View style={s.tick}><Ionicons name="checkmark" size={12} color={SAFFRON} /></View>
+              <View style={s.tick}><Ionicons name="checkmark" size={12} color={C.SAFFRON} /></View>
               <Text style={s.promiseText}>{p}</Text>
             </View>
           ))}
         </ScrollView>
 
         {loading ? (
-          <ActivityIndicator color={SAFFRON} style={{ marginTop: 40 }} />
+          <ActivityIndicator color={C.SAFFRON} style={{ marginTop: 40 }} />
         ) : (
           <>
             {/* ── Sacred circuits ── */}
@@ -268,7 +267,7 @@ export default function DivyaDarshanaScreen() {
                       const on = c === pickedCity;
                       return (
                         <Pressable key={c} onPress={() => setCity(c)} style={[s.city, on && s.cityOn]} accessibilityRole="button" accessibilityState={{ selected: on }}>
-                          <Text style={[s.cityText, on && { color: '#fff' }]}>{c}</Text>
+                          <Text style={[s.cityText, on && { color: C.ON_SOLID }]}>{c}</Text>
                         </Pressable>
                       );
                     })}
@@ -298,7 +297,7 @@ export default function DivyaDarshanaScreen() {
 
             {!groups.length && !more.length ? (
               <View style={s.empty}>
-                <Ionicons name="flower-outline" size={34} color={SAFFRON} />
+                <Ionicons name="flower-outline" size={34} color={C.SAFFRON} />
                 <Text style={s.emptyText}>Couldn’t load yatras. Check your connection and try again, or ask our yatra expert.</Text>
                 <Pressable onPress={() => setAttempt((n) => n + 1)} style={s.retry} accessibilityRole="button">
                   <Text style={s.retryText}>Try again</Text>
@@ -332,6 +331,8 @@ export default function DivyaDarshanaScreen() {
 // A group yatra: photo, length, title, what's included, its next dates, and
 // the price for the date picked.
 function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
+  const C = useDDPalette();
+  const s = useMemo(() => makeStyles(C), [C]);
   const deps = useMemo(() => upcomingDepartures(pkg), [pkg]);
   const [sel, setSel] = useState(0);
   const dep: Departure | undefined = deps[sel];
@@ -367,7 +368,7 @@ function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
             {nightsDays(pkg) ? <View style={s.dur}><Text style={s.durText}>{nightsDays(pkg)}</Text></View> : null}
             {rating ? (
               <View style={s.rating}>
-                <Ionicons name="star" size={12} color={RUST} />
+                <Ionicons name="star" size={12} color={C.RUST} />
                 <Text style={s.ratingText}>{rating.toFixed(1)}</Text>
               </View>
             ) : null}
@@ -377,7 +378,7 @@ function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
             <View style={s.perks}>
               {perks.map((k) => (
                 <View key={k} style={s.perk}>
-                  <Ionicons name={PERK_ICON[k]} size={13} color={MUTED} />
+                  <Ionicons name={PERK_ICON[k]} size={13} color={C.MUTED} />
                   <Text style={s.perkText}>{k}</Text>
                 </View>
               ))}
@@ -393,13 +394,13 @@ function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
           const on = i === sel;
           return (
             <Pressable key={d._id || d.startDate} onPress={() => setSel(i)} style={[s.date, on && s.dateOn]} accessibilityRole="button" accessibilityState={{ selected: on }}>
-              <Text style={[s.dateText, on && { color: '#fff' }]}>{day(d)}</Text>
+              <Text style={[s.dateText, on && { color: C.ON_SOLID }]}>{day(d)}</Text>
             </Pressable>
           );
         })}
         {deps.length > SHOW ? (
           <Pressable onPress={() => openPkg(pkg)} style={[s.date, s.dateMore]} accessibilityRole="button">
-            <Text style={[s.dateText, { color: RUST }]}>+{deps.length - SHOW}</Text>
+            <Text style={[s.dateText, { color: C.RUST }]}>+{deps.length - SHOW}</Text>
           </Pressable>
         ) : null}
       </View>
@@ -419,92 +420,92 @@ function DepartureCard({ pkg, photo }: { pkg: any; photo?: string }) {
 
 const SHADOW = { shadowColor: '#5A3A22', shadowOpacity: 0.1, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3 };
 
-const s = StyleSheet.create({
+const makeStyles = (C: DDPalette) => StyleSheet.create({
   safe: { flex: 1 },
-  statusCover: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: CREAM },
+  statusCover: { position: 'absolute', top: 0, left: 0, right: 0, backgroundColor: C.CREAM },
 
   // Header
-  hero: { height: 300, backgroundColor: INK, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden', justifyContent: 'space-between' },
+  hero: { height: 300, backgroundColor: HERO_INK, borderBottomLeftRadius: 28, borderBottomRightRadius: 28, overflow: 'hidden', justifyContent: 'space-between' },
   heroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20 },
   back: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#fff', alignItems: 'center', justifyContent: 'center', ...SHADOW },
   myYatras: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 38, paddingHorizontal: 14, borderRadius: 19, backgroundColor: 'rgba(42,26,18,0.6)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.18)' },
   myYatrasText: { color: '#fff', fontSize: 13.5, fontFamily: fonts.bold },
   heroText: { paddingHorizontal: 20, paddingBottom: 48, gap: 10 },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: 'rgba(42,26,18,0.6)', paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
-  badgeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: SAFFRON },
+  badgeDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: C.SAFFRON },
   badgeText: { color: '#FDE7D3', fontSize: 12, fontFamily: fonts.semibold },
   heroTitle: { color: '#fff', fontSize: 31, lineHeight: 36, fontFamily: SERIF, fontWeight: '700' },
 
   // Search
   searchWrap: { marginTop: -28, paddingHorizontal: 20 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 56, borderRadius: 28, backgroundColor: '#fff', paddingLeft: 18, paddingRight: 8, borderWidth: 1, borderColor: SAND, ...SHADOW },
-  searchInput: { flex: 1, fontSize: 15.5, color: INK, fontFamily: fonts.medium, paddingVertical: 0 },
-  searchGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: SAFFRON, alignItems: 'center', justifyContent: 'center' },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 56, borderRadius: 28, backgroundColor: C.CARD, paddingLeft: 18, paddingRight: 8, borderWidth: 1, borderColor: C.SAND, ...SHADOW },
+  searchInput: { flex: 1, fontSize: 15.5, color: C.INK, fontFamily: fonts.medium, paddingVertical: 0 },
+  searchGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.SAFFRON, alignItems: 'center', justifyContent: 'center' },
 
   // Promises
   promises: { gap: 8, paddingHorizontal: 20, paddingTop: 14 },
-  promise: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: '#fff', borderWidth: 1, borderColor: SAND },
-  tick: { width: 20, height: 20, borderRadius: 10, backgroundColor: '#FCE9DA', alignItems: 'center', justifyContent: 'center' },
-  promiseText: { fontSize: 13, color: '#7A4A2C', fontFamily: fonts.semibold },
+  promise: { flexDirection: 'row', alignItems: 'center', gap: 7, height: 36, paddingHorizontal: 12, borderRadius: 18, backgroundColor: C.CARD, borderWidth: 1, borderColor: C.SAND },
+  tick: { width: 20, height: 20, borderRadius: 10, backgroundColor: C.PEACH, alignItems: 'center', justifyContent: 'center' },
+  promiseText: { fontSize: 13, color: C.SOFT_TEXT, fontFamily: fonts.semibold },
 
   // Section headings
-  h2: { fontSize: 20, color: INK, fontFamily: fonts.extrabold, paddingHorizontal: 20, marginTop: 24, marginBottom: 12 },
+  h2: { fontSize: 20, color: C.INK, fontFamily: fonts.extrabold, paddingHorizontal: 20, marginTop: 24, marginBottom: 12 },
   h2Row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 0, paddingRight: 20, marginTop: 26 },
-  seeAll: { fontSize: 14, color: RUST, fontFamily: fonts.bold, paddingHorizontal: 0 },
-  sub: { fontSize: 13, color: MUTED, fontFamily: fonts.medium, paddingHorizontal: 20, marginTop: 3, marginBottom: 12 },
+  seeAll: { fontSize: 14, color: C.RUST, fontFamily: fonts.bold, paddingHorizontal: 0 },
+  sub: { fontSize: 13, color: C.MUTED, fontFamily: fonts.medium, paddingHorizontal: 20, marginTop: 3, marginBottom: 12 },
 
   // Circuit tiles
   tiles: { gap: 10, paddingHorizontal: 20 },
-  tile: { width: 96, height: 120, borderRadius: 22, overflow: 'hidden', backgroundColor: SAND },
+  tile: { width: 96, height: 120, borderRadius: 22, overflow: 'hidden', backgroundColor: C.SAND },
   tileFoot: { position: 'absolute', left: 8, right: 8, bottom: 9, alignItems: 'center' },
   tileName: { color: '#fff', fontSize: 13.5, fontFamily: fonts.extrabold },
   tileCount: { color: 'rgba(255,255,255,0.85)', fontSize: 10.5, fontFamily: fonts.semibold, marginTop: 1 },
 
   // Cities
   cities: { gap: 8, paddingHorizontal: 20, alignItems: 'center', marginBottom: 14 },
-  fromLabel: { fontSize: 13, color: MUTED, fontFamily: fonts.semibold, marginRight: 2 },
-  city: { height: 38, paddingHorizontal: 16, borderRadius: 19, backgroundColor: '#fff', borderWidth: 1, borderColor: SAND, justifyContent: 'center' },
-  cityOn: { backgroundColor: INK, borderColor: INK },
-  cityText: { fontSize: 14, color: INK, fontFamily: fonts.bold },
+  fromLabel: { fontSize: 13, color: C.MUTED, fontFamily: fonts.semibold, marginRight: 2 },
+  city: { height: 38, paddingHorizontal: 16, borderRadius: 19, backgroundColor: C.CARD, borderWidth: 1, borderColor: C.SAND, justifyContent: 'center' },
+  cityOn: { backgroundColor: C.SOLID, borderColor: C.SOLID },
+  cityText: { fontSize: 14, color: C.INK, fontFamily: fonts.bold },
 
   // Departure card
-  card: { backgroundColor: '#fff', borderRadius: 22, padding: 14, borderWidth: 1, borderColor: SAND, ...SHADOW },
+  card: { backgroundColor: C.CARD, borderRadius: 22, padding: 14, borderWidth: 1, borderColor: C.SAND, ...SHADOW },
   cardTop: { flexDirection: 'row', gap: 12 },
-  cardImg: { width: 96, height: 112, borderRadius: 16, overflow: 'hidden', backgroundColor: SAND, justifyContent: 'flex-end' },
+  cardImg: { width: 96, height: 112, borderRadius: 16, overflow: 'hidden', backgroundColor: C.SAND, justifyContent: 'flex-end' },
   seatTag: { backgroundColor: 'rgba(180,68,27,0.92)', paddingVertical: 4, alignItems: 'center' },
   seatText: { color: '#fff', fontSize: 9.5, fontFamily: fonts.extrabold, letterSpacing: 0.4 },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dur: { backgroundColor: '#FCE9DA', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
-  durText: { fontSize: 11.5, color: RUST, fontFamily: fonts.extrabold },
+  dur: { backgroundColor: C.PEACH, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
+  durText: { fontSize: 11.5, color: C.RUST, fontFamily: fonts.extrabold },
   rating: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  ratingText: { fontSize: 13, color: INK, fontFamily: fonts.bold },
-  cardTitle: { fontSize: 16, lineHeight: 21, color: INK, fontFamily: fonts.extrabold },
+  ratingText: { fontSize: 13, color: C.INK, fontFamily: fonts.bold },
+  cardTitle: { fontSize: 16, lineHeight: 21, color: C.INK, fontFamily: fonts.extrabold },
   perks: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   perk: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  perkText: { fontSize: 12, color: MUTED, fontFamily: fonts.semibold },
-  dash: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: SAND, marginVertical: 12 },
+  perkText: { fontSize: 12, color: C.MUTED, fontFamily: fonts.semibold },
+  dash: { borderTopWidth: 1, borderStyle: 'dashed', borderColor: C.SAND, marginVertical: 12 },
   datesRow: { flexDirection: 'row', gap: 8, flexWrap: 'wrap' },
-  date: { height: 34, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: SAND, backgroundColor: '#fff', justifyContent: 'center' },
-  dateOn: { backgroundColor: INK, borderColor: INK },
-  dateMore: { borderStyle: 'dashed', borderColor: '#E7C9B2' },
-  dateText: { fontSize: 13, color: INK, fontFamily: fonts.bold },
+  date: { height: 34, paddingHorizontal: 12, borderRadius: 10, borderWidth: 1, borderColor: C.SAND, backgroundColor: C.CARD, justifyContent: 'center' },
+  dateOn: { backgroundColor: C.SOLID, borderColor: C.SOLID },
+  dateMore: { borderStyle: 'dashed', borderColor: C.DASH },
+  dateText: { fontSize: 13, color: C.INK, fontFamily: fonts.bold },
   buyRow: { flexDirection: 'row', alignItems: 'center', marginTop: 12, gap: 12 },
-  price: { fontSize: 20, color: INK, fontFamily: fonts.extrabold },
-  per: { fontSize: 12, color: MUTED, fontFamily: fonts.medium },
-  reserve: { height: 46, paddingHorizontal: 22, borderRadius: 14, backgroundColor: SAFFRON, justifyContent: 'center' },
+  price: { fontSize: 20, color: C.INK, fontFamily: fonts.extrabold },
+  per: { fontSize: 12, color: C.MUTED, fontFamily: fonts.medium },
+  reserve: { height: 46, paddingHorizontal: 22, borderRadius: 14, backgroundColor: C.SAFFRON, justifyContent: 'center' },
   reserveText: { color: '#fff', fontSize: 15.5, fontFamily: fonts.extrabold },
 
 
   empty: { alignItems: 'center', gap: 10, padding: 32 },
-  emptyText: { fontSize: 14, color: MUTED, textAlign: 'center', fontFamily: fonts.medium },
-  retry: { marginTop: 4, height: 44, paddingHorizontal: 24, borderRadius: 22, backgroundColor: INK, justifyContent: 'center' },
-  retryText: { color: '#fff', fontSize: 14.5, fontFamily: fonts.bold },
+  emptyText: { fontSize: 14, color: C.MUTED, textAlign: 'center', fontFamily: fonts.medium },
+  retry: { marginTop: 4, height: 44, paddingHorizontal: 24, borderRadius: 22, backgroundColor: C.SOLID, justifyContent: 'center' },
+  retryText: { color: C.ON_SOLID, fontSize: 14.5, fontFamily: fonts.bold },
 
   // Bottom bar
   barWrap: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 14 },
-  bar: { flexDirection: 'row', gap: 8, padding: 7, borderRadius: 32, backgroundColor: INK, ...SHADOW, shadowOpacity: 0.3 },
+  bar: { flexDirection: 'row', gap: 8, padding: 7, borderRadius: 32, backgroundColor: C.BAR, ...SHADOW, shadowOpacity: 0.3 },
   barBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 26 },
-  barGhost: { backgroundColor: INK_SOFT },
-  barMain: { backgroundColor: SAFFRON },
+  barGhost: { backgroundColor: C.BAR_SOFT },
+  barMain: { backgroundColor: C.SAFFRON },
   barText: { color: '#fff', fontSize: 14.5, fontFamily: fonts.bold },
 });
