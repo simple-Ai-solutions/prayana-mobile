@@ -11,7 +11,6 @@ import { router } from 'expo-router';
 import { fonts, useTheme } from '@prayana/shared-ui';
 import { useAuth } from '@prayana/shared-hooks';
 import { useNotificationStore } from '../../lib/notifications';
-import { sizedImageUrl } from '../../lib/imageUrl';
 import { PressableScale } from '../ui/PressableScale';
 import { loadWeather } from './HomeGreeting';
 
@@ -20,10 +19,8 @@ export const homeTint = (dark: boolean) => (dark ? '#0E1917' : '#EEF4F1');
 export const TEAL_INK = '#163A35';
 export const TEAL = '#4FBFAE';
 
-// The Holidays page opens on the same Havelock beach, so the card and the
-// page it opens feel like one place.
-const HOLIDAY_PHOTO =
-  'https://prayanaai.com/images/destination-galleries/havelock-island-india/havelock-island/gallery-10_google_places_3dccaea1.jpg';
+// Isha waving, from the website. Swap this one URL when the new Isha picture is ready.
+const ISHA_HERO = 'https://prayanaai.com/mascot/isha-wave.png';
 
 const firstName = (user: any) =>
   user && user.uid !== 'guest-user' && user.displayName ? String(user.displayName).trim().split(/\s+/)[0] : '';
@@ -111,25 +108,46 @@ export function HomeHello() {
   );
 }
 
+function SmallTile({ icon, title, sub, bg, fg, onPress }: {
+  icon: keyof typeof Ionicons.glyphMap; title: string; sub: string; bg: string; fg: string; onPress: () => void;
+}) {
+  const { themeColors, isDarkMode } = useTheme();
+  return (
+    <PressableScale onPress={onPress} scaleTo={0.97} style={[s.tile, { backgroundColor: bg }]} accessibilityRole="button" accessibilityLabel={`${title}, ${sub}`}>
+      <View style={[s.tileIcon, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : '#FFFFFF' }]}>
+        <Ionicons name={icon} size={20} color={fg} />
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={fg} style={s.tileChev} />
+      <View>
+        <Text style={[s.tileTitle, { color: isDarkMode ? themeColors.text : TEAL_INK }]}>{title}</Text>
+        <Text style={[s.tileSub, { color: themeColors.textSecondary }]} numberOfLines={2}>{sub}</Text>
+      </View>
+    </PressableScale>
+  );
+}
+
 export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
   const { isDarkMode } = useTheme();
   return (
     <View style={s.cards}>
-      <PressableScale
-        onPress={() => router.push('/packages' as any)}
-        scaleTo={0.97}
-        wrapperStyle={{ flex: 1 }}
-        style={s.card}
-        accessibilityRole="button"
-        accessibilityLabel="Holiday packages"
-      >
-        <Image source={{ uri: sizedImageUrl(HOLIDAY_PHOTO, 500) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
-        <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.25)']} locations={[0, 0.5, 1]} style={StyleSheet.absoluteFill} />
-        <Text style={s.cardTitle}>Holiday{'\n'}packages</Text>
-        <View style={s.dealPill}>
-          <Text style={s.dealText}>See deals</Text>
-        </View>
-      </PressableScale>
+      <View style={s.leftCol}>
+        <SmallTile
+          icon="airplane-outline"
+          title="Flights"
+          sub="Domestic & international"
+          bg={isDarkMode ? '#15212C' : '#E4F0FB'}
+          fg={isDarkMode ? '#8EC2F0' : '#3477C2'}
+          onPress={() => router.push({ pathname: '/chat', params: { initialMessage: 'Help me find flights', context: 'home' } } as any)}
+        />
+        <SmallTile
+          icon="bed-outline"
+          title="Hotels"
+          sub="Stays near your trip"
+          bg={isDarkMode ? '#1D1A27' : '#F1ECF8'}
+          fg={isDarkMode ? '#C3AEE8' : '#7A5AB0'}
+          onPress={() => router.push('/hotels' as any)}
+        />
+      </View>
 
       <PressableScale
         onPress={onPlan}
@@ -137,11 +155,15 @@ export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
         wrapperStyle={{ flex: 1 }}
         style={[s.card, { borderWidth: isDarkMode ? 1 : 0, borderColor: 'rgba(255,255,255,0.08)' }]}
         accessibilityRole="button"
-        accessibilityLabel="Plan with AI, a day-by-day trip in a minute"
+        accessibilityLabel="Plan with Isha, a day-by-day trip in a minute"
       >
         <LinearGradient colors={['#2C6A60', TEAL_INK, '#0E2724']} locations={[0, 0.55, 1]} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={StyleSheet.absoluteFill} />
-        <Text style={s.cardTitle}>Plan with AI</Text>
-        <Text style={s.cardSub}>Day-by-day trip in a minute</Text>
+        <View style={s.glow} />
+        <Image source={{ uri: ISHA_HERO }} style={s.isha} contentFit="contain" transition={200} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
+        <View style={s.planText}>
+          <Text style={s.cardTitle}>Plan with Isha</Text>
+          <Text style={s.cardSub}>Day-by-day trip in a minute</Text>
+        </View>
         <Pressable
           onPress={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any)}
           style={({ pressed }) => [s.ask, pressed && { opacity: 0.85 }]}
@@ -149,7 +171,7 @@ export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
           accessibilityLabel="Ask Isha anything"
         >
           <Text style={s.askText} numberOfLines={1}>Ask anything</Text>
-          <View style={s.askGo}><Ionicons name="sparkles" size={14} color="#FFFFFF" /></View>
+          <Ionicons name="arrow-forward" size={17} color="#FFFFFF" style={{ marginRight: 8 }} />
         </Pressable>
       </PressableScale>
     </View>
@@ -172,16 +194,22 @@ const s = StyleSheet.create({
   helloText: { fontSize: 27, lineHeight: 34, fontFamily: fonts.extrabold, letterSpacing: -0.5 },
 
   cards: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingTop: 6 },
-  card: { height: 172, borderRadius: 24, overflow: 'hidden', padding: 16, ...SHADOW },
+  card: { height: 234, borderRadius: 24, overflow: 'hidden', padding: 16, ...SHADOW },
+  leftCol: { flex: 1, gap: 10 },
+  tile: { height: 112, borderRadius: 22, padding: 12, paddingLeft: 14, justifyContent: 'space-between', overflow: 'hidden' },
+  tileIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  tileChev: { position: 'absolute', top: 14, right: 12 },
+  tileTitle: { fontSize: 17, lineHeight: 21, fontFamily: fonts.extrabold },
+  tileSub: { fontSize: 12, lineHeight: 16, fontFamily: fonts.medium, marginTop: 1 },
+  glow: { position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(111,211,193,0.16)' },
+  isha: { position: 'absolute', right: -6, top: 0, width: 118, height: 118 },
+  planText: { position: 'absolute', left: 14, right: 12, bottom: 64 },
   cardTitle: { color: '#FFFFFF', fontSize: 19, lineHeight: 23, fontFamily: fonts.extrabold },
   cardSub: { color: 'rgba(255,255,255,0.78)', fontSize: 12.5, lineHeight: 17, fontFamily: fonts.medium, marginTop: 4 },
-  dealPill: { position: 'absolute', left: 14, bottom: 14, backgroundColor: '#EA7A30', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
-  dealText: { color: '#FFFFFF', fontSize: 12.5, fontFamily: fonts.bold },
   ask: {
     position: 'absolute', left: 12, right: 12, bottom: 12, height: 42, borderRadius: 21,
     backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
     flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 5,
   },
   askText: { flex: 1, color: 'rgba(255,255,255,0.88)', fontSize: 13, fontFamily: fonts.medium },
-  askGo: { width: 32, height: 32, borderRadius: 16, backgroundColor: TEAL, alignItems: 'center', justifyContent: 'center' },
 });
