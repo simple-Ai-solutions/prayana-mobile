@@ -139,3 +139,31 @@ export function archPosterNames(pkg: any) {
 }
 
 export const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
+
+// ─── Circuits ────────────────────────────────────────────────────────────
+// One list for the Divya Darshana home tiles and the All Yatras chips, matched
+// over a package's title and destinations.
+export const DARSHANA_CIRCUITS: { key: string; label: string; re: RegExp }[] = [
+  { key: 'kashi', label: 'Kashi', re: /varanasi|kashi|sarnath/i },
+  { key: 'ayodhya', label: 'Ayodhya', re: /ayodhya/i },
+  { key: 'chardham', label: 'Char Dham', re: /char dham|do dham|kedarnath|badrinath|gangotri|yamunotri/i },
+  { key: 'braj', label: 'Braj', re: /vrindavan|mathura|braj/i },
+  { key: 'jyotirlinga', label: 'Jyotirlinga', re: /ujjain|omkareshwar|mahakal|baidyanath|deoghar|deogarh|somnath|jyotirlinga|srisailam|rameshwaram|trimbak/i },
+  { key: 'buddhist', label: 'Buddhist', re: /bodhgaya|bodh gaya|sarnath/i },
+];
+
+export const circuitHay = (pkg: any) =>
+  `${pkg?.title || ''} ${pkg?.primaryDestination || ''} ${(pkg?.destinations || []).map((d: any) => d?.name || d?.city).join(' ')}`;
+
+/** "Srinagar International Airport (SXR)" → "Srinagar"; "Varanasi" stays. */
+export function startCityOf(pkg: any): string {
+  const raw = String(pkg?.startPoint || '').trim();
+  if (!raw) return '';
+  return raw.replace(/\s*\(.*?\)\s*/g, ' ').replace(/\s+(international\s+)?(airport|railway station|junction).*$/i, '').split(',')[0].trim();
+}
+
+/** "Varanasi, Prayagraj & Ayodhya — Group Tour, 3N/4D" → "Varanasi, Prayagraj & Ayodhya". */
+export function shortTitle(title = ''): string {
+  const head = title.split(/\s+[—–]\s+/)[0].replace(/\s+\d+N\s*\/\s*\d+D\b.*$/i, '').trim();
+  return head || title;
+}

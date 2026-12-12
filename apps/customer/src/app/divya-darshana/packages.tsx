@@ -18,6 +18,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme, spacing, fontSize, fontWeight, borderRadius } from '@prayana/shared-ui';
 import { holidayPackagesAPI } from '@prayana/shared-services';
 import { normalizeImageUrl } from '../../lib/imageUrl';
+import { DARSHANA_CIRCUITS, circuitHay } from '../../lib/darshana';
 
 // Devotional palette (matches the DD landing).
 const MAROON = '#7A1F0A';
@@ -45,14 +46,11 @@ type Pkg = {
   tags?: string[] | string;
 };
 
-// Circuit filters — regex over title + destination names (web parity).
+// Circuit filters: the same circuits as the Divya Darshana home tiles.
 const CIRCUITS: { key: string; label: string; re?: RegExp }[] = [
   { key: 'all', label: 'All' },
   { key: 'grouptour', label: 'Group departures' }, // matched via tags, handled separately
-  { key: 'chardham', label: 'Char Dham', re: /char dham|do dham|kedarnath|badrinath|gangotri|yamunotri/i },
-  { key: 'kashi', label: 'Kashi & Ayodhya', re: /varanasi|kashi|ayodhya|prayagraj|sarnath/i },
-  { key: 'jyotirlinga', label: 'Jyotirlinga', re: /ujjain|omkareshwar|mahakal|baidyanath|deoghar|somnath/i },
-  { key: 'buddhist', label: 'Buddhist', re: /bodhgaya|bodh gaya|sarnath|gaya/i },
+  ...DARSHANA_CIRCUITS,
 ];
 
 const DURATIONS: { key: string; label: string; test: (n: number) => boolean }[] = [
@@ -62,8 +60,7 @@ const DURATIONS: { key: string; label: string; test: (n: number) => boolean }[] 
   { key: 'long', label: '7+ nights', test: (n) => n >= 7 },
 ];
 
-const hay = (p: Pkg) =>
-  `${p.title} ${p.primaryDestination || ''} ${(p.destinations || []).map((d) => d.name || d.city).join(' ')}`;
+const hay = (p: Pkg) => circuitHay(p);
 const tagsOf = (p: Pkg) => (Array.isArray(p.tags) ? p.tags.join(',') : String(p.tags || '')).toLowerCase();
 const pkgImage = (p: Pkg) => {
   const url = p.images?.find((i) => i.isPrimary)?.url || p.images?.[0]?.url;
@@ -74,11 +71,13 @@ const pkgPlace = (p: Pkg) =>
 
 export default function DivyaDarshanaPackagesScreen() {
   const { themeColors } = useTheme();
-  const params = useLocalSearchParams<{ filter?: string }>();
+  const params = useLocalSearchParams<{ filter?: string; q?: string }>();
+  // Typed on the Divya Darshana home; shown as a chip that can be cleared.
+  const [query, setQuery] = useState(String(params.q || '').trim());
 
   const [all, setAll] = useState<Pkg[]>([]);
   const [loading, setLoading] = useState(true);
-  const [circuit, setCircuit] = useState<string>(params.filter === 'grouptour' ? 'grouptour' : 'all');
+  const [circuit, setCircuit] = useState<string>(CIRCUITS.some((c) => c.key === params.filter) ? String(params.filter) : 'all');
   const [duration, setDuration] = useState<string>('any');
 
   const load = useCallback(async () => {
@@ -97,6 +96,10 @@ export default function DivyaDarshanaPackagesScreen() {
   const filtered = useMemo(() => {
     const durTest = DURATIONS.find((d) => d.key === duration)?.test || (() => true);
     let list = all.filter((p) => durTest(p.duration?.nights ?? 0));
+    if (query) {
+      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+      list = list.filter((p) => { const h = `${hay(p)} ${tagsOf(p)}`.toLowerCase(); return words.every((w) => h.includes(w)); });
+    }
     if (circuit === 'grouptour') {
       const t = tagsOf;
       list = list.filter((p) => t(p).includes('grouptour') || t(p).includes('fixeddeparture'));
@@ -105,7 +108,7 @@ export default function DivyaDarshanaPackagesScreen() {
       if (re) list = list.filter((p) => re.test(hay(p)));
     }
     return list.slice().sort((a, b) => (a.pricing?.startingFrom || 0) - (b.pricing?.startingFrom || 0));
-  }, [all, circuit, duration]);
+  }, [all, circuit, duration, query]);
 
   // Hide circuit chips that have zero matching stock (web behaviour).
   const availableCircuits = useMemo(
@@ -136,6 +139,15 @@ export default function DivyaDarshanaPackagesScreen() {
 
       {/* Circuit chips */}
       <View>
+        {query ? (
+          <View style={styles.queryRow}>
+            <TouchableOpacity onPress={() => setQuery('')} style={[styles.chip, { borderColor: SAFFRON, backgroundColor: SAFFRON + '22' }]} accessibilityLabel={`Clear search ${query}`}>
+              <Ionicons name="search" size={13} color={SAFFRON} />
+              <Text style={[styles.chipText, { color: SAFFRON }]}>“{query}”</Text>
+              <Ionicons name="close" size={14} color={SAFFRON} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} style={styles.chipsWrap}>
           {availableCircuits.map((c) => {
             const active = circuit === c.key;
@@ -179,7 +191,7 @@ export default function DivyaDarshanaPackagesScreen() {
             <View style={styles.center}>
               <Ionicons name="flower-outline" size={40} color={themeColors.textTertiary} />
               <Text style={[styles.emptyText, { color: themeColors.textSecondary }]}>
-                No yatras match these filters. Try “All”.
+                {query ? `No yatras match “${query}”. Clear the search or try another place.` : 'No yatras match these filters. Try “All”.'}
               </Text>
             </View>
           ) : (
@@ -251,6 +263,7 @@ const styles = StyleSheet.create({
   topBarTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold },
 
   chipsWrap: { flexGrow: 0 },
+  queryRow: { flexDirection: 'row', paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   chips: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1.5, borderRadius: 999, paddingHorizontal: spacing.md, paddingVertical: 7 },
   chipSm: { borderWidth: 1, borderRadius: 999, paddingHorizontal: spacing.md, paddingVertical: 6 },
