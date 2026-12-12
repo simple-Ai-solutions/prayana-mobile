@@ -12,6 +12,7 @@ import {
   Platform,
   BackHandler,
   TextInput as RNTextInput,
+  Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -519,6 +520,9 @@ export default function PackageCheckoutScreen() {
   // jumped at the end — the same price the package page had already shown.
   const [livePrice, setLivePrice] = useState<any>(null);
   const [pricing, setPricing] = useState(false);
+  // Options priced for a whole vehicle or group (a 12-seat tempo traveller)
+  // only sell to that many people; the quote says so with GROUP_TOO_SMALL.
+  const [groupMin, setGroupMin] = useState(0);
   useEffect(() => {
     if (!pkg || !variantName) return;
     let alive = true;
@@ -539,9 +543,12 @@ export default function PackageCheckoutScreen() {
           // The server builds the dated schedule for a split plan.
           paymentPlan: plan,
         });
-        if (alive) setLivePrice(res?.data || null);
-      } catch {
-        if (alive) setLivePrice(null);
+        if (alive) { setLivePrice(res?.data || null); setGroupMin(0); }
+      } catch (e: any) {
+        if (alive) {
+          setLivePrice(null);
+          setGroupMin(e?.code === 'GROUP_TOO_SMALL' ? Number(e?.data?.minGroupSize) || 0 : 0);
+        }
       } finally {
         if (alive) setPricing(false);
       }
@@ -598,7 +605,7 @@ export default function PackageCheckoutScreen() {
         <>
           {pp > 0 ? (
             <ReviewRow
-              label={selectedVariant ? optionLabel(selectedVariant, pkg?.variants || []) : 'Trip price'}
+              label={selectedVariant && (pkg?.variants || []).length > 1 ? optionLabel(selectedVariant, pkg!.variants!) : 'Trip price'}
               sub={`${inr(pp)} × ${totalTravelers} traveller${totalTravelers === 1 ? '' : 's'}`}
               value={inr(clientEstimate)}
             />
@@ -710,6 +717,10 @@ export default function PackageCheckoutScreen() {
       }
       if (totalTravelers < 1) {
         Toast.show({ type: 'error', text1: 'At least one traveller required' });
+        return false;
+      }
+      if (groupMin > totalTravelers) {
+        Toast.show({ type: 'error', text1: `This option is for groups of ${groupMin} or more`, text2: 'Add travellers, or ask us for a quote.' });
         return false;
       }
       if (!startDate || !endDate) {
@@ -1116,7 +1127,7 @@ export default function PackageCheckoutScreen() {
 
           {step === 'travelers' && (
             <>
-              {pkg.variants && pkg.variants.length > 0 && selectedVariant && !showStays ? (
+              {pkg.variants && pkg.variants.length > 1 && selectedVariant && !showStays ? (
                 <View style={styles.section}>
                   <View style={styles.stayRow}>
                     <View style={{ flex: 1 }}>
@@ -1133,7 +1144,7 @@ export default function PackageCheckoutScreen() {
                     ) : null}
                   </View>
                 </View>
-              ) : pkg.variants && pkg.variants.length > 0 ? (
+              ) : pkg.variants && pkg.variants.length > 1 ? (
                 <View style={styles.section}>
                   <Text style={styles.sectionTitle}>{pkg.variants.length > 1 ? 'Choose your stay' : 'Your stay'}</Text>
                   {sharedBasis(pkg.variants) ? (
@@ -1304,6 +1315,31 @@ export default function PackageCheckoutScreen() {
                   max={10}
                   onChange={setChildren}
                 />
+                {groupMin > totalTravelers ? (
+                  <View style={styles.groupNote}>
+                    <Text style={styles.groupNoteTitle}>This price is for a group of {groupMin} or more</Text>
+                    <Text style={styles.hint}>
+                      {inr(variantPrice(selectedVariant))} per person is the rate when {groupMin} people share the trip. For {totalTravelers}, we&apos;ll send you a price.
+                    </Text>
+                    <View style={styles.groupNoteRow}>
+                      <TouchableOpacity
+                        style={styles.groupNoteBtn}
+                        onPress={() => setAdults(Math.max(1, groupMin - children))}
+                        accessibilityRole="button"
+                      >
+                        <Text style={styles.groupNoteBtnText}>Make it {groupMin}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[styles.groupNoteBtn, styles.groupNoteBtnMain]}
+                        onPress={() => Linking.openURL(`https://wa.me/${(ENV.enquiryWhatsapp || '919449753920').replace(/\D/g, '')}?text=${encodeURIComponent(`Hi, please send me a price for "${pkg.title}" for ${totalTravelers} ${totalTravelers === 1 ? 'person' : 'people'}${startDate ? ` from ${fmtDepDate(startDate)}` : ''}.`)}`).catch(() => {})}
+                        accessibilityRole="button"
+                      >
+                        <Ionicons name="logo-whatsapp" size={16} color="#fff" />
+                        <Text style={[styles.groupNoteBtnText, { color: '#fff' }]}>Get a price for {totalTravelers}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                ) : null}
               </View>
 
               {singleSupplement > 0 ? (
@@ -1551,7 +1587,7 @@ export default function PackageCheckoutScreen() {
             <View style={styles.sectionPlain}>
               <Text style={styles.sectionTitle}>Review & pay</Text>
               <Card style={styles.review}>
-                <ReviewRow label="Stay" value={selectedVariant ? optionLabel(selectedVariant, pkg.variants || []) : variantName || ''} />
+                {selectedVariant && (pkg.variants || []).length > 1 ? <ReviewRow label="Stay" value={optionLabel(selectedVariant, pkg.variants!)} /> : null}
                 <ReviewRow label="Travellers" value={`${adults} adult${adults === 1 ? '' : 's'}${children ? ` · ${children} child${children === 1 ? '' : 'ren'}` : ''}`} />
                 <ReviewRow label="Travel" value={startDate ? `${fmtDepDate(startDate)}${endDate ? ` → ${fmtDepDate(endDate)}` : ''}` : ''} />
                 <ReviewRow
@@ -1971,6 +2007,12 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   variantName: { fontSize: 15, fontFamily: fonts.bold, color: colors.text },
   variantHint: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 2 },
   variantPrice: { fontSize: 15, fontFamily: fonts.extrabold, color: colors.text },
+  groupNote: { marginTop: 14, padding: 12, borderRadius: 12, backgroundColor: '#fff7ed', borderWidth: 1, borderColor: '#fed7aa', gap: 6 },
+  groupNoteTitle: { fontSize: 14, fontFamily: fonts.bold, color: '#9a3412' },
+  groupNoteRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
+  groupNoteBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, borderWidth: 1, borderColor: '#fdba74', backgroundColor: '#fff' },
+  groupNoteBtnMain: { backgroundColor: '#16a34a', borderColor: '#16a34a' },
+  groupNoteBtnText: { fontSize: 13, fontFamily: fonts.bold, color: '#9a3412' },
 
   counterRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
   counterLabel: { fontSize: 15, fontFamily: fonts.semibold, color: colors.text },
