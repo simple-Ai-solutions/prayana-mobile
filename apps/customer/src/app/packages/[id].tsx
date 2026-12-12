@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePartySize, gstNote, gstRate } from '../../lib/packageTrip';
 import {
   View,
   Text,
@@ -271,8 +272,9 @@ export default function PackageDetailScreen() {
   const [backfillImages, setBackfillImages] = useState<string[]>([]);
   const [similar, setSimilar] = useState<any[]>([]);
   // Travellers and departure chosen here carry into checkout.
-  // Checkout picks the date and party; the quote here is for two adults.
-  const adults = 2;
+  // The group size picked on the holidays list (1 until changed); checkout
+  // opens with it and can still change it.
+  const adults = usePartySize((st) => st.size);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const comparePicks = useComparePicks();
@@ -865,7 +867,7 @@ export default function PackageDetailScreen() {
   // The bar follows the Per person / For N switch and shows only that basis:
   // "For N" → the party's total incl. taxes (extras included);
   // "Per person" → the per-person price with each person's share of the extras.
-  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && forParty;
+  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && forParty && adults >= 2;
 
   // Tapping the "included" icons opens that row and brings it into view.
   const openKnow = (id: string) => {
@@ -1394,7 +1396,7 @@ export default function PackageDetailScreen() {
                 taxLine ? <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text> : null
               ) : ctaPrice > 0 ? (
                 <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                  {extrasTotal > 0 ? `+ ₹${extrasTotal.toLocaleString('en-IN')} meals & extras · + taxes` : '+ taxes & fees'}
+                  {extrasTotal > 0 ? `+ ₹${extrasTotal.toLocaleString('en-IN')} meals & extras · ${gstNote(gstRate(selectedVariant))}` : gstNote(gstRate(selectedVariant))}
                 </Text>
               ) : null}
             </>

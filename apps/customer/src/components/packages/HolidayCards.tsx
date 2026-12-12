@@ -18,6 +18,7 @@ import { useTheme } from '@prayana/shared-ui';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { FULL_W, TWO_UP_W } from '../../lib/railLayout';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
+import { isSellableDeparture, gstRate, gstNote } from '../../lib/packageTrip';
 
 // Photos known to be taller than wide, so a re-mounted card frames them
 // right away instead of jumping after load.
@@ -105,18 +106,18 @@ export function uniqueCovers(list: any[]): Map<string, string> {
  * aren't in the payload. MRP is shown only when that option has a real one.
  */
 export function pkgPrice(pkg: any) {
-  let best: { a: number; mrp: number } | null = null;
+  let best: { a: number; mrp: number; type: string; gst: number } | null = null;
   for (const v of pkg?.variants || []) {
     const pr = v?.pricing;
     if (!pr || pr.isOnRequest) continue;
     const a = Number(pr.display?.amount ?? pr.basePrice) || 0;
-    if (a > 0 && (!best || a < best.a)) best = { a, mrp: Number(pr.mrp) || 0 };
+    if (a > 0 && (!best || a < best.a)) best = { a, mrp: Number(pr.mrp) || 0, type: pr.priceType || 'per_person', gst: gstRate(v) };
   }
   const price = best ? best.a : pkg?.platformSellingPrice || pkg?.pricing?.startingFrom || 0;
   const mrpRaw = best ? best.mrp : pkg?.pricing?.mrp || 0;
   const mrp = mrpRaw > price ? mrpRaw : 0;
   const off = mrp ? Math.round((1 - price / mrp) * 100) : 0;
-  return { price, mrp, off };
+  return { price, mrp, off, priceType: best ? best.type : 'per_person', gst: best ? best.gst : 5 };
 }
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
@@ -267,7 +268,7 @@ export function DealTile({ pkg, onPress }: { pkg: any; onPress: () => void }) {
           </View>
         ) : null}
         <Text style={[s.tilePrice, { color: themeColors.text }]}>{inr(price)}</Text>
-        <Text style={[s.tilePer, { color: themeColors.textTertiary }]}>per person + taxes</Text>
+        <Text style={[s.tilePer, { color: themeColors.textTertiary }]}>per person · {gstNote(pkgPrice(pkg).gst)}</Text>
       </View>
     </Pressable>
   );
@@ -287,9 +288,7 @@ export function firstBookable(pkg: any): { date: Date; fixed: boolean; left: num
   earliest.setDate(earliest.getDate() + notice);
   if (pkg?.packageType === 'fixed') {
     const d = (Array.isArray(pkg?.departures) ? pkg.departures : [])
-      .filter((x: any) => x?.status === 'open'
-        && (Number(x.bookedSlots) || 0) < (Number(x.availableSlots) || 0)
-        && new Date(x.startDate) >= earliest)
+      .filter((x: any) => isSellableDeparture(x) && new Date(x.startDate) >= earliest)
       .sort((x: any, y: any) => +new Date(x.startDate) - +new Date(y.startDate))[0];
     if (!d) return null;
     return { date: new Date(d.startDate), fixed: true, left: (Number(d.availableSlots) || 0) - (Number(d.bookedSlots) || 0) };
@@ -413,7 +412,7 @@ export function HolidayCard({ pkg, onPress, compareOn, onCompare }: {
             ) : null}
             <Text style={[s.price, { color: themeColors.text }]}>{inr(price)}</Text>
             <Text style={[s.per, { color: themeColors.textTertiary }]}>
-              per person + taxes{Number(pkg?.duration?.days) > 1 ? ` · ${inr(Math.round(price / Number(pkg.duration.days)))}/day` : ''}
+              per person · {gstNote(pkgPrice(pkg).gst)}{Number(pkg?.duration?.days) > 1 ? ` · ${inr(Math.round(price / Number(pkg.duration.days)))}/day` : ''}
             </Text>
           </View>
           <View style={[s.cta, { backgroundColor: BLUE }]}>

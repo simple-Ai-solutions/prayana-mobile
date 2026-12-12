@@ -10,6 +10,7 @@ import {
   Pressable,
   Modal,
   Linking,
+  Keyboard,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -37,6 +38,7 @@ import { DealTile, THEMES, pkgPrice, uniqueCovers } from '../../components/packa
 import { RAIL_GAP, RAIL_PAD, TWO_UP_SNAP, usePairSnap } from '../../lib/railLayout';
 import { goBack } from '../../lib/goBack';
 import { bookColors } from '../../lib/bookButton';
+import { usePartySize, MAX_PARTY } from '../../lib/packageTrip';
 import { useSavedPackages, loadSavedPackages } from '../../lib/savedPackages';
 import { ENV } from '../../config/env';
 import { BrowseHeader, DestinationCircles, buildOffers, RowSkeleton, Chip, PackageRow, browseColors, pickDestinations } from '../../components/packages/PackagesBrowse';
@@ -402,6 +404,10 @@ export default function PackagesScreen() {
   const C = browseColors(isDarkMode, themeColors);
   const [sortOpen, setSortOpen] = useState(false);
   const [pickOpen, setPickOpen] = useState<null | 'duration' | 'budget'>(null);
+  // How many are going: booking starts with this many travellers.
+  const party = usePartySize((st) => st.size);
+  const setParty = usePartySize((st) => st.setSize);
+  const [partyOpen, setPartyOpen] = useState(false);
   const durPick = DURATIONS.find((d) => d.min === filters.minNights && d.max === filters.maxNights);
   const budPick = BUDGETS.find((b) => b.min === filters.minBudget && b.max === filters.maxBudget);
   const durOn = filters.minNights != null || filters.maxNights != null;
@@ -490,6 +496,79 @@ export default function PackagesScreen() {
     updateBar(offset);
   };
   const showResults = () => { jumpPending.current = true; scrollToResults(); };
+
+  // Place suggestions while typing ("man" → Manali): the places on the cards
+  // plus every city the catalogue has trips in.
+  const [searchFocus, setSearchFocus] = useState<null | 'full' | 'slim'>(null);
+  const placeNames = useMemo(() => {
+    const seen = new Map<string, string>();
+    const add = (n?: string) => {
+      const name = n?.trim();
+      if (name && !seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+    };
+    pickDestinations([...pools.dom, ...pools.intl, ...packages], 500).forEach((d) => add(d.name));
+    Object.keys(facets?.city || {}).forEach(add);
+    return [...seen.values()];
+  }, [pools, packages, facets]);
+  const suggestions = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+    const trips: Record<string, number> = facets?.city || {};
+    // Starts with it first, then a later word starting with it, then anywhere in the name.
+    const rank = (name: string) => {
+      const l = name.toLowerCase();
+      if (l.startsWith(q)) return 0;
+      if (l.split(/[\s-]+/).some((w) => w.startsWith(q))) return 1;
+      return q.length >= 3 && l.includes(q) ? 2 : -1;
+    };
+    // Already picked one: nothing more to suggest.
+    if (placeNames.some((n) => n.toLowerCase() === q)) return [];
+    return placeNames
+      .map((name) => ({ name, r: rank(name) }))
+      .filter((x) => x.r >= 0)
+      // Same kind of match: places with more trips first (Jaipur before Jawai).
+      .sort((a, b) => a.r - b.r || (trips[b.name] || 0) - (trips[a.name] || 0) || a.name.localeCompare(b.name))
+      .slice(0, 6)
+      .map((x) => x.name);
+  }, [search, placeNames, facets]);
+  const pickSuggestion = (name: string) => {
+    setSearch(name);
+    setSearchFocus(null);
+    Keyboard.dismiss();
+    showResults();
+  };
+  const suggestBox = (where: 'full' | 'slim') => {
+    if (searchFocus !== where || !suggestions.length) return null;
+    const q = search.trim().toLowerCase();
+    return (
+      <View style={[styles.suggest, where === 'slim' && styles.suggestSlim, { backgroundColor: C.card, borderColor: C.line }]}>
+        {suggestions.map((name, i) => {
+          const at = name.toLowerCase().indexOf(q);
+          return (
+            <Pressable
+              key={name}
+              onPress={() => pickSuggestion(name)}
+              style={({ pressed }) => [styles.suggestRow, i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.line }, pressed && { opacity: 0.6 }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Search ${name}`}
+            >
+              <Ionicons name="location-outline" size={18} color={themeColors.textSecondary} />
+              <Text style={[styles.suggestText, { color: themeColors.text }]} numberOfLines={1}>
+                {at >= 0 ? (
+                  <>
+                    {name.slice(0, at)}
+                    <Text style={{ fontFamily: fonts.extrabold }}>{name.slice(at, at + q.length)}</Text>
+                    {name.slice(at + q.length)}
+                  </>
+                ) : name}
+              </Text>
+              <Ionicons name="arrow-forward" size={16} color={themeColors.textTertiary} />
+            </Pressable>
+          );
+        })}
+      </View>
+    );
+  };
   useEffect(() => {
     if (reloading || !jumpPending.current) return;
     jumpPending.current = false;
@@ -517,6 +596,7 @@ export default function PackagesScreen() {
         {savedIds.length ? (
           <Chip label={String(savedIds.length)} icon={savedOnly ? 'heart' : 'heart-outline'} on={savedOnly} onPress={() => setSavedOnly((v) => !v)} a11yLabel={`Saved trips, ${savedIds.length}`} />
         ) : null}
+        <Chip label={String(party)} icon="people-outline" caret onPress={() => setPartyOpen(true)} a11yLabel={`Travellers, ${party}. Change`} />
         <Chip grow label={activeFilterCount ? `Filter · ${activeFilterCount}` : 'Filter'} icon="options-outline" on={activeFilterCount > 0} onPress={() => setFilterOpen(true)} />
         <Chip grow label={durPick?.label || (durOn ? 'Nights · set' : 'Duration')} caret on={durOn} onPress={() => setPickOpen('duration')} />
         <Chip grow label={budPick?.short || (budOn ? 'Budget · set' : 'Budget')} caret on={budOn} onPress={() => setPickOpen('budget')} />
@@ -532,6 +612,8 @@ export default function PackagesScreen() {
         placeholderTextColor={themeColors.textTertiary}
         value={search}
         onChangeText={setSearch}
+        onFocus={() => setSearchFocus(slim ? 'slim' : 'full')}
+        onBlur={() => setSearchFocus((f) => (f === (slim ? 'slim' : 'full') ? null : f))}
         returnKeyType="search"
         accessibilityLabel="Search packages"
       />
@@ -561,6 +643,7 @@ export default function PackagesScreen() {
       </View>
 
       {searchBox(false)}
+      {suggestBox('full')}
 
       <View style={styles.sortRow} onLayout={(e) => { segRowY.current = e.nativeEvent.layout.y; updateBar(lastY.current); }}>{sortChips}</View>
 
@@ -654,6 +737,9 @@ export default function PackagesScreen() {
             updateBar(Math.min(lastY.current, maxY));
           }}
           scrollEventThrottle={16}
+          // Tapping a suggestion works with the keyboard up; a scroll puts it away.
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           onEndReached={loadMore}
           onEndReachedThreshold={0.6}
           ListFooterComponent={
@@ -705,6 +791,7 @@ export default function PackagesScreen() {
             </Pressable>
             <View style={{ flex: 1 }}>{searchBox(true)}</View>
           </View>
+          {suggestBox('slim')}
           {/* The switch sticks as soon as the bar does, so the in-page one is
               never seen half-cut under it; the chips join at their own row. */}
           <View
@@ -758,6 +845,33 @@ export default function PackagesScreen() {
                 </Pressable>
               );
             })}
+          </Pressable>
+        </Pressable>
+      </Modal>
+      <Modal visible={partyOpen} transparent animationType="fade" onRequestClose={() => setPartyOpen(false)}>
+        <Pressable style={styles.sheetScrim} onPress={() => setPartyOpen(false)} accessibilityLabel="Close">
+          <Pressable style={[styles.sheet, { backgroundColor: C.card, paddingBottom: insets.bottom + 16 }]} onPress={() => {}}>
+            <View style={styles.sheetGrab} />
+            <Text style={[styles.sheetTitle, { color: themeColors.text }]}>How many are going?</Text>
+            <Text style={[styles.partyHint, { color: themeColors.textSecondary }]}>Prices on the cards stay per person. Booking starts with this many, and you can change it at checkout.</Text>
+            <View style={styles.partyGrid}>
+              {Array.from({ length: MAX_PARTY }, (_, i) => i + 1).map((n) => {
+                const on = party === n;
+                const bk = bookColors(isDarkMode);
+                return (
+                  <Pressable
+                    key={n}
+                    onPress={() => { setParty(n); setPartyOpen(false); }}
+                    style={[styles.partyCell, { borderColor: on ? bk.bg : C.line, backgroundColor: on ? bk.bg : 'transparent' }]}
+                    accessibilityRole="radio"
+                    accessibilityState={{ selected: on }}
+                    accessibilityLabel={`${n} ${n === 1 ? 'person' : 'people'}`}
+                  >
+                    <Text style={[styles.partyNum, { color: on ? bk.fg : themeColors.text }]}>{n}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -818,6 +932,10 @@ const styles = StyleSheet.create({
   roundSlim: { width: 42, height: 42, borderRadius: 21 },
   sortRowPinned: { paddingTop: 10, paddingBottom: 10 },
   chipDivider: { width: 1, height: 24, marginHorizontal: 2 },
+  suggest: { marginHorizontal: 16, marginTop: -4, marginBottom: 12, borderRadius: 18, borderWidth: 1, overflow: 'hidden' },
+  suggestSlim: { marginTop: 8, marginBottom: 2 },
+  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, minHeight: 48 },
+  suggestText: { flex: 1, fontSize: 15.5, fontFamily: fonts.medium },
   searchField: { flex: 1, fontSize: 15.5, fontFamily: fonts.semibold, paddingVertical: 0 },
   searchFilter: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   filterDot: { position: 'absolute', top: 9, right: 10, width: 10, height: 10, borderRadius: 5, backgroundColor: '#f97316', borderWidth: 2 },
@@ -841,6 +959,10 @@ const styles = StyleSheet.create({
   sheetScrim: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
   sheet: { borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 20, paddingTop: 10 },
   sheetGrab: { alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: '#D4D4D4', marginBottom: 12 },
+  partyHint: { fontSize: 13.5, fontFamily: fonts.medium, marginTop: -4, marginBottom: 14 },
+  partyGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  partyCell: { width: '17.4%', aspectRatio: 1, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  partyNum: { fontSize: 18, fontFamily: fonts.extrabold },
   sheetTitle: { fontSize: 18, fontFamily: fonts.extrabold, marginBottom: 4 },
   sheetRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 54, borderBottomWidth: StyleSheet.hairlineWidth },
   sheetRowText: { fontSize: 16 },

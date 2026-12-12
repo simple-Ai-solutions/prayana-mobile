@@ -11,6 +11,7 @@
 //      pricing.startingFrom, which is the private (higher) rate.
 //   2. `prices` is an OBJECT keyed by variant name, not an array.
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { isSellableDeparture } from '../../lib/packageTrip';
 import {
   View,
   Text,
@@ -57,8 +58,7 @@ type Scope = 'all' | 'domestic' | 'international';
 export function upcomingDepartures(p: DeparturePkg): Departure[] {
   const now = Date.now();
   return (p.departures || [])
-    .filter((d) => d.status === 'open')
-    .filter((d) => (d.bookedSlots ?? 0) < (d.availableSlots ?? 0))
+    .filter(isSellableDeparture)
     .filter((d) => {
       const t = new Date(d.startDate).getTime();
       return Number.isFinite(t) && t > now;

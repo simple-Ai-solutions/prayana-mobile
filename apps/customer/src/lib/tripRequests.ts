@@ -79,7 +79,7 @@ export const requestCount = (s: Pick<State, 'added' | 'swapped' | 'meals'>) =>
   s.added.length + s.swapped.length + Object.values(s.meals).reduce((n, m) => n + Object.keys(m).length, 0);
 
 /** Per traveller, per meal — the server's figures, for labels only. */
-export const MEAL_PRICE: Record<MealKey, number> = { breakfast: 300, lunch: 500, dinner: 500 };
+export const MEAL_PRICE: Record<MealKey, number> = { breakfast: 250, lunch: 400, dinner: 400 };
 
 /** What the server prices: the picks, never an amount. */
 export function customisationPayload(s: Pick<State, 'added' | 'swapped' | 'meals'>) {

@@ -20,7 +20,7 @@ export type Departure = {
 export function upcomingDepartures(pkg: any): Departure[] {
   const now = Date.now();
   return ((pkg?.departures || []) as Departure[])
-    .filter((d) => d?.status === 'open' && new Date(d.startDate).getTime() > now)
+    .filter((d) => (d?.status === 'open' || d?.status === 'filling_fast') && new Date(d.startDate).getTime() > now)
     .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
 }
 

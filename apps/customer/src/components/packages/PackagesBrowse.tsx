@@ -11,6 +11,7 @@ import { bookColors } from '../../lib/bookButton';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { pkgImage, pkgPrice, pkgPlaces, pkgPerks, shortTitle, CoverImage, dateLine } from './HolidayCards';
+import { gstNote } from '../../lib/packageTrip';
 import { useIsPackageSaved, togglePackageSaved } from '../../lib/savedPackages';
 
 export const TEAL = '#1da599';
@@ -305,6 +306,7 @@ export function PackageRow({ pkg, onPress, compareOn, onCompare, cover }: {
                 <Text style={[s.price, { color: themeColors.text }]}>
                   {inr(price)}<Text style={[s.per, { color: themeColors.textSecondary }]}> / person</Text>
                 </Text>
+                <Text style={[s.per, { color: themeColors.textSecondary }]}>{gstNote(pkgPrice(pkg).gst)}</Text>
               </>
             ) : (
               <Text style={[s.per, { color: themeColors.textSecondary }]}>Price on request</Text>

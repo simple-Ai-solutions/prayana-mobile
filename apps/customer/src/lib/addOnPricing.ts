@@ -22,19 +22,24 @@ export type PackageAddOn = {
 };
 
 /** How many units of an add-on a party of `pax` buys. */
-export function addOnUnits(priceUnit: string | undefined, pax: number): number {
+export function addOnUnits(priceUnit: string | undefined, pax: number, quantity?: number): number {
   const heads = Math.max(1, Number(pax) || 1);
   switch (priceUnit) {
-    // Rounds UP: five travellers occupy three rooms, and the one in the third
-    // room still gets the set-up. Rounding down would hand it over free.
-    case 'per_couple':
-      return Math.ceil(heads / 2);
+    // One set-up per couple who wants it: 1 unless more are picked, at most
+    // one per two travellers (rounded up). Same rule as the server.
+    case 'per_couple': {
+      const n = Math.floor(Number(quantity));
+      return !Number.isFinite(n) || n < 1 ? 1 : Math.min(n, maxCouples(heads));
+    }
     case 'per_booking':
       return 1;
     default:
       return heads;
   }
 }
+
+/** Most couples a party can book a "per couple" extra for. */
+export const maxCouples = (pax: number) => Math.max(1, Math.ceil((Number(pax) || 1) / 2));
 
 export function addOnCharge(addOn: PackageAddOn | null | undefined, pax: number): number {
   return Math.round((Number(addOn?.price) || 0) * addOnUnits(addOn?.priceUnit, pax));

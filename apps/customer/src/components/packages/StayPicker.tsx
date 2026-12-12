@@ -159,7 +159,10 @@ type Props = {
 
 export function StayPicker({ packageId, variants, selected, onPick, adults, date, colors, isDark, whatsappNumber, packageTitle, forGroup: forGroupProp, onForGroupChange }: Props) {
   const [forGroupOwn, setForGroupOwn] = useState(false);
-  const forGroup = forGroupProp ?? forGroupOwn;
+  // One traveller: "For 1" would repeat the per-person price, so the switch
+  // only shows from 2 people up.
+  const canGroup = adults >= 2;
+  const forGroup = canGroup && (forGroupProp ?? forGroupOwn);
   const setForGroup = (g: boolean) => { setForGroupOwn(g); onForGroupChange?.(g); };
   const [compareOpen, setCompareOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -184,6 +187,7 @@ export function StayPicker({ packageId, variants, selected, onPick, adults, date
           <Text style={[st.h2, { color: colors.text }]}>Choose your stay</Text>
           {basis ? <Text style={[st.basis, { color: colors.textSecondary }]}>Prices {basis}</Text> : null}
         </View>
+        {canGroup ? (
         <View style={[st.seg, { backgroundColor: bookColors(!!isDark).tint }]} accessibilityRole="tablist">
           {[false, true].map((g) => {
             const on = forGroup === g;
@@ -200,6 +204,7 @@ export function StayPicker({ packageId, variants, selected, onPick, adults, date
             );
           })}
         </View>
+        ) : null}
       </View>
 
       <View style={st.grid}>
