@@ -180,7 +180,7 @@ export default function CreateTripScreen() {
           </View>
           <View style={{ flex: 1 }}>
             <Text style={[styles.ishaTitle, { color: themeColors.text }]}>Not sure where to go?</Text>
-            <Text style={[styles.ishaSub, { color: themeColors.textSecondary }]}>Chat with Isha, our AI travel buddy</Text>
+            <Text style={[styles.ishaSub, { color: themeColors.textSecondary }]}>Plan with Isha, our AI travel buddy</Text>
           </View>
           <Ionicons name="chevron-forward" size={18} color="#0D9488" />
         </TouchableOpacity>
