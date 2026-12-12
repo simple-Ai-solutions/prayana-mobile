@@ -45,7 +45,7 @@ import { phoneChange } from '../../../lib/phoneInput';
 import { openInApp, SITE_URL } from '../../../lib/openInApp';
 import { isPlaceholderName } from '../../../lib/userName';
 import {
-  isSellableDeparture, seatsLeft, refundSchedule, gstRate, loadSavedTravellers, rememberTravellers, ageNow,
+  isSellableDeparture, seatsLeft, gstRate, loadSavedTravellers, rememberTravellers, ageNow,
   type SavedPerson,
 } from '../../../lib/packageTrip';
 import { isGuest } from '../../../lib/guestSession';
@@ -71,10 +71,11 @@ const PACKAGE_ACCEPTANCE = PACKAGE_LEGAL_DOCS.map((d) => ({ slug: d.slug, versio
 type Step = 'travelers' | 'contact' | 'pay';
 
 type PayPlan = 'full' | 'installment_50_50' | 'installment_30_40_30';
-const PLANS: { key: PayPlan; label: string; desc: string }[] = [
-  { key: 'full', label: 'Pay in full', desc: 'Pay everything now · fastest confirmation' },
-  { key: 'installment_50_50', label: 'Split into 2', desc: '50% now, 50% a week before travel' },
-  { key: 'installment_30_40_30', label: 'Split into 3', desc: '30% now, 40% midway, 30% before travel' },
+// The same three plans, words and default as the website's checkout.
+const PLANS: { key: PayPlan; label: string; desc: string; splits: string; badge?: string }[] = [
+  { key: 'full', label: 'Pay in full', desc: 'Pay 100% now · fastest confirmation', splits: '100%', badge: 'Recommended' },
+  { key: 'installment_50_50', label: 'Split into 2', desc: '50% now, 50% due 7 days before travel', splits: '50% + 50%' },
+  { key: 'installment_30_40_30', label: 'Split into 3', desc: '30% now, 40% midway, 30% before travel', splits: '30% + 40% + 30%' },
 ];
 /** What's charged today — the server's installment 1 (it rounds that one up). */
 const firstPart = (total: number, plan: PayPlan) =>
@@ -232,7 +233,7 @@ export default function PackageCheckoutScreen() {
   // activities have) instead of a toast and a jump to My Bookings.
   const [confirmed, setConfirmed] = useState(false);
   // Pay in full, or split (the server builds the schedule; installment 1 is charged now).
-  const [plan, setPlan] = useState<PayPlan>('full');
+  const [plan, setPlan] = useState<PayPlan>('installment_50_50');
   // Promo code: typed, then sent with the quote; the server says if it applies.
   const [couponInput, setCouponInput] = useState('');
   const [couponCode, setCouponCode] = useState('');
@@ -513,6 +514,8 @@ export default function PackageCheckoutScreen() {
           selectedAddOns: selectedAddOnPayload,
           couponCode: couponCode || undefined,
           customizations: JSON.parse(customKey) || undefined,
+          // The server builds the dated schedule for a split plan.
+          paymentPlan: plan,
         });
         if (alive) setLivePrice(res?.data || null);
       } catch {
@@ -522,7 +525,7 @@ export default function PackageCheckoutScreen() {
       }
     })();
     return () => { alive = false; };
-  }, [pkg, variantName, adults, children, singleRooms, startDate, selectedAddOnPayload, couponCode, customKey]);
+  }, [pkg, variantName, adults, children, singleRooms, startDate, selectedAddOnPayload, couponCode, customKey, plan]);
 
   // Priced extras from the quote, and what's left as a request. An older
   // server returns no customisationLines: then everything stays a request.
@@ -546,9 +549,9 @@ export default function PackageCheckoutScreen() {
     return typeof server === 'number' && server > 0 ? server : clientEstimate;
   }, [livePrice, clientEstimate]);
 
-  // Split only when the trip is 14+ days away: nearer, every part falls due now.
-  const daysToTrip = startDate ? Math.round((new Date(`${startDate}T00:00:00`).getTime() - Date.now()) / 86400000) : 0;
-  const canSplit = daysToTrip >= 14 && estimatedTotal > 0;
+  // As on the website: every plan is offered once there's a price; the
+  // server's schedule shows when each part falls due.
+  const canSplit = estimatedTotal > 0;
   const payNow = firstPart(estimatedTotal, canSplit ? plan : 'full');
 
   const stepIndex = step === 'travelers' ? 0 : step === 'contact' ? 1 : 2;
@@ -1543,32 +1546,52 @@ export default function PackageCheckoutScreen() {
                 </Text>
               ) : null}
 
-              {startDate ? (() => {
-                const travel = selectedDeparture ? new Date(selectedDeparture.startDate) : new Date(`${startDate}T00:00:00`);
-                const tiers = refundSchedule((pkg as any).cancellationPolicy, travel);
-                const d = (x: Date) => x.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-                return tiers.length ? (
+              {/* Cancellation terms, as on the website: shown before the
+                  payment choice, and only from the package's own rules. */}
+              {(() => {
+                const policy = (pkg as any).cancellationPolicy;
+                const rules = [...(policy?.rules || [])].sort((x: any, y: any) => (y.daysBeforeTravel ?? 0) - (x.daysBeforeTravel ?? 0));
+                if (!rules.length && !policy?.description) return null;
+                const strict = policy?.type === 'strict' || policy?.type === 'non_refundable';
+                return (
                   <Card style={styles.review}>
-                    <Text style={[styles.sectionTitle, { marginBottom: 4 }]}>If you cancel</Text>
-                    {tiers.map((t, k) => (
-                      <View key={k} style={styles.refundRow}>
-                        <View style={[styles.refundDot, { backgroundColor: t.percent >= 75 ? '#16a34a' : t.percent > 0 ? '#d97706' : '#dc2626' }]} />
-                        <Text style={styles.refundWhen}>
-                          {t.from && t.until ? `${d(t.from)} – ${d(t.until)}` : t.until ? `Till ${d(t.until)}` : t.from ? `From ${d(t.from)}` : 'Any time'}
-                        </Text>
-                        <Text style={styles.refundPct}>{t.percent > 0 ? `${t.percent}% back` : 'No refund'}</Text>
+                    <View style={styles.termsHead}>
+                      <Ionicons name={strict ? 'warning-outline' : 'shield-checkmark-outline'} size={17} color={strict ? '#d97706' : '#059669'} />
+                      <Text style={styles.sectionTitle}>Cancellation terms</Text>
+                    </View>
+                    {rules.map((r: any, i: number) => {
+                      // A rule covers its own days up to the day before the
+                      // rule above it (15 / 7 / 0 → 15+, 7–14, 0–6).
+                      const prev = rules[i - 1];
+                      const lo = r.daysBeforeTravel ?? 0;
+                      const hi = prev ? (prev.daysBeforeTravel ?? 0) - 1 : null;
+                      const label = hi == null ? `${lo}+ days before` : hi <= lo ? `${lo} day${lo === 1 ? '' : 's'} before` : `${lo}–${hi} days before`;
+                      const none = (r.refundPercent ?? 0) === 0;
+                      return (
+                        <View key={i} style={styles.termsRow}>
+                          <Text style={styles.termsWhen}>{label} departure</Text>
+                          <Text style={[styles.termsPct, none && { color: '#dc2626' }]}>{none ? 'No refund' : `${r.refundPercent}% refunded`}</Text>
+                        </View>
+                      );
+                    })}
+                    {rules.length && (rules[rules.length - 1].daysBeforeTravel ?? 0) > 0 ? (
+                      <View style={styles.termsRow}>
+                        <Text style={styles.termsWhen}>Under {rules[rules.length - 1].daysBeforeTravel} days, or no-show</Text>
+                        <Text style={[styles.termsPct, { color: '#dc2626' }]}>No refund</Text>
                       </View>
-                    ))}
-                    <Text style={[styles.hint, { marginTop: 4 }]}>A share of what you have paid, by the date you cancel.</Text>
+                    ) : null}
+                    {policy?.description ? <Text style={[styles.hint, { marginTop: 6 }]}>{policy.description}</Text> : null}
                   </Card>
-                ) : null;
-              })() : null}
+                );
+              })()}
 
-              {/* Payment plan: split is offered when travel is far enough away
-                  for the later parts to fall before the trip. */}
+              {/* Payment plan: the website's three plans. */}
               {canSplit ? (
                 <View style={{ gap: 8, marginTop: spacing.md }}>
-                  <Text style={styles.sectionTitle}>How do you want to pay?</Text>
+                  <View>
+                    <Text style={styles.sectionTitle}>Choose payment plan</Text>
+                    <Text style={styles.hint}>Pick a plan that fits your budget. All options are interest-free.</Text>
+                  </View>
                   {PLANS.map((p) => {
                     const on = plan === p.key;
                     const now = firstPart(estimatedTotal, p.key);
@@ -1583,8 +1606,12 @@ export default function PackageCheckoutScreen() {
                       >
                         <View style={[styles.radio, on && styles.radioOn]}>{on ? <View style={styles.radioDot} /> : null}</View>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.planTitle}>{p.label}</Text>
+                          <View style={styles.planTitleRow}>
+                            <Text style={styles.planTitle}>{p.label}</Text>
+                            {p.badge ? <Text style={styles.planBadge}>{p.badge}</Text> : null}
+                          </View>
                           <Text style={styles.hint}>{p.desc}</Text>
+                          <Text style={styles.planSplits}>{p.splits}</Text>
                         </View>
                         <View style={{ alignItems: 'flex-end' }}>
                           <Text style={styles.planNow}>₹{now.toLocaleString('en-IN')}</Text>
@@ -1595,6 +1622,51 @@ export default function PackageCheckoutScreen() {
                   })}
                 </View>
               ) : null}
+
+              {/* Payment schedule from the server, as on the website. */}
+              {canSplit && plan !== 'full' && Array.isArray(livePrice?.installments) && livePrice.installments.length > 1 ? (
+                <Card style={[styles.review, { marginTop: spacing.md }]}>
+                  <View style={styles.termsHead}>
+                    <Ionicons name="calendar-outline" size={16} color={colors.text} />
+                    <Text style={styles.sectionTitle}>Payment schedule</Text>
+                  </View>
+                  {livePrice.installments.map((inst: any, idx: number) => {
+                    const first = inst.installmentNumber === 1;
+                    return (
+                      <View key={idx} style={styles.schedRow}>
+                        <View style={[styles.schedNum, first && styles.schedNumOn]}>
+                          <Text style={[styles.schedNumText, first && { color: colors.bk.fg }]}>{inst.installmentNumber}</Text>
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.schedWhen}>
+                            {first ? 'Due now' : new Date(inst.dueDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' })}
+                          </Text>
+                          <Text style={styles.hint}>{first ? 'Pay to confirm booking' : 'Reminder sent 3 days before'}</Text>
+                        </View>
+                        <Text style={styles.schedAmt}>₹{Math.round(Number(inst.amount) || 0).toLocaleString('en-IN')}</Text>
+                      </View>
+                    );
+                  })}
+                </Card>
+              ) : null}
+
+              {/* How you'll pay: Razorpay's window collects the details. */}
+              <Card style={[styles.review, { marginTop: spacing.md }]}>
+                <View style={styles.termsHead}>
+                  <Ionicons name="lock-closed-outline" size={16} color={colors.text} />
+                  <Text style={styles.sectionTitle}>How you'll pay</Text>
+                </View>
+                <Text style={styles.hint}>Tap Pay and choose UPI, card, net banking, EMI or a wallet in Razorpay's secure window.</Text>
+                <View style={styles.payChips}>
+                  {['UPI', 'GPay', 'PhonePe', 'Visa', 'Mastercard', 'RuPay', 'Net banking', 'EMI'].map((m) => (
+                    <View key={m} style={styles.payChip}><Text style={styles.payChipText}>{m}</Text></View>
+                  ))}
+                </View>
+                <View style={styles.trustRow}>
+                  <Ionicons name="shield-checkmark" size={15} color="#16a34a" />
+                  <Text style={styles.hint}>256-bit SSL · PCI DSS secure payments</Text>
+                </View>
+              </Card>
 
               <Text style={styles.hint}>
                 {payNow < estimatedTotal
@@ -1735,6 +1807,23 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   couponRow: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 4, marginTop: spacing.md, backgroundColor: colors.cardBg },
   couponInput: { flex: 1, fontSize: fontSize.md, fontWeight: '700', color: colors.text, paddingVertical: 10, letterSpacing: 1 },
   couponAction: { color: colors.bk.ink, fontFamily: fonts.bold, fontSize: fontSize.md },
+  termsHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  termsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10, paddingVertical: 7, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  termsWhen: { flex: 1, fontSize: 13.5, color: colors.textSecondary, fontFamily: fonts.medium },
+  termsPct: { fontSize: 13.5, color: colors.text, fontFamily: fonts.bold },
+  planTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  planBadge: { fontSize: 10, fontFamily: fonts.bold, color: '#15803d', backgroundColor: '#dcfce7', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, overflow: 'hidden', textTransform: 'uppercase', letterSpacing: 0.5 },
+  planSplits: { fontSize: 11.5, fontFamily: fonts.bold, color: colors.textSecondary, marginTop: 4 },
+  schedRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  schedNum: { width: 28, height: 28, borderRadius: 14, borderWidth: 2, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  schedNumOn: { backgroundColor: colors.bk.bg, borderColor: colors.bk.bg },
+  schedNumText: { fontSize: 12, fontFamily: fonts.bold, color: colors.text },
+  schedWhen: { fontSize: 14, fontFamily: fonts.semibold, color: colors.text },
+  schedAmt: { fontSize: 14, fontFamily: fonts.bold, color: colors.text },
+  payChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  payChip: { borderWidth: 1, borderColor: colors.border, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  payChipText: { fontSize: 11.5, lineHeight: 15, fontFamily: fonts.semibold, color: colors.text },
+  trustRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 12 },
   planRow: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1.5, borderColor: colors.border, borderRadius: 16, padding: 14, backgroundColor: colors.cardBg },
   planRowOn: { borderColor: colors.bk.border, backgroundColor: colors.bk.tint },
   planTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.text },
@@ -1772,10 +1861,6 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   savedRow: { gap: 8, paddingVertical: 2 },
   savedChip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border },
   savedChipText: { fontSize: fontSize.sm, fontFamily: fonts.medium, color: colors.text },
-  refundRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
-  refundDot: { width: 8, height: 8, borderRadius: 4 },
-  refundWhen: { flex: 1, fontSize: fontSize.md, color: colors.text },
-  refundPct: { fontSize: fontSize.md, fontFamily: fonts.bold, color: colors.text },
   dateChipFull: { opacity: 0.45 },
   guestCardSep: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 14 },
   guestTitle: { fontSize: fontSize.md, fontFamily: fonts.bold, color: colors.text },
