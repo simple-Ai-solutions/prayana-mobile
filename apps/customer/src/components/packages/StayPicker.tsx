@@ -48,7 +48,8 @@ export const sharedBasis = (vs: { name: string; displayName?: string }[]) => {
 /** Short name when the " · " part is a basis every option shares; full name otherwise. */
 export const optionLabel = (v: { name: string; displayName?: string }, all: { name: string; displayName?: string }[]) =>
   sharedBasis(all) || !optionBasis(v) ? optionTitle(v) : v.displayName || v.name;
-export const optionPrice = (v: StayVariant) => v.pricing?.display?.amount ?? v.pricing?.basePrice ?? 0;
+export const optionPrice = (v: StayVariant) => basePriceOf(v);
+const basePriceOf = (v: StayVariant) => v.pricing?.display?.amount ?? v.pricing?.basePrice ?? 0;
 const categoryLabel = (v: StayVariant) =>
   (v.hotelCategory && (CATEGORY_LABEL[v.hotelCategory] || v.hotelCategory)) || mealLabel(v.mealPlan) || 'Hotels';
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
@@ -155,9 +156,12 @@ type Props = {
   /** Optional: the page owns "Per person / For N" so its booking bar can follow it. */
   forGroup?: boolean;
   onForGroupChange?: (g: boolean) => void;
+  /** Trips priced by group size: each option's per-person price for this party. */
+  rateOf?: (v: StayVariant) => number | null;
 };
 
-export function StayPicker({ packageId, variants, selected, onPick, adults, date, colors, isDark, whatsappNumber, packageTitle, forGroup: forGroupProp, onForGroupChange }: Props) {
+export function StayPicker({ packageId, variants, selected, onPick, adults, date, colors, isDark, whatsappNumber, packageTitle, forGroup: forGroupProp, onForGroupChange, rateOf }: Props) {
+  const optionPrice = (v: StayVariant) => rateOf?.(v) || basePriceOf(v);
   const [forGroupOwn, setForGroupOwn] = useState(false);
   // One traveller: "For 1" would repeat the per-person price, so the switch
   // only shows from 2 people up.
@@ -260,6 +264,7 @@ export function StayPicker({ packageId, variants, selected, onPick, adults, date
         loading={loading}
         adults={adults}
         cheapest={cheapest}
+        priceOf={optionPrice}
         whatsappNumber={whatsappNumber}
         packageTitle={packageTitle}
       />
@@ -337,12 +342,12 @@ function StayTile({
 }
 
 function CompareSheet({
-  open, onClose, variants, selected, onPick, photos, colors, isDark, basis, total, loading, adults, cheapest, whatsappNumber, packageTitle,
+  open, onClose, variants, selected, onPick, photos, colors, isDark, basis, total, loading, adults, cheapest, whatsappNumber, packageTitle, priceOf: optionPrice,
 }: {
   open: boolean; onClose: () => void; variants: StayVariant[]; selected: StayVariant | null; onPick: (v: StayVariant) => void;
   photos: Map<StayVariant, string> | null; colors: any; isDark: boolean; basis: string;
   total: (v: StayVariant) => number | null | undefined; loading: boolean;
-  adults: number; cheapest: number; whatsappNumber: string; packageTitle: string;
+  adults: number; cheapest: number; whatsappNumber: string; packageTitle: string; priceOf: (v: StayVariant) => number;
 }) {
   const insets = useSafeAreaInsets();
   // Row heights from the scrolling side, so the pinned labels line up.

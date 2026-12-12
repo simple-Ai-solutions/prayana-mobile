@@ -17,6 +17,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTripRequests, requestLines, customisationPayload } from '../../../lib/tripRequests';
 import { Ionicons } from '@expo/vector-icons';
+import { useGroupRates, useRatesAt } from '../../../lib/groupRates';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
 import {
@@ -508,7 +509,7 @@ export default function PackageCheckoutScreen() {
   const singleRooms = singleSupplement > 0 ? Math.min(singleRoomsPick, adults) : 0;
 
   const clientEstimate = useMemo(() => {
-    const perPerson = variantPrice(selectedVariant) || pkg?.pricing?.startingFrom || 0;
+    const perPerson = variantPrice(selectedVariant) || pkg?.pricing?.startingFrom || 0; // fallback only; the quote replaces it
     return perPerson * totalTravelers;
   }, [selectedVariant, pkg, totalTravelers]);
 
@@ -592,7 +593,7 @@ export default function PackageCheckoutScreen() {
     }
     if (!livePrice) {
       // No server quote (offline or failed): still say what the figure is made of.
-      const pp = variantPrice(selectedVariant) || pkg?.pricing?.startingFrom || 0;
+      const pp = partyRate(selectedVariant) || pkg?.pricing?.startingFrom || 0;
       return (
         <>
           {pp > 0 ? (
@@ -972,6 +973,12 @@ export default function PackageCheckoutScreen() {
   // Booking needs an account: the booking, its payments and reminders are
   // tied to it, and its phone/email fill in the contact step. A deep link or
   // the "Continue booking" card can reach here signed out.
+  // Trips priced by group size: each option's per-person price for this many
+  // adults, from the same quote that bills it (website: resolvePrice).
+  const groupRates = useGroupRates((pkg as any)?.pricing?.perPerson === false ? undefined : pkg?._id, selectedVariant, startDate || null);
+  const rateAt = useRatesAt(pkg?._id, pkg?.variants || [], startDate || null, adults, groupRates.slabbed);
+  const partyRate = (v?: Variant | null) => (v && groupRates.slabbed ? rateAt(v) : null) || variantPrice(v);
+
   if (!authLoading && isGuest(user)) {
     const q = new URLSearchParams();
     if (variantParam) q.set('variant', String(variantParam));
@@ -1116,7 +1123,7 @@ export default function PackageCheckoutScreen() {
                       <Text style={styles.stayKicker}>Your stay</Text>
                       <Text style={styles.stayName}>{optionLabel(selectedVariant, pkg.variants)}</Text>
                       <Text style={styles.variantHint}>
-                        {selectedVariant.pricing?.isOnRequest ? 'Price on request' : `₹${variantPrice(selectedVariant).toLocaleString('en-IN')} per person`}
+                        {selectedVariant.pricing?.isOnRequest ? 'Price on request' : `₹${partyRate(selectedVariant).toLocaleString('en-IN')} per person${groupRates.slabbed ? ` for ${adults}` : ''}`}
                       </Text>
                     </View>
                     {pkg.variants.length > 1 ? (
@@ -1159,7 +1166,7 @@ export default function PackageCheckoutScreen() {
                             <Text style={styles.variantPrice}>On request</Text>
                           ) : (
                             <>
-                              <Text style={styles.variantPrice}>₹{variantPrice(v).toLocaleString('en-IN')}</Text>
+                              <Text style={styles.variantPrice}>₹{partyRate(v).toLocaleString('en-IN')}</Text>
                               <Text style={styles.variantHint}>per person</Text>
                             </>
                           )}

@@ -32,6 +32,8 @@ import { holidayPackagesAPI, destinationAPI, makeAPICall } from '@prayana/shared
 import { useRequireAuth } from '../../lib/useRequireAuth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StayPicker, optionLabel } from '../../components/packages/StayPicker';
+import { GroupPrices } from '../../components/packages/GroupPrices';
+import { useGroupRates, useRatesAt } from '../../lib/groupRates';
 import { isBlockedPhoto } from '../../data/photoBlocklist';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { packageFaq } from '../../lib/packageFaq';
@@ -275,6 +277,7 @@ export default function PackageDetailScreen() {
   // The group size picked on the holidays list (1 until changed); checkout
   // opens with it and can still change it.
   const adults = usePartySize((st) => st.size);
+  const setAdults = usePartySize((st) => st.setSize);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const comparePicks = useComparePicks();
@@ -502,6 +505,12 @@ export default function PackageDetailScreen() {
     setShowBar((prev) => (prev === on ? prev : on));
   }, []);
 
+  // Trips priced by group size: the per-person price for this party, read
+  // off the same quote checkout charges (website: resolvePrice).
+  const chosenVariant = (pkg?.variants || []).find((v) => (variantId ? v._id === variantId : v.name === variantName)) || null;
+  const groupRates = useGroupRates(pkg?.pricing?.perPerson === false ? undefined : pkg?._id, chosenVariant, pickedDate);
+  const rateAt = useRatesAt(pkg?._id, pkg?.variants || [], pickedDate, adults, groupRates.slabbed);
+
   if (loading) {
     return (
       <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
@@ -580,7 +589,7 @@ export default function PackageDetailScreen() {
 
   // Show the chosen variant's per-person price (else the "from" price).
   const ctaPrice = selectedVariant && !selectedVariant.pricing?.isOnRequest
-    ? (variantPrice(selectedVariant) || price)
+    ? (groupRates.rateFor(adults) || variantPrice(selectedVariant) || price)
     : price;
   const mrp = pkg.pricing?.mrp;
   const off = mrp && mrp > ctaPrice ? Math.round(((mrp - ctaPrice) / mrp) * 100) : 0;
@@ -1070,12 +1079,23 @@ export default function PackageDetailScreen() {
             date={pickedDate}
             forGroup={forParty}
             onForGroupChange={setForParty}
+            rateOf={groupRates.slabbed ? rateAt : undefined}
             colors={themeColors}
             isDark={isDarkMode}
             whatsappNumber={WA_NUMBER}
           />
         ) : null}
-        {stayHotels.length > 0 || stayMeals ? (
+        {groupRates.slabbed ? (
+          <GroupPrices
+            rows={groupRates.rows}
+            adults={adults}
+            gst={gstRate(selectedVariant)}
+            onPick={(n) => { setAdults(n); track('package_group_size_pick', { packageId: pkg._id, size: n }); }}
+            colors={themeColors}
+            accent={packageColors.primary[600]}
+          />
+        ) : null}
+                {stayHotels.length > 0 || stayMeals ? (
           <View>
             {(pkg.variants || []).length <= 1 ? (
               <Text style={[ns.h2, { color: themeColors.text }]}>Where you&apos;ll stay</Text>
