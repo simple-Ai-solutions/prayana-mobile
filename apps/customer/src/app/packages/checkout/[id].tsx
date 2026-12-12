@@ -45,7 +45,7 @@ import { phoneChange } from '../../../lib/phoneInput';
 import { openInApp, SITE_URL } from '../../../lib/openInApp';
 import { isPlaceholderName } from '../../../lib/userName';
 import {
-  isSellableDeparture, seatsLeft, gstRate, loadSavedTravellers, rememberTravellers, ageNow,
+  isSellableDeparture, seatsLeft, gstRate, loadSavedTravellers, rememberTravellers, ageNow, PLATFORM_FEE,
   type SavedPerson,
 } from '../../../lib/packageTrip';
 import { isGuest } from '../../../lib/guestSession';
@@ -1579,6 +1579,12 @@ export default function PackageCheckoutScreen() {
                         <Text style={styles.termsWhen}>Under {rules[rules.length - 1].daysBeforeTravel} days, or no-show</Text>
                         <Text style={[styles.termsPct, { color: '#dc2626' }]}>No refund</Text>
                       </View>
+                    ) : null}
+                    {rules.length ? (
+                      <Text style={[styles.hint, { marginTop: 6 }]}>
+                        Refunds are on the amount paid, less the ₹{PLATFORM_FEE} platform fee, and go back automatically to your
+                        original payment method (usually 5–7 working days).
+                      </Text>
                     ) : null}
                     {policy?.description ? <Text style={[styles.hint, { marginTop: 6 }]}>{policy.description}</Text> : null}
                   </Card>
