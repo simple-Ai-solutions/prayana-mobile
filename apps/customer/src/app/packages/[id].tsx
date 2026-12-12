@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePartySize, gstNote, gstRate } from '../../lib/packageTrip';
 import {
   View,
   Text,
@@ -252,6 +253,8 @@ export default function PackageDetailScreen() {
   }, [navigation, router]);
   const requireAuth = useRequireAuth();
   const { themeColors, isDarkMode } = useTheme();
+  // Same page ground as the monuments pages: warm off-white with white cards.
+  const pageBg = isDarkMode ? themeColors.background : '#F5F5F0';
   const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
   // Opened from Divya Darshana: show its strip, with the way back to the yatras
   // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
@@ -269,8 +272,9 @@ export default function PackageDetailScreen() {
   const [backfillImages, setBackfillImages] = useState<string[]>([]);
   const [similar, setSimilar] = useState<any[]>([]);
   // Travellers and departure chosen here carry into checkout.
-  // Checkout picks the date and party; the quote here is for two adults.
-  const adults = 2;
+  // The group size picked on the holidays list (1 until changed); checkout
+  // opens with it and can still change it.
+  const adults = usePartySize((st) => st.size);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const comparePicks = useComparePicks();
@@ -500,7 +504,7 @@ export default function PackageDetailScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
         <DetailSkeleton />
       </SafeAreaView>
     );
@@ -508,7 +512,7 @@ export default function PackageDetailScreen() {
 
   if (!pkg) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
           <Text style={[styles.errorTitle, { color: themeColors.text }]}>Package not found</Text>
@@ -857,10 +861,13 @@ export default function PackageDetailScreen() {
     return `₹${partyTotal.toLocaleString('en-IN')} ${who} incl. taxes`;
   })();
   // Added meals/activities the server priced (before tax).
+  // Meals can be for just some of the party, so extras are shown as one
+  // amount next to the per-person price (not split per head).
   const extrasTotal = Math.round(Number(live?.customizationSurcharge) || 0);
-  // The party's total is the headline when "For 2" is picked, or once
-  // extras are added (they're priced for the party, not per head).
-  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && (forParty || extrasTotal > 0);
+  // The bar follows the Per person / For N switch and shows only that basis:
+  // "For N" → the party's total incl. taxes (extras included);
+  // "Per person" → the per-person price with each person's share of the extras.
+  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && forParty && adults >= 2;
 
   // Tapping the "included" icons opens that row and brings it into view.
   const openKnow = (id: string) => {
@@ -871,7 +878,7 @@ export default function PackageDetailScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
       {fromDarshana ? (
         <View onLayout={(e) => setStripH(e.nativeEvent.layout.height)}>
           <DarshanaStrip topInset={0} onBack={goBackToPackages} />
@@ -1200,6 +1207,7 @@ export default function PackageDetailScreen() {
                           day={dayNo}
                           city={(d as any).destination || pkg.primaryDestination}
                           meals={d.meals}
+                          party={adults}
                           variants={(pkg.variants || []).filter((v: any) => v.isActive !== false) as any}
                           currentVariant={variantName || undefined}
                           onPickVariant={pickVariantByName}
@@ -1335,7 +1343,7 @@ export default function PackageDetailScreen() {
 
       {/* Compact bar once the photo has scrolled away: back, name, save. */}
       {showBar ? (
-        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
+        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: pageBg, borderBottomColor: themeColors.border }]}>
           {!fromDarshana ? (
             <Pressable
               onPress={goBackToPackages}
@@ -1370,10 +1378,11 @@ export default function PackageDetailScreen() {
           {barShowsTotal ? (
             <>
               <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{partyTotal.toLocaleString('en-IN')}</Text>
-              <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                ₹{ctaPrice.toLocaleString('en-IN')} per person + taxes & fees
-                {extrasTotal > 0 ? ` · incl. ₹${extrasTotal.toLocaleString('en-IN')} extras` : ''}
-              </Text>
+              {extrasTotal > 0 ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  incl. ₹{extrasTotal.toLocaleString('en-IN')} meals & extras
+                </Text>
+              ) : null}
             </>
           ) : (
             <>
@@ -1383,8 +1392,12 @@ export default function PackageDetailScreen() {
                   <Text style={[styles.mrpStrike, { color: themeColors.textTertiary }]}>₹{mrp.toLocaleString('en-IN')}</Text>
                 ) : null}
               </View>
-              {taxLine ? (
-                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text>
+              {pkg.pricing?.perPerson === false ? (
+                taxLine ? <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text> : null
+              ) : ctaPrice > 0 ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  {extrasTotal > 0 ? `+ ₹${extrasTotal.toLocaleString('en-IN')} meals & extras · ${gstNote(gstRate(selectedVariant))}` : gstNote(gstRate(selectedVariant))}
+                </Text>
               ) : null}
             </>
           )}

@@ -9,6 +9,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { holidayPackagesAPI } from '@prayana/shared-services';
+import { bookColors } from '../../lib/bookButton';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { isBlockedPhoto } from '../../data/photoBlocklist';
 import { track } from '../../lib/analytics';
@@ -158,7 +159,10 @@ type Props = {
 
 export function StayPicker({ packageId, variants, selected, onPick, adults, date, colors, isDark, whatsappNumber, packageTitle, forGroup: forGroupProp, onForGroupChange }: Props) {
   const [forGroupOwn, setForGroupOwn] = useState(false);
-  const forGroup = forGroupProp ?? forGroupOwn;
+  // One traveller: "For 1" would repeat the per-person price, so the switch
+  // only shows from 2 people up.
+  const canGroup = adults >= 2;
+  const forGroup = canGroup && (forGroupProp ?? forGroupOwn);
   const setForGroup = (g: boolean) => { setForGroupOwn(g); onForGroupChange?.(g); };
   const [compareOpen, setCompareOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -183,22 +187,24 @@ export function StayPicker({ packageId, variants, selected, onPick, adults, date
           <Text style={[st.h2, { color: colors.text }]}>Choose your stay</Text>
           {basis ? <Text style={[st.basis, { color: colors.textSecondary }]}>Prices {basis}</Text> : null}
         </View>
-        <View style={[st.seg, { backgroundColor: isDark ? '#22222c' : '#f1f1f4' }]} accessibilityRole="tablist">
+        {canGroup ? (
+        <View style={[st.seg, { backgroundColor: bookColors(!!isDark).tint }]} accessibilityRole="tablist">
           {[false, true].map((g) => {
             const on = forGroup === g;
             return (
               <Pressable
                 key={String(g)}
                 onPress={() => { setForGroup(g); if (g) track('package_stay_for_group', { packageId }); }}
-                style={[st.segBtn, on && { backgroundColor: colors.surface, shadowOpacity: 0.12, elevation: 2 }]}
+                style={[st.segBtn, on && { backgroundColor: bookColors(!!isDark).bg }]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
               >
-                <Text style={[st.segText, { color: on ? colors.text : colors.textSecondary }]}>{g ? `For ${adults}` : 'Per person'}</Text>
+                <Text style={[st.segText, { color: on ? bookColors(!!isDark).fg : colors.textSecondary }]}>{g ? `For ${adults}` : 'Per person'}</Text>
               </Pressable>
             );
           })}
         </View>
+        ) : null}
       </View>
 
       <View style={st.grid}>
@@ -288,8 +294,8 @@ function StayTile({
         style={[
           st.tile,
           {
-            backgroundColor: colors.surface,
-            borderColor: active ? colors.text : colors.border,
+            backgroundColor: active ? bookColors(!!isDark).tint : colors.surface,
+            borderColor: active ? bookColors(!!isDark).border : colors.border,
             borderWidth: active ? 2 : 1.5,
           },
         ]}
@@ -325,11 +331,6 @@ function StayTile({
             </Text>
           ) : null}
         </View>
-        {active ? (
-          <View style={[st.check, { backgroundColor: colors.text }]}>
-            <Ionicons name="checkmark" size={13} color={colors.surface} />
-          </View>
-        ) : null}
       </Pressable>
     </Animated.View>
   );
