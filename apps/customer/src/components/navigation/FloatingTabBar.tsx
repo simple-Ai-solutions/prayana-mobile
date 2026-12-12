@@ -1,24 +1,27 @@
 // The bottom navigation: a white rounded bar floating above the bottom edge.
-// Icons only; the open tab sits in a dark teal circle, and the planner is a
-// teal circle in the middle (the 2026-12-12 look, matching home). Each tab
-// keeps its name for screen readers.
+// Each tab shows its icon with its name underneath; the open tab's icon sits in
+// a dark teal pill, and the planner is a teal circle in the middle that rises
+// above the bar (the 2026-12-12 look, matching home).
 //
 // The bar is drawn inside the space the tab navigator reserves for it, with
 // the page colour behind it, rather than laid over the screens. A bar laid
 // over them would hide the bottom of every tab's content unless each screen
 // padded for it; this way no screen has to change.
 import React, { useEffect, useRef } from 'react';
-import { Animated, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Sparkles } from 'lucide-react-native';
-import { useTheme } from '@prayana/shared-ui';
+import { fonts, useTheme } from '@prayana/shared-ui';
 
 const CENTRE_ROUTE = 'create-trip';
-const BAR_H = 68;
-const DOT = 48; // the circle behind the open tab
-const FAB = 54;
+const BAR_H = 70;
+const PILL_W = 54; // the pill behind the open tab's icon
+const PILL_H = 32;
+const FAB = 52;
+// Shorter, plainer names under the icons than the screen titles.
+const SHORT: Record<string, string> = { index: 'Home', explore: 'Explore', 'create-trip': 'Plan', trips: 'Trips', profile: 'Profile' };
 const TEAL_INK = '#163A35';
 
 function ActiveDot({ on, color }: { on: boolean; color: string }) {
@@ -40,6 +43,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
   const inactive = isDarkMode ? '#8A9094' : '#8C9491';
   const dotColor = isDarkMode ? '#E5F3EF' : TEAL_INK;
   const onDot = isDarkMode ? TEAL_INK : '#FFFFFF';
+  const activeText = isDarkMode ? '#E5F3EF' : TEAL_INK;
 
   return (
     <View style={[styles.wrap, { backgroundColor: themeColors.background, paddingBottom: Math.max(insets.bottom, 10) }]}>
@@ -56,6 +60,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
           const { options } = descriptors[route.key];
           const focused = state.index === index;
           const label = typeof options.title === 'string' ? options.title : route.name;
+          const name = SHORT[route.name] || label;
 
           const onPress = () => {
             const event = navigation.emit({ type: 'tabPress', target: route.key, canPreventDefault: true });
@@ -75,14 +80,17 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
                 accessibilityLabel={label}
               >
                 {({ pressed }) => (
-                  <LinearGradient
-                    colors={['#6FD3C1', '#3FAE9C']}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={[styles.fab, pressed && { transform: [{ scale: 0.94 }] }]}
-                  >
-                    <Sparkles size={22} color="#fff" strokeWidth={2.2} />
-                  </LinearGradient>
+                  <>
+                    <LinearGradient
+                      colors={['#6FD3C1', '#3FAE9C']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={[styles.fab, { borderColor: isDarkMode ? '#15191C' : '#FFFFFF' }, pressed && { transform: [{ scale: 0.94 }] }]}
+                    >
+                      <Sparkles size={22} color="#fff" strokeWidth={2.2} />
+                    </LinearGradient>
+                    <Text style={[styles.label, { color: isDarkMode ? '#7FD1C1' : '#1F7A6C', fontFamily: fonts.bold }]} numberOfLines={1}>{name}</Text>
+                  </>
                 )}
               </Pressable>
             );
@@ -98,8 +106,16 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
               accessibilityState={{ selected: focused }}
               accessibilityLabel={label}
             >
-              <ActiveDot on={focused} color={dotColor} />
-              {options.tabBarIcon?.({ focused, color: focused ? onDot : inactive, size: 22 })}
+              <View style={styles.pillBox}>
+                <ActiveDot on={focused} color={dotColor} />
+                {options.tabBarIcon?.({ focused, color: focused ? onDot : inactive, size: 21 })}
+              </View>
+              <Text
+                style={[styles.label, { color: focused ? activeText : inactive, fontFamily: focused ? fonts.bold : fonts.medium }]}
+                numberOfLines={1}
+              >
+                {name}
+              </Text>
             </Pressable>
           );
         })}
@@ -122,10 +138,13 @@ const styles = StyleSheet.create({
       android: { elevation: 8 },
     }),
   },
-  item: { flex: 1, height: BAR_H, alignItems: 'center', justifyContent: 'center' },
-  dot: { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2 },
+  item: { flex: 1, height: BAR_H, alignItems: 'center', justifyContent: 'center', gap: 3 },
+  pillBox: { width: PILL_W, height: PILL_H, alignItems: 'center', justifyContent: 'center' },
+  dot: { position: 'absolute', width: PILL_W, height: PILL_H, borderRadius: PILL_H / 2 },
+  label: { fontSize: 11, lineHeight: 14 },
   fab: {
     width: FAB, height: FAB, borderRadius: FAB / 2, alignItems: 'center', justifyContent: 'center',
+    marginTop: -22, borderWidth: 3,
     ...Platform.select({
       ios: { shadowColor: '#3FAE9C', shadowOpacity: 0.45, shadowRadius: 10, shadowOffset: { width: 0, height: 4 } },
       android: { elevation: 5 },
