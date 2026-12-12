@@ -26,6 +26,8 @@ type Tile = {
 };
 
 const TILES: Tile[] = [
+  // Row 1: what people come for. Holidays has its own big card above the
+  // grid, so its tile sits in row 2; Hotels is still "soon", so it is last.
   { id: 'treks', label: 'Treks', route: '/experiences/trekking', emoji: '🏔️',
     light: ['#E8F7EE', '#CDEFD9'], dark: ['#123222', '#0B2016'] },
   // Things to do opens the "All categories" panel, as the old home card did;
@@ -33,22 +35,22 @@ const TILES: Tile[] = [
   { id: 'things', label: 'Things to do', route: '/activities',
     icon: require('../../../assets/hero-icons/cutout/activities.png'),
     light: ['#FFF4E0', '#FDE4BA'], dark: ['#33250F', '#21180A'] },
-  { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
-    icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
-    light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
   { id: 'divya', label: 'Yatras', route: '/divya-darshana',
     icon: require('../../../assets/hero-icons/cutout/divya-darshana.png'),
     light: ['#FFF0DF', '#FCDDBA'], dark: ['#36200E', '#231508'] },
-  // The hotels page is still a "coming soon" page, so the tile says so.
-  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
-    light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
+  { id: 'monuments', label: 'Monuments', route: '/monuments', emoji: '🏛️',
+    light: ['#FDE9EC', '#F9D0D7'], dark: ['#34141B', '#230D12'] },
   { id: 'esim', label: 'eSIM', route: '/esim',
     icon: require('../../../assets/hero-icons/cutout/esim.png'),
     light: ['#F1EBFE', '#E0D3FD'], dark: ['#22183A', '#171028'] },
-  { id: 'monuments', label: 'Monuments', route: '/monuments', emoji: '🏛️',
-    light: ['#FDE9EC', '#F9D0D7'], dark: ['#34141B', '#230D12'] },
   { id: 'cabs', label: 'Cabs', route: '/outstation-cabs', emoji: '🚕',
     light: ['#FFF9DB', '#FDEFAF'], dark: ['#302A10', '#211D0B'] },
+  { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
+    icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
+    light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
+  // The hotels page is still a "coming soon" page, so the tile says so.
+  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
+    light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
 ];
 
 const COLS = 4;

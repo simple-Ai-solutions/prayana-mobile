@@ -653,7 +653,8 @@ export default function HomeScreen() {
       {/* Floating AI Chat Button (matching web FloatingChatButton) */}
       {/* Hide the floating chat FAB while the Quick Itinerary popup is open
           so it doesn't overlap the form/keyboard. */}
-      {!showQuickItinerary && <HomeChatFAB setterRef={setFabHidden} />}
+      {/* No floating Isha button on home: the Plan with AI card and its
+          "Ask anything" box are the way into chat here. */}
 
       {/* Quick Itinerary generate popup (opens from the hero tab) */}
       <QuickItineraryModal visible={showQuickItinerary} onClose={() => setShowQuickItinerary(false)} />
