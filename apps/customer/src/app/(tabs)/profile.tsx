@@ -29,7 +29,8 @@ import {
 } from '@prayana/shared-ui';
 import { useAuth } from '@prayana/shared-hooks';
 import { useAppStore } from '@prayana/shared-stores';
-import { fetchUserProfile, createTripAPI } from '@prayana/shared-services';
+import { fetchUserProfile, createTripAPI, membershipAPI, favoritesAPI } from '@prayana/shared-services';
+import { ProfileHero } from '../../components/profile/ProfileHero';
 import Toast from 'react-native-toast-message';
 import { clearTickets } from '../../lib/ticketCache';
 
@@ -43,6 +44,13 @@ interface UserStats {
   loyaltyPoints: number;
   /** Membership tier from the backend (Bronze/Silver/Gold/Platinum). */
   tier: string;
+  lifetimeSpend: number;
+  cities: number;
+  daysPlanned: number;
+  phone: string;
+  saved: number | null;
+  isVip: boolean;
+  vipDaysLeft: number;
 }
 
 interface MenuItem {
@@ -171,6 +179,13 @@ export default function ProfileScreen() {
     memberSince: '',
     loyaltyPoints: 0,
     tier: 'Bronze',
+    lifetimeSpend: 0,
+    cities: 0,
+    daysPlanned: 0,
+    phone: '',
+    saved: null,
+    isVip: false,
+    vipDaysLeft: 0,
   });
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -195,10 +210,13 @@ export default function ProfileScreen() {
       // The old code read fields off the raw envelope, so every stat was 0.
       // Planned itineraries count as trips too: tripsCompleted alone was 0 for
       // someone with 16 planned trips, and Profile told them to plan their first.
-      const [res, tripsRes]: any[] = await Promise.all([
+      const [res, tripsRes, vipRes, favRes]: any[] = await Promise.all([
         fetchUserProfile(),
         createTripAPI.getUserTrips(user.uid).catch(() => null),
+        membershipAPI.getStatus().catch(() => null),
+        favoritesAPI.getFavorites().catch(() => null),
       ]);
+      const vip = vipRes?.data || vipRes || {};
       const planned = Array.isArray(tripsRes?.data) ? tripsRes.data.length : Array.isArray(tripsRes) ? tripsRes.length : 0;
       const profile = res?.data?.profile || res?.data;
       if (profile) {
@@ -215,6 +233,13 @@ export default function ProfileScreen() {
             '',
           loyaltyPoints: profile.membership?.loyaltyPoints ?? 0,
           tier: profile.membership?.tier || 'Bronze',
+          lifetimeSpend: profile.membership?.bookingStats?.lifetimeSpend ?? 0,
+          cities: profile.travelStats?.citiesVisited ?? 0,
+          daysPlanned: profile.travelStats?.totalDaysPlanned ?? 0,
+          phone: profile.phone || profile.phoneNumber || user.phoneNumber || '',
+          saved: Array.isArray(favRes?.favorites) ? favRes.favorites.length : null,
+          isVip: !!vip.isVip,
+          vipDaysLeft: Number(vip.daysRemaining) || 0,
         });
       }
     } catch (err: any) {
@@ -558,114 +583,33 @@ export default function ProfileScreen() {
           <Text style={[styles.headerTitle, { color: themeColors.text }]}>Profile</Text>
         </View>
 
-        {/* ====== USER INFO CARD ====== */}
-        <View style={styles.profileCardWrapper}>
-          <LinearGradient
-            colors={[colors.primary[500], colors.primary[600]]}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={styles.profileGradient}
-          >
-            <View style={styles.profileRow}>
-              <View style={styles.avatarWrapper}>
-                <Avatar
-                  name={displayName}
-                  uri={displayPhoto}
-                  size={72}
-                />
-              </View>
-              <View style={styles.profileInfo}>
-                <Text style={styles.profileName} numberOfLines={1}>
-                  {displayName}
-                </Text>
-                {displayEmail ? (
-                  <Text style={styles.profileEmail} numberOfLines={1}>
-                    {displayEmail}
-                  </Text>
-                ) : (
-                  <TouchableOpacity
-                    onPress={() => router.push('/settings/edit-profile' as any)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                  >
-                    <Text style={[styles.profileEmail, styles.addEmail]}>+ Add your email</Text>
-                  </TouchableOpacity>
-                )}
-                {stats.memberSince ? (
-                  <Text style={styles.profileMemberSince}>
-                    Member since {formatMemberSince(stats.memberSince)}
-                  </Text>
-                ) : null}
-                <View style={styles.profileBadgeRow}>
-                  <View style={styles.memberBadge}>
-                    <Ionicons name="star" size={10} color="#92400E" />
-                    <Text style={styles.memberBadgeText}>{stats.tier}</Text>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.editProfileBadge}
-                    onPress={() => router.push('/settings/edit-profile' as any)}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons name="pencil-outline" size={12} color="#ffffff" />
-                    <Text style={styles.editProfileBadgeText}>Edit</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            </View>
-          </LinearGradient>
-        </View>
-
-        {/* ====== STATS ROW ====== */}
-        <Card style={[styles.statsCard, { backgroundColor: themeColors.card }]}>
-          {loading ? (
-            <View style={styles.statsLoading}>
-              <ActivityIndicator size="small" color={colors.primary[500]} />
-              <Text style={[styles.statsLoadingText, { color: themeColors.textSecondary }]}>Loading stats...</Text>
-            </View>
-          ) : stats.totalTrips === 0 && stats.totalBookings === 0 && !stats.loyaltyPoints ? (
-            // A new account: a row of zeros looks empty and a little sad.
-            // Invite the first trip instead; the stats appear once there are some.
-            <View style={styles.firstTrip}>
-              <View style={[styles.firstTripIcon, isDarkMode && { backgroundColor: 'rgba(249,115,22,0.15)' }]}>
-                <Ionicons name="airplane" size={20} color={colors.primary[500]} />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.firstTripTitle, { color: themeColors.text }]}>Plan your first trip</Text>
-                <Text style={[styles.firstTripText, { color: themeColors.textSecondary }]}>
-                  Your trips, bookings and reward points will show up here.
-                </Text>
-              </View>
-              <TouchableOpacity
-                style={styles.firstTripBtn}
-                onPress={() => router.push('/trip/setup' as any)}
-                activeOpacity={0.85}
-                accessibilityRole="button"
-              >
-                <Text style={styles.firstTripBtnText}>Start</Text>
-              </TouchableOpacity>
-            </View>
-          ) : (
-            <View style={styles.statsRow}>
-              <StatItem
-                value={stats.totalTrips}
-                label="Trips"
-                icon="airplane-outline"
-              />
-              <View style={[styles.statDivider, { backgroundColor: themeColors.border }]} />
-              <StatItem
-                value={stats.totalBookings}
-                label="Bookings"
-                icon="ticket-outline"
-              />
-              <View style={[styles.statDivider, { backgroundColor: themeColors.border }]} />
-              <StatItem
-                value={stats.loyaltyPoints.toLocaleString()}
-                label="Points"
-                icon="star-outline"
-              />
-            </View>
-          )}
-        </Card>
+        {/* ====== YOU, YOUR LEVEL, VIP, COUNTS ====== */}
+        <ProfileHero
+          loading={loading}
+          data={{
+            name: displayName,
+            email: displayEmail,
+            phone: stats.phone || (user as any)?.phoneNumber || null,
+            photo: displayPhoto,
+            tier: stats.tier,
+            completedBookings: stats.totalBookings,
+            lifetimeSpend: stats.lifetimeSpend,
+            trips: stats.totalTrips,
+            cities: stats.cities,
+            daysPlanned: stats.daysPlanned,
+            coins: stats.loyaltyPoints,
+            saved: stats.saved,
+            isVip: stats.isVip,
+            vipDaysLeft: stats.vipDaysLeft,
+          }}
+          onEdit={() => router.push('/settings/edit-profile' as any)}
+          onLevel={() => handleMenuPress({ route: '/profile/membership' } as any)}
+          onVip={() => router.push('/vip' as any)}
+          onBookings={() => router.push('/bookings' as any)}
+          onSaved={() => handleMenuPress({ route: '/profile/favorites' } as any)}
+          onCoins={() => handleMenuPress({ route: '/profile/membership' } as any)}
+        />
+        <View style={{ height: 6 }} />
 
         {/* ====== SHORTCUTS ====== */}
         <View style={styles.quickGrid}>
