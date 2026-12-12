@@ -16,9 +16,9 @@ import { fonts, useTheme } from '@prayana/shared-ui';
 import { communityAPI } from '@prayana/shared-services';
 import { QuestionCard, Question } from '../../components/community/QuestionCard';
 import { COMMUNITY_CATEGORIES } from '../../lib/communityCategories';
+import { bookColors } from '../../lib/bookButton';
 
 const INK = '#163A35';
-const ORANGE = '#EA7A30';
 
 type SortKey = 'newest' | 'top' | 'unanswered';
 const SORTS: { key: SortKey; label: string; icon: keyof typeof Ionicons.glyphMap; title: string; note: string }[] = [
@@ -69,6 +69,8 @@ export default function CommunityFeedScreen() {
   const onInk = isDarkMode ? INK : '#FFFFFF';
   const ink = isDarkMode ? '#E5F3EF' : INK;
   const accent = isDarkMode ? '#7FD1C1' : '#1F7A6C';
+  // Black and white, like the other main buttons (lib/bookButton).
+  const askColors = bookColors(isDarkMode);
 
   const header = (
     <View>
@@ -193,13 +195,13 @@ export default function CommunityFeedScreen() {
             </View>
           )
         }
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={ORANGE} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={accent} />}
       />
 
       {/* Ask, always in reach while reading the feed. */}
-      <Pressable onPress={() => router.push('/community/ask' as any)} style={({ pressed }) => [s.fab, pressed && { transform: [{ scale: 0.97 }] }]} accessibilityRole="button" accessibilityLabel="Ask a question">
-        <Ionicons name="add" size={22} color="#fff" />
-        <Text style={s.fabText}>Ask a question</Text>
+      <Pressable onPress={() => router.push('/community/ask' as any)} style={({ pressed }) => [s.fab, { backgroundColor: askColors.bg }, pressed && { transform: [{ scale: 0.97 }] }]} accessibilityRole="button" accessibilityLabel="Ask a question">
+        <Ionicons name="add" size={22} color={askColors.fg} />
+        <Text style={[s.fabText, { color: askColors.fg }]}>Ask a question</Text>
       </Pressable>
     </SafeAreaView>
   );
@@ -243,8 +245,8 @@ const s = StyleSheet.create({
 
   fab: {
     position: 'absolute', right: 18, bottom: 26, flexDirection: 'row', alignItems: 'center', gap: 6,
-    backgroundColor: ORANGE, borderRadius: 999, paddingLeft: 18, paddingRight: 22, height: 56,
-    shadowColor: ORANGE, shadowOpacity: 0.4, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 6,
+    borderRadius: 999, paddingLeft: 18, paddingRight: 22, height: 56,
+    shadowColor: '#000', shadowOpacity: 0.25, shadowRadius: 14, shadowOffset: { width: 0, height: 8 }, elevation: 6,
   },
-  fabText: { color: '#fff', fontSize: 16, fontFamily: fonts.extrabold },
+  fabText: { fontSize: 16, fontFamily: fonts.extrabold },
 });
