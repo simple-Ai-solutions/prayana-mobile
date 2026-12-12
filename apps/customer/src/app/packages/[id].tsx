@@ -648,8 +648,8 @@ export default function PackageDetailScreen() {
   // Bookable departures (fixed-date trips), and helpers for the picked one.
   const deps = upcomingDepartures(pkg);
   const shortDate = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-  // A fixed-date trip with no open departure can't be booked online yet.
-  const noDates = pkg.packageType === 'fixed' && deps.length === 0;
+  // Every trip is bookable: a group trip without open dates books any day.
+  const noDates = false;
 
   // The trip's stops in order, for the route map row.
   const mapStops: RouteStop[] = [...(pkg.destinations || [])]

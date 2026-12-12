@@ -290,8 +290,8 @@ export function firstBookable(pkg: any): { date: Date; fixed: boolean; left: num
     const d = (Array.isArray(pkg?.departures) ? pkg.departures : [])
       .filter((x: any) => isSellableDeparture(x) && new Date(x.startDate) >= earliest)
       .sort((x: any, y: any) => +new Date(x.startDate) - +new Date(y.startDate))[0];
-    if (!d) return null;
-    return { date: new Date(d.startDate), fixed: true, left: (Number(d.availableSlots) || 0) - (Number(d.bookedSlots) || 0) };
+    // No open group date: bookable any day, like the other trips.
+    if (d) return { date: new Date(d.startDate), fixed: true, left: (Number(d.availableSlots) || 0) - (Number(d.bookedSlots) || 0) };
   }
   const from = pkg?.availability?.availableFrom ? new Date(pkg.availability.availableFrom) : null;
   return { date: from && from > earliest ? from : earliest, fixed: false, left: null };

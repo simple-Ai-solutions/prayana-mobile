@@ -304,6 +304,9 @@ export default function PackageCheckoutScreen() {
   const dateRowRef = useRef<ScrollView>(null);
   const dateScrolled = useRef(false);
 
+  // Group dates to pick from; a "fixed" trip with none books any day.
+  const fixedDates = bookableDepartures.length > 0;
+
   const selectedDeparture = useMemo(
     () => bookableDepartures.find((d) => indiaDay(d.startDate) === startDate) || null,
     [bookableDepartures, startDate],
@@ -313,7 +316,7 @@ export default function PackageCheckoutScreen() {
   // date too, so the Dates step doesn't stop with "Travel dates required".
   useEffect(() => {
     if (!pkg || endDate) return;
-    if (pkg.packageType === 'fixed') {
+    if (fixedDates) {
       const dep = (startDate && bookableDepartures.find((d) => indiaDay(d.startDate) === startDate))
         || (!startDate && bookableDepartures.length === 1 ? bookableDepartures[0] : null);
       if (dep) {
@@ -328,7 +331,7 @@ export default function PackageCheckoutScreen() {
         setEndDate(toLocalISODate(end));
       }
     }
-  }, [pkg, startDate, endDate, bookableDepartures]);
+  }, [pkg, startDate, endDate, bookableDepartures, fixedDates]);
 
   const handleStartDateChange = (next: string) => {
     setStartDate(next);
@@ -709,7 +712,7 @@ export default function PackageCheckoutScreen() {
         return false;
       }
       if (!startDate || !endDate) {
-        Toast.show({ type: 'error', text1: pkg?.packageType === 'fixed' ? 'Pick a date' : 'Pick a start date' });
+        Toast.show({ type: 'error', text1: fixedDates ? 'Pick a date' : 'Pick a start date' });
         return false;
       }
       if (selectedDeparture && seatsLeft(selectedDeparture) < totalTravelers) {
@@ -1170,8 +1173,8 @@ export default function PackageCheckoutScreen() {
               {/* When — a row of date chips for a group departure, or one start
                   date for a flexible trip (the end follows from the nights). */}
               <View style={styles.section}>
-                <Text style={styles.sectionTitle}>{pkg?.packageType === 'fixed' ? 'Pick a date' : 'When do you start?'}</Text>
-                {pkg?.packageType === 'fixed' ? (
+                <Text style={styles.sectionTitle}>{fixedDates ? 'Pick a date' : 'When do you start?'}</Text>
+                {fixedDates ? (
                   bookableDepartures.length > 0 ? (
                     <>
                                             <ScrollView
@@ -1243,7 +1246,7 @@ export default function PackageCheckoutScreen() {
                       </Text>
                     </>
                   ) : (
-                    <Text style={styles.hint}>No departures are open for booking right now. Please check back soon.</Text>
+                    null
                   )
                 ) : (
                   <>

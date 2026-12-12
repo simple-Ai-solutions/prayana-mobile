@@ -72,6 +72,21 @@ export function isSellableDeparture(d: any): boolean {
   return !!d && SELLABLE.includes(d.status || 'open') && seatsLeft(d) > 0;
 }
 
+/**
+ * A group trip with dates still on sale (past the notice period). A "fixed"
+ * trip with none — no dates entered, or only past ones — is bookable any day,
+ * like every other trip (the server agrees), so nobody sees "no departures".
+ */
+export function hasGroupDates(pkg: any): boolean {
+  if (pkg?.packageType !== 'fixed') return false;
+  const notice = Number(pkg?.availability?.advanceBookingDays) || 0;
+  const earliest = new Date();
+  earliest.setHours(0, 0, 0, 0);
+  earliest.setDate(earliest.getDate() + notice);
+  return (Array.isArray(pkg?.departures) ? pkg.departures : [])
+    .some((d: any) => isSellableDeparture(d) && new Date(d.startDate) >= earliest);
+}
+
 /* ─── Refunds ─── */
 
 export type RefundTier = {
