@@ -158,8 +158,8 @@ export const POPULAR_MONUMENTS: Monument[] = [
   { name: "Bellary Fort", query: "Bellary Fort", city: "Ballari", state: "Karnataka", searchCity: "Hampi", categories: ["karnataka"], ...ASI(20, 250), moods: ["hidden"] },
 
   // Maharashtra
-  { name: "Ajanta Caves", query: "Ajanta Caves", ...MH("Ajanta", "Aurangabad"), ...ASI(35, 550), moods: ["insta"], facts: { unesco: "1983" } },
-  { name: "Ellora Caves", query: "Ellora Caves", ...MH("Ellora", "Aurangabad"), ...ASI(35, 550), moods: ["insta"], facts: { unesco: "1983" } },
+  { name: "Ajanta Caves", query: "Ajanta Caves", ...MH("Ajanta", "Aurangabad"), image: "https://prayanaai.com/images/place-names/manali/ajanta-caves/img-1_google_places_a53f5940.jpg", ...ASI(35, 550), moods: ["insta"], facts: { unesco: "1983" } },
+  { name: "Ellora Caves", query: "Ellora Caves", ...MH("Ellora", "Aurangabad"), image: "https://prayanaai.com/images/place-specific/ChIJveSKE72T2zsRz4kLz4JkTFc/img-1_google_places_b06bd13a.jpg", ...ASI(35, 550), moods: ["insta"], facts: { unesco: "1983" } },
   { name: "Elephanta Caves", query: "Elephanta Caves", ...MH("Mumbai"), ...ASI(35, 550), moods: ["insta"], facts: { unesco: "1987" } },
   { name: "Bibi Ka Maqbara", query: "Bibi -ka -Maqbara", ...MH("Aurangabad", "Aurangabad"), ...ASI(20, 250), moods: ["insta", "golden"] },
   { name: "Daulatabad Fort", query: "Daulatabad Fort", ...MH("Daulatabad", "Aurangabad"), ...ASI(20, 250) },

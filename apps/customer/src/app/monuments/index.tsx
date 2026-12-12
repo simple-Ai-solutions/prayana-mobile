@@ -55,8 +55,8 @@ const SHORT_STATE: Record<string, string> = {
   'Uttar Pradesh': 'UP', 'Madhya Pradesh': 'MP', 'Himachal Pradesh': 'Himachal',
   'Jammu & Kashmir': 'J & K', 'West Bengal': 'W. Bengal',
 };
-// The hero's three posters: left, centre, right.
-const HERO = ["Humayun's Tomb", 'Taj Mahal', 'Fatehpur Sikri']
+// The swipeable "Top picks" at the top: the best-known sites, each its own photo.
+const HERO = ['Taj Mahal', 'Red Fort', 'Qutub Minar', 'Group of Monuments, Hampi', 'Ellora Caves', 'Sun Temple, Konark', "Humayun's Tomb"]
   .map((n) => POPULAR_MONUMENTS.find((m) => m.name === n))
   .filter(Boolean) as Monument[];
 
@@ -236,10 +236,10 @@ export default function MonumentsScreen() {
   const top = (
     <View>
       <MonumentsHero
-        trio={HERO}
+        picks={HERO}
         photoOf={(m) => imageFor[m.name]}
         nat={nat}
-        pageBg={pageBg}
+        cardBg={cardBg}
         topInset={insets.top}
         onBack={() => goBack()}
         onMyTickets={() => router.push('/monuments/my-tickets' as any)}
@@ -426,8 +426,8 @@ export default function MonumentsScreen() {
           return <MonumentRow m={item.m} nat={nat} km={km} photo={imageFor[item.m.name]} cardBg={cardBg} onOpen={() => openMonument(item.m)} onBook={() => book(item.m)} />;
         }}
       />
-      {/* Once the hero has scrolled away, the status bar gets the page colour. */}
-      <View pointerEvents="none" style={[s.statusCover, { height: insets.top, backgroundColor: pastHero ? pageBg : 'transparent' }]} />
+      {/* The page colour behind the status bar, so nothing scrolls under the clock. */}
+      <View pointerEvents="none" style={[s.statusCover, { height: insets.top, backgroundColor: pageBg }]} />
     </View>
   );
 }
