@@ -1,8 +1,9 @@
 // Top of /monuments, built for a phone rather than copied from the web hero:
 // a compact header (back, title with the "official ASI" promise, My tickets)
 // and one swipeable row of landscape "Top picks" cards. It stays short so the
-// search and the filters are on the first screen.
-import React from 'react';
+// search and the filters are on the first screen. The row moves to the next
+// card on its own every few seconds and pauses after a swipe.
+import React, { useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 // RN's own horizontal ScrollView can lose its swipe inside the list on Android.
 import { ScrollView } from 'react-native-gesture-handler';
@@ -14,6 +15,8 @@ import { fromPrice, placeLabel, type Monument, type Nationality } from '../../li
 import { monumentPhoto } from '../../lib/monumentImages';
 
 const GAP = 12;
+const EVERY_MS = 3500;
+const HOLD_AFTER_SWIPE_MS = 8000;
 
 export function MonumentsHero({ picks, photoOf, nat, cardBg, topInset, onBack, onMyTickets, onOpen }: {
   picks: Monument[];
@@ -31,6 +34,21 @@ export function MonumentsHero({ picks, photoOf, nat, cardBg, topInset, onBack, o
   const cardW = Math.min(320, Math.round(width * 0.72));
   const cardH = Math.round(cardW * 0.62);
   const btn = { backgroundColor: cardBg, borderColor: themeColors.border };
+
+  // Auto-advance, wrapping back to the first card after the last.
+  const railRef = useRef<any>(null);
+  const idx = useRef(0);
+  const heldUntil = useRef(0);
+  const step = cardW + GAP;
+  useEffect(() => {
+    if (picks.length < 2) return undefined;
+    const t = setInterval(() => {
+      if (Date.now() < heldUntil.current) return;
+      idx.current = (idx.current + 1) % picks.length;
+      railRef.current?.scrollTo({ x: idx.current * step, animated: true });
+    }, EVERY_MS);
+    return () => clearInterval(t);
+  }, [picks.length, step]);
 
   return (
     <View style={{ paddingTop: topInset + 6 }}>
@@ -53,8 +71,11 @@ export function MonumentsHero({ picks, photoOf, nat, cardBg, topInset, onBack, o
 
       <Text style={[s.section, { color: themeColors.text }]}>Top picks</Text>
       <ScrollView
+        ref={railRef}
         horizontal
         showsHorizontalScrollIndicator={false}
+        onScrollBeginDrag={() => { heldUntil.current = Date.now() + HOLD_AFTER_SWIPE_MS; }}
+        onMomentumScrollEnd={(e) => { idx.current = Math.round(e.nativeEvent.contentOffset.x / step); }}
         snapToInterval={cardW + GAP}
         snapToAlignment="start"
         decelerationRate="fast"
