@@ -33,7 +33,6 @@ import {
   pendingStructured, saveRequestFor, type RecentPlan,
 } from '../../lib/tripPlan/store';
 import { addRecentItinerary } from '../../utils/recentItineraries';
-import { LinearGradient } from 'expo-linear-gradient';
 
 /** "today", "yesterday", "3 days ago" — when the recent plan was made. */
 function madeWhen(at: number, now = Date.now()): string {
@@ -345,28 +344,24 @@ export default function QuickPlanForm() {
               }
               accessibilityRole="button"
               accessibilityLabel={`Continue your ${recent.destination} plan`}
-              style={[s.continueCard, { backgroundColor: c.soft }]}
+              style={[s.continueCard, { borderColor: c.line, backgroundColor: c.card }]}
             >
-              {recentPhoto ? <Image source={{ uri: recentPhoto }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
-              <LinearGradient
-                colors={recentPhoto ? ['rgba(0,0,0,0.05)', 'rgba(0,0,0,0.78)'] : ['#2A2A2E', '#111111']}
-                style={StyleSheet.absoluteFill}
-              />
-              <View style={s.continueTag}>
-                <Ionicons name="time-outline" size={12} color="#111111" />
-                <Text style={s.continueTagText}>Continue your plan</Text>
+              <View style={[s.continueThumb, { backgroundColor: c.soft }]}>
+                {recentPhoto ? (
+                  <Image source={{ uri: recentPhoto }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                ) : (
+                  <Ionicons name="map-outline" size={20} color={c.ink} />
+                )}
               </View>
-              <View style={s.continueBottom}>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.continueTitle} numberOfLines={1}>{recent.destination}</Text>
-                  <Text style={s.continueSub} numberOfLines={1}>
-                    {recent.days} {recent.days === 1 ? 'day' : 'days'} · {madeWhen(recent.at)}
-                  </Text>
-                </View>
-                <View style={s.continueBtn}>
-                  <Text style={s.continueBtnText}>Open</Text>
-                  <Ionicons name="arrow-forward" size={14} color="#111111" />
-                </View>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.continueKicker, { color: c.muted }]} numberOfLines={1}>Continue your plan</Text>
+                <Text style={[s.continueTitle, { color: c.ink }]} numberOfLines={1}>
+                  {recent.destination} · {recent.days} {recent.days === 1 ? 'day' : 'days'}
+                </Text>
+                <Text style={[s.continueSub, { color: c.faint }]} numberOfLines={1}>{madeWhen(recent.at)}</Text>
+              </View>
+              <View style={[s.continueBtn, { backgroundColor: c.ink }]}>
+                <Text style={[s.continueBtnText, { color: c.onInk }]}>Open</Text>
               </View>
             </Pressable>
           )}
@@ -722,14 +717,13 @@ const s = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 6 },
   h1: { fontFamily: fonts.extrabold, fontSize: 24, letterSpacing: -0.4 },
   lede: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 4, marginBottom: 14 },
-  continueCard: { height: 150, borderRadius: 18, overflow: 'hidden', marginBottom: 16, padding: 14, justifyContent: 'space-between' },
-  continueTag: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
-  continueTagText: { fontFamily: fonts.bold, fontSize: 11.5, color: '#111111' },
-  continueBottom: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
-  continueTitle: { fontFamily: fonts.bold, fontSize: 24, color: '#FFFFFF' },
-  continueSub: { fontFamily: fonts.medium, fontSize: 13, color: 'rgba(255,255,255,0.88)', marginTop: 2 },
-  continueBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
-  continueBtnText: { fontFamily: fonts.bold, fontSize: 13, color: '#111111' },
+  continueCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 10, marginBottom: 14 },
+  continueThumb: { width: 52, height: 52, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  continueKicker: { fontFamily: fonts.medium, fontSize: 11.5 },
+  continueTitle: { fontFamily: fonts.bold, fontSize: 15, marginTop: 1 },
+  continueSub: { fontFamily: fonts.medium, fontSize: 11.5, marginTop: 1 },
+  continueBtn: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  continueBtnText: { fontFamily: fonts.bold, fontSize: 13 },
   routeCard: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 4 },
   routeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60 },
   routeRail: { width: 22, alignItems: 'center', paddingTop: 34 },
