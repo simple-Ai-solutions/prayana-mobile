@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { useTheme } from '@prayana/shared-ui';
 
 export interface PlanColors {
+  dark: boolean;
   ink: string;
   onInk: string;
   bg: string;
@@ -19,6 +20,7 @@ export function usePlanColors(): PlanColors {
   const { isDarkMode } = useTheme();
   return useMemo(
     () => ({
+      dark: isDarkMode,
       ink: isDarkMode ? '#FFFFFF' : '#111111',
       onInk: isDarkMode ? '#111111' : '#FFFFFF',
       bg: isDarkMode ? '#0B0B0C' : '#FFFFFF',

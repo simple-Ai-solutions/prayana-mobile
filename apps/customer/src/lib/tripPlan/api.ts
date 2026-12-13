@@ -233,6 +233,39 @@ export interface RefineResult {
 }
 
 /** POST /itinerary/:slug/refine — "make day 2 relaxed". */
+/** The server's message when it's meant for people; never a raw provider error. */
+export function friendlyMessage(msg: unknown, fallback: string): string {
+  const m = typeof msg === 'string' ? msg.trim() : '';
+  if (!m || m.length > 160) return fallback;
+  if (/https?:\/\/|quota|429|5\d\d\b|error|exception|gemini|googleapis|stack|ECONN|timeout/i.test(m)) return fallback;
+  return m;
+}
+
+const BUSY = 'Isha is busy right now. Please try again in a few minutes.';
+
+export interface FillResult {
+  ok: boolean;
+  filled: number[];
+  message: string;
+}
+/** POST /itinerary/:slug/fill-missing-days — Isha writes the days a plan skipped (free). */
+export async function fillMissingDays(slug: string): Promise<FillResult> {
+  try {
+    const res: any = await makeAPICall(`/itinerary/${encodeURIComponent(slug)}/fill-missing-days`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+      timeout: 90000,
+    });
+    const d = res?.data || res || {};
+    const filled: number[] = Array.isArray(d.filled) ? d.filled.filter((n: unknown) => Number.isInteger(n)) : [];
+    return { ok: !!res?.success, filled, message: res?.success ? '' : friendlyMessage(res?.message, BUSY) };
+  } catch (e: any) {
+    // 404 = a server without this yet; 5xx = it broke. Neither message is for people.
+    const plain = e?.status && (e.status === 404 || e.status >= 500) ? '' : e?.data?.message;
+    return { ok: false, filled: [], message: friendlyMessage(plain, BUSY) };
+  }
+}
+
 export async function refinePlan(slug: string, instruction: string): Promise<RefineResult> {
   try {
     const res: any = await makeAPICall(`/itinerary/${encodeURIComponent(slug)}/refine`, {
@@ -241,9 +274,10 @@ export async function refinePlan(slug: string, instruction: string): Promise<Ref
       timeout: 90000,
     });
     const d = res?.data || {};
-    return { ok: !!res?.success, noChanges: !!d.noChanges, summary: d.summary || res?.message || '' };
+    const fallback = 'Isha could not change the plan just now. Please try again.';
+    return { ok: !!res?.success, noChanges: !!d.noChanges, summary: friendlyMessage(d.summary || res?.message, res?.success ? '' : fallback) };
   } catch (e: any) {
-    return { ok: false, noChanges: true, summary: e?.data?.message || 'Isha could not change the plan just now. Please try again.' };
+    return { ok: false, noChanges: true, summary: friendlyMessage(e?.data?.message, 'Isha could not change the plan just now. Please try again.') };
   }
 }
 

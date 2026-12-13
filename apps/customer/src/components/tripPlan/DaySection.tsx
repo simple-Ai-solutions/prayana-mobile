@@ -7,6 +7,7 @@ import { View, Text, StyleSheet, Pressable, Linking, Platform } from 'react-nati
 import { Image } from 'expo-image';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
+import { DARK_MAP_STYLE } from './mapStyle';
 import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
@@ -58,6 +59,8 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
         provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
         initialRegion={region}
         liteMode={Platform.OS === 'android'}
+        customMapStyle={c.dark ? DARK_MAP_STYLE : undefined}
+        userInterfaceStyle={c.dark ? 'dark' : 'light'}
         scrollEnabled={false}
         zoomEnabled={false}
         pitchEnabled={false}
@@ -65,11 +68,11 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
         toolbarEnabled={false}
         accessibilityLabel={`Map of day ${day.dayNumber}: ${pts.map((p) => p.name).join(', ')}`}
       >
-        {pts.length > 1 && <Polyline coordinates={pts.map((p) => ({ latitude: p.lat, longitude: p.lng }))} strokeColor="#111111" strokeWidth={3} />}
+        {pts.length > 1 && <Polyline coordinates={pts.map((p) => ({ latitude: p.lat, longitude: p.lng }))} strokeColor={c.dark ? '#FFFFFF' : '#111111'} strokeWidth={3} />}
         {pts.map((p, i) => (
           <Marker key={`${p.name}-${i}`} coordinate={{ latitude: p.lat, longitude: p.lng }} title={`${i + 1}. ${p.name}`}>
-            <View style={s.pin}>
-              <Text style={s.pinText}>{i + 1}</Text>
+            <View style={[s.pin, c.dark && { backgroundColor: '#FFFFFF', borderColor: '#111111' }]}>
+              <Text style={[s.pinText, c.dark && { color: '#111111' }]}>{i + 1}</Text>
             </View>
           </Marker>
         ))}
@@ -77,7 +80,7 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
       {href && (
         <Pressable onPress={() => openUrl(href)} accessibilityRole="link" style={[s.routeBtn, { backgroundColor: c.ink }]}>
           <Ionicons name="navigate" size={14} color={c.onInk} />
-          <Text style={[s.routeBtnText, { color: c.onInk }]}>Today’s route in Google Maps</Text>
+          <Text style={[s.routeBtnText, { color: c.onInk }]}>Route in Google Maps</Text>
         </Pressable>
       )}
     </View>

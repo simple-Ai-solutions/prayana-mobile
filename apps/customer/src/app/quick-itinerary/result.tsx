@@ -28,7 +28,8 @@ import { buildGuide, transportLabel, directionsHref, type Guide } from '../../li
 import { tripForecast, daysFromToday, ymd, type DayWeather } from '../../lib/tripPlan/weather';
 import { dropCoordinateOutliers } from '../../lib/tripPlan/coordinateOutliers';
 import {
-  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, refinePlan, type PlanRequest, type LatLng,
+  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId,
+  fillMissingDays, type PlanRequest, type LatLng,
 } from '../../lib/tripPlan/api';
 import {
   heldPlan, updateHeldPlan, pendingStructured, requestFor, rememberPlan, saveRequestFor,
@@ -427,22 +428,33 @@ export default function QuickPlanResult() {
     }
   }, [slug, recentId, title, destination, request]);
 
-  // Isha now and then skips a day: ask her to write just that one (free).
+  // Old plans can skip a day: Isha writes the missing ones (free). Runs on
+  // its own once per visit; the card's button tries again.
   const fillDay = useCallback(
     async (n: number) => {
       if (!slug || filling) return;
       setFilling(n);
       setFillMsg('');
-      const res = await refinePlan(
-        slug,
-        `Day ${n} is missing from this plan. Add a full Day ${n} (morning, afternoon and evening) that fits between the days before and after it. Keep every other day exactly as it is.`,
-      );
-      if (res.ok && !res.noChanges) await refetchAfterRefine();
-      else setFillMsg(res.summary || `Isha couldn’t add Day ${n} just now. Please try again.`);
+      const res = await fillMissingDays(slug);
+      if (res.ok && res.filled.length) await refetchAfterRefine();
+      else if (!res.ok) setFillMsg(res.message || `Isha couldn’t add Day ${n} just now. Please try again.`);
       setFilling(null);
     },
     [slug, filling, refetchAfterRefine],
   );
+  const autoFilled = useRef<string | null>(null);
+  const planDays = Number(String(guide?.meta.duration || '').match(/\d+/)?.[0]) || request?.duration || 0;
+  const firstGap = useMemo(() => {
+    if (guest || !days.length) return null;
+    const last = Math.max(planDays, ...days.map((d) => d.dayNumber));
+    for (let n = 1; n <= last; n++) if (!days.some((d) => d.dayNumber === n)) return n;
+    return null;
+  }, [guest, days, planDays]);
+  useEffect(() => {
+    if (!slug || firstGap == null || autoFilled.current === slug) return;
+    autoFilled.current = slug;
+    fillDay(firstGap);
+  }, [slug, firstGap, fillDay]);
 
   const jumpTo = (n: number) => {
     const y = dayTop(n);
@@ -819,9 +831,9 @@ function MissingDay({
 }) {
   return (
     <View style={[s.missing, { borderColor: c.line }]}>
-      <Text style={[s.missingTitle, { color: c.ink }]}>Day {n} is missing</Text>
+      <Text style={[s.missingTitle, { color: c.ink }]}>{busy ? `Writing Day ${n}…` : `Day ${n} is missing`}</Text>
       <Text style={[s.missingSub, { color: c.muted }]}>
-        {canFill ? `Isha skipped this day. She can write Day ${n} for you — free, the other days stay as they are.` : `Isha skipped this day. Regenerate for a plan with every day.`}
+        {busy ? `Isha is writing the day this plan skipped. The rest of your plan stays as it is.` : canFill ? `Isha skipped this day. She can write Day ${n} for you — free, the other days stay as they are.` : `Isha skipped this day. Regenerate for a plan with every day.`}
       </Text>
       <Pressable onPress={canFill ? onFill : onRegenerate} disabled={busy} accessibilityRole="button" style={[s.missingBtn, { backgroundColor: c.ink, opacity: busy ? 0.6 : 1 }]}>
         {busy ? <ActivityIndicator size="small" color={c.onInk} /> : <Ionicons name={canFill ? 'add' : 'refresh'} size={16} color={c.onInk} />}

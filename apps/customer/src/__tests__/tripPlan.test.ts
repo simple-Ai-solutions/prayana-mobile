@@ -242,3 +242,28 @@ test('photos: batches of 8 sent together, remembered after', async () => {
   await fetchPlaceImages(names.slice(0, 5), 'Photo-test');
   assert.equal(calls, 3);
 });
+
+import { friendlyMessage, fillMissingDays } from '../lib/tripPlan/api';
+
+test('raw provider errors never reach people', () => {
+  const fb = 'Isha is busy';
+  assert.equal(friendlyMessage('Refinement model call failed: [GoogleGenerativeAI Error]: 429 quota https://x', fb), fb);
+  assert.equal(friendlyMessage('Route not found x'.repeat(20), fb), fb);
+  assert.equal(friendlyMessage(undefined, fb), fb);
+  assert.equal(friendlyMessage('Sign in to add days to this plan.', fb), 'Sign in to add days to this plan.');
+});
+
+test('fill missing days: filled numbers back; 404 and 500 become a plain message', async () => {
+  (globalThis as any).__api = async () => ({ success: true, data: { filled: [4, 'x'], summary: 'Added Day 4' } });
+  assert.deepEqual(await fillMissingDays('goa-5'), { ok: true, filled: [4], message: '' });
+  (globalThis as any).__api = async () => {
+    throw Object.assign(new Error('nope'), { status: 404, data: { message: 'Cannot POST /x' } });
+  };
+  const r = await fillMissingDays('goa-5');
+  assert.equal(r.ok, false);
+  assert.match(r.message, /Isha is busy/);
+  (globalThis as any).__api = async () => {
+    throw Object.assign(new Error('nope'), { status: 500, data: { message: 'Refinement model call failed: 429' } });
+  };
+  assert.match((await fillMissingDays('goa-5')).message, /Isha is busy/);
+});
