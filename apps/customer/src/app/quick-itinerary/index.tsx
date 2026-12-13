@@ -20,7 +20,7 @@ import { isGuest } from '../../lib/guestSession';
 import { PlaceAutocompleteInput } from '../../components/common/PlaceAutocompleteInput';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
 import {
-  generatePlan, newProgressId, fetchSeasonHint, loadSeasonCalendar, fetchStructuredPlan,
+  generatePlan, newProgressId, fetchSeasonHint, loadSeasonCalendar, fetchStructuredPlan, fetchPlaceImages,
   type SeasonAdvice, type SeasonCalendar, type SeasonHint, type TransportMode,
 } from '../../lib/tripPlan/api';
 import {
@@ -33,6 +33,13 @@ import {
   pendingStructured, saveRequestFor, type RecentPlan,
 } from '../../lib/tripPlan/store';
 import { addRecentItinerary } from '../../utils/recentItineraries';
+import { LinearGradient } from 'expo-linear-gradient';
+
+/** "today", "yesterday", "3 days ago" — when the recent plan was made. */
+function madeWhen(at: number, now = Date.now()): string {
+  const d = Math.floor((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
+  return d <= 0 ? 'Made today' : d === 1 ? 'Made yesterday' : `Made ${d} days ago`;
+}
 
 const COST = 5;
 
@@ -100,6 +107,7 @@ export default function QuickPlanForm() {
   const [credits, setCredits] = useState<number | null>(null);
   const [guestUsed, setGuestUsed] = useState(0);
   const [recent, setRecent] = useState<RecentPlan | null>(null);
+  const [recentPhoto, setRecentPhoto] = useState<string | null>(null);
 
   // ---- generation ----
   const [busy, setBusy] = useState(false);
@@ -115,7 +123,11 @@ export default function QuickPlanForm() {
     getLastFrom().then((f) => alive && f && setFrom((cur) => cur || f));
     loadSeasonCalendar().then((cal) => alive && setCalendar(cal));
     guestPlansUsed().then((n) => alive && setGuestUsed(n));
-    recentPlan().then((p) => alive && setRecent(p));
+    recentPlan().then((p) => {
+      if (!alive || !p) return;
+      setRecent(p);
+      fetchPlaceImages([p.destination], p.destination).then((m) => alive && setRecentPhoto(m[p.destination] || null));
+    });
     return () => {
       alive = false;
     };
@@ -332,14 +344,30 @@ export default function QuickPlanForm() {
                   : setTo(recent.destination)
               }
               accessibilityRole="button"
-              style={[s.continueCard, { borderColor: c.line, backgroundColor: c.soft }]}
+              accessibilityLabel={`Continue your ${recent.destination} plan`}
+              style={[s.continueCard, { backgroundColor: c.soft }]}
             >
-              <Ionicons name="time-outline" size={18} color={c.ink} />
-              <View style={{ flex: 1 }}>
-                <Text style={[s.continueTitle, { color: c.ink }]}>Continue your {recent.destination} plan</Text>
-                <Text style={[s.continueSub, { color: c.muted }]}>{recent.days} days · made this week</Text>
+              {recentPhoto ? <Image source={{ uri: recentPhoto }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+              <LinearGradient
+                colors={recentPhoto ? ['rgba(0,0,0,0.05)', 'rgba(0,0,0,0.78)'] : ['#2A2A2E', '#111111']}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={s.continueTag}>
+                <Ionicons name="time-outline" size={12} color="#111111" />
+                <Text style={s.continueTagText}>Continue your plan</Text>
               </View>
-              <Ionicons name="chevron-forward" size={18} color={c.ink} />
+              <View style={s.continueBottom}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.continueTitle} numberOfLines={1}>{recent.destination}</Text>
+                  <Text style={s.continueSub} numberOfLines={1}>
+                    {recent.days} {recent.days === 1 ? 'day' : 'days'} · {madeWhen(recent.at)}
+                  </Text>
+                </View>
+                <View style={s.continueBtn}>
+                  <Text style={s.continueBtnText}>Open</Text>
+                  <Ionicons name="arrow-forward" size={14} color="#111111" />
+                </View>
+              </View>
             </Pressable>
           )}
 
@@ -694,9 +722,14 @@ const s = StyleSheet.create({
   content: { paddingHorizontal: 16, paddingTop: 6 },
   h1: { fontFamily: fonts.extrabold, fontSize: 24, letterSpacing: -0.4 },
   lede: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 4, marginBottom: 14 },
-  continueCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 14, marginBottom: 14 },
-  continueTitle: { fontFamily: fonts.bold, fontSize: 14 },
-  continueSub: { fontFamily: fonts.medium, fontSize: 12, marginTop: 2 },
+  continueCard: { height: 150, borderRadius: 18, overflow: 'hidden', marginBottom: 16, padding: 14, justifyContent: 'space-between' },
+  continueTag: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  continueTagText: { fontFamily: fonts.bold, fontSize: 11.5, color: '#111111' },
+  continueBottom: { flexDirection: 'row', alignItems: 'flex-end', gap: 12 },
+  continueTitle: { fontFamily: fonts.bold, fontSize: 24, color: '#FFFFFF' },
+  continueSub: { fontFamily: fonts.medium, fontSize: 13, color: 'rgba(255,255,255,0.88)', marginTop: 2 },
+  continueBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#FFFFFF', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  continueBtnText: { fontFamily: fonts.bold, fontSize: 13, color: '#111111' },
   routeCard: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 4 },
   routeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60 },
   routeRail: { width: 22, alignItems: 'center', paddingTop: 34 },

@@ -355,8 +355,11 @@ export default function QuickPlanResult() {
     );
   }
 
+  // The length the trip was planned for (same as the Duration box), not how
+  // many day sections came back — Isha now and then skips one.
+  const tripDays = Number(String(guide?.meta.duration || '').match(/\d+/)?.[0]) || request?.duration || days.length;
   const facts = [
-    { icon: 'calendar-outline' as const, label: 'Duration', value: guide.meta.duration || `${days.length} days` },
+    { icon: 'calendar-outline' as const, label: 'Duration', value: guide.meta.duration || `${tripDays} days` },
     { icon: 'sunny-outline' as const, label: 'Best time', value: guide.meta.bestTime },
     { icon: 'wallet-outline' as const, label: 'Budget', value: guide.meta.budget },
     { icon: 'navigate-outline' as const, label: 'Getting there', value: guide.meta.transport || transportLabel(request?.transportMode) },
@@ -393,7 +396,7 @@ export default function QuickPlanResult() {
           <View style={s.coverText}>
             <View style={s.sticker}>
               <Text style={s.stickerText}>
-                {days.length}-DAY TRIP{guide.meta.from ? ` · FROM ${guide.meta.from.toUpperCase()}` : ''}
+                {tripDays}-DAY TRIP{guide.meta.from ? ` · FROM ${guide.meta.from.toUpperCase()}` : ''}
               </Text>
             </View>
             <Text style={s.coverTitle} numberOfLines={3}>{title}</Text>

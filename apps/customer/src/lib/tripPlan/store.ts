@@ -80,7 +80,11 @@ const WEEK = 7 * 24 * 3600 * 1000;
 /** Remembered so the form can offer "Continue your Goa plan". */
 export async function rememberPlan(p: Omit<RecentPlan, 'at'>) {
   try {
-    await AsyncStorage.setItem(RECENT, JSON.stringify({ ...p, at: Date.now() }));
+    // The same plan getting its link later (or reopened) keeps the day it was made.
+    const raw = await AsyncStorage.getItem(RECENT);
+    const prev = raw ? (JSON.parse(raw) as RecentPlan) : null;
+    const same = prev && prev.destination === p.destination && prev.days === p.days && (!prev.slug || prev.slug === p.slug);
+    await AsyncStorage.setItem(RECENT, JSON.stringify({ ...p, at: same ? prev!.at : Date.now() }));
   } catch {
     /* best effort */
   }
