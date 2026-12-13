@@ -12,7 +12,8 @@ import { isGuest } from '../../lib/guestSession';
 import { goBack } from '../../lib/goBack';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { usePlanColors } from '../../components/tripPlan/colors';
-import { fetchSavedPlans, fetchPlaceImages, removeSavedPlan, type AccountPlan } from '../../lib/tripPlan/api';
+import { fetchSavedPlans, fetchPlaceImages, fetchPlanBySlug, removeSavedPlan, type AccountPlan } from '../../lib/tripPlan/api';
+import { offlinePlan, savePlanOffline } from '../../lib/tripPlan/store';
 import { madeWhen } from '../../lib/tripPlan/when';
 
 export default function YourPlans() {
@@ -28,6 +29,13 @@ export default function YourPlans() {
     // A photo for plans saved without a cover (one look-up per place).
     const need = [...new Set(list.filter((p) => !p.cover).map((p) => p.destination))];
     for (const d of need) fetchPlaceImages([d], d).then((m) => setPhotos((cur) => ({ ...cur, [d]: m[d] || null })));
+    // Keep a copy of the newest plans on the phone, so they open at once
+    // (and with no signal) — one at a time, after the list is showing.
+    for (const p of list.slice(0, 6)) {
+      if (await offlinePlan([p.slug])) continue;
+      const rec = await fetchPlanBySlug(p.slug);
+      if (rec?.markdown) await savePlanOffline([p.slug], { markdown: rec.markdown, record: rec, coords: {}, request: null, cover: p.cover });
+    }
   }, []);
   useEffect(() => {
     if (guest) setPlans([]);

@@ -28,9 +28,11 @@ interface Props {
   record: any | null;
   startDate: Date | null;
   onPickDate: (d: Date | null) => void;
+  /** Morning reminders on the trip days; null when the plan can't hold them. */
+  reminders?: { on: boolean; message: string; toggle: () => void } | null;
 }
 
-export function BeforeYouGo({ c, destination, days, record, startDate, onPickDate }: Props) {
+export function BeforeYouGo({ c, destination, days, record, startDate, onPickDate, reminders }: Props) {
   const ec = record?.emergencyContacts || {};
   const cc: string | null = ec.countryCode ? String(ec.countryCode).toUpperCase() : null;
   const abroad = !!cc && cc !== 'IN';
@@ -130,6 +132,7 @@ export function BeforeYouGo({ c, destination, days, record, startDate, onPickDat
             </Pressable>
           )}
         </View>
+        {startDate && reminders && <ReminderSwitch c={c} reminders={reminders} />}
         {startDate && !ics && <Text style={[s.rowSub, { color: c.faint }]}>This plan has no set times yet, so there’s nothing to add to a calendar.</Text>}
         {!!calMsg && <Text style={[s.rowSub, { color: c.bad }]}>{calMsg}</Text>}
         {picking && (
@@ -236,7 +239,37 @@ export function BeforeYouGo({ c, destination, days, record, startDate, onPickDat
   );
 }
 
+/** "Remind me each trip morning", an on/off switch with what it did. */
+export function ReminderSwitch({ c, reminders }: { c: PlanColors; reminders: { on: boolean; message: string; toggle: () => void } }) {
+  return (
+    <>
+      <Pressable
+        onPress={reminders.toggle}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: reminders.on }}
+        accessibilityLabel="Remind me each trip morning"
+        style={[s.remind, { borderColor: reminders.on ? c.ink : c.line, backgroundColor: c.card }]}
+      >
+        <Ionicons name={reminders.on ? 'notifications' : 'notifications-outline'} size={17} color={c.ink} />
+        <View style={{ flex: 1 }}>
+          <Text style={[s.remindTitle, { color: c.ink }]}>Remind me each trip morning</Text>
+          <Text style={[s.remindSub, { color: c.muted }]}>The day’s first stop each morning, and an hour before ticketed stops</Text>
+        </View>
+        <View style={[s.track, { backgroundColor: reminders.on ? c.ink : c.line }]}>
+          <View style={[s.knob, { backgroundColor: c.card, alignSelf: reminders.on ? 'flex-end' : 'flex-start' }]} />
+        </View>
+      </Pressable>
+      {!!reminders.message && <Text style={[s.rowSub, { color: c.muted }]}>{reminders.message}</Text>}
+    </>
+  );
+}
+
 const s = StyleSheet.create({
+  remind: { flexDirection: 'row', alignItems: 'center', gap: 10, borderWidth: 1, borderRadius: 14, paddingVertical: 10, paddingHorizontal: 12, marginTop: 10 },
+  remindTitle: { fontFamily: fonts.bold, fontSize: 14 },
+  remindSub: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, marginTop: 1 },
+  track: { width: 38, height: 22, borderRadius: 11, padding: 3, justifyContent: 'center' },
+  knob: { width: 16, height: 16, borderRadius: 8 },
   card: { borderWidth: 1, borderRadius: 22, padding: 16, marginTop: 28 },
   h2: { fontFamily: fonts.extrabold, fontSize: 20, marginBottom: 6 },
   row: { flexDirection: 'row', gap: 12, paddingVertical: 14, borderTopWidth: 1 },

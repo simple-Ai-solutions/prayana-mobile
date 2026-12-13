@@ -20,17 +20,18 @@ import { goBack } from '../../lib/goBack';
 import { isGuest } from '../../lib/guestSession';
 import { usePlanColors } from '../../components/tripPlan/colors';
 import { DaySection } from '../../components/tripPlan/DaySection';
-import { BeforeYouGo } from '../../components/tripPlan/BeforeYouGo';
+import { BeforeYouGo, ReminderSwitch } from '../../components/tripPlan/BeforeYouGo';
 import { CompleteYourTrip } from '../../components/tripPlan/CompleteYourTrip';
 import { RefineBox } from '../../components/tripPlan/RefineBox';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
-import { buildGuide, transportLabel, directionsHref, type Guide } from '../../lib/tripPlan/guide';
+import { buildGuide, transportLabel, directionsHref, stopNames, type Guide } from '../../lib/tripPlan/guide';
 import { tripForecast, daysFromToday, ymd, type DayWeather } from '../../lib/tripPlan/weather';
 import { dropCoordinateOutliers } from '../../lib/tripPlan/coordinateOutliers';
 import {
   fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, savePlanToAccount,
-  fillMissingDays, type PlanRequest, type LatLng,
+  fillMissingDays, fetchDayTickets, type PlanRequest, type LatLng,
 } from '../../lib/tripPlan/api';
+import { planReminderList, schedulePlanReminders, cancelPlanReminders, planRemindersOn } from '../../lib/tripPlan/reminders';
 import {
   heldPlan, updateHeldPlan, pendingStructured, requestFor, rememberPlan, saveRequestFor,
   getTripStart, setTripStart, savePlanOffline, offlinePlan,
@@ -318,6 +319,49 @@ export default function QuickPlanResult() {
       alive = false;
     };
   }, [startDate, destination, pointsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Morning and ticket-time reminders, once there's a start date. Kept in step
+  // with the date and the days: a new date moves them, no date drops them.
+  const remKey = slug || recentId;
+  const [remindOn, setRemindOn] = useState(false);
+  const [remindMsg, setRemindMsg] = useState('');
+  useEffect(() => {
+    if (remKey) planRemindersOn(remKey).then(setRemindOn);
+  }, [remKey]);
+  const syncReminders = useCallback(async (): Promise<number | false> => {
+    if (!remKey || !startDate || !days.length) return 0;
+    const found = await Promise.all(days.map((d) => fetchDayTickets(destination, stopNames(d)).catch(() => ({} as Record<string, unknown[]>))));
+    const ticketed = new Set<string>();
+    found.forEach((m) => Object.entries(m || {}).forEach(([name, list]) => list?.length && ticketed.add(name)));
+    const route = slug ? `/quick-itinerary/result?slug=${encodeURIComponent(slug)}` : `/quick-itinerary/result?recentId=${encodeURIComponent(recentId || '')}`;
+    return schedulePlanReminders(remKey, planReminderList(remKey, days, startDate, destination, ticketed), route);
+  }, [remKey, startDate, days, destination, slug, recentId]);
+  const daysKey = days.map((d) => `${d.dayNumber}:${d.slots.flatMap((x) => x.places).map((p) => `${p.name}@${p.time || ''}`).join(',')}`).join('|');
+  useEffect(() => {
+    if (!remindOn || !remKey) return;
+    if (!startDate) {
+      cancelPlanReminders(remKey);
+      setRemindOn(false);
+      return;
+    }
+    syncReminders();
+  }, [remindOn, startDate, daysKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const toggleReminders = useCallback(async () => {
+    if (!remKey) return;
+    if (remindOn) {
+      await cancelPlanReminders(remKey);
+      setRemindOn(false);
+      setRemindMsg('Reminders off.');
+      return;
+    }
+    const n = await syncReminders();
+    if (n === false) {
+      setRemindMsg('Allow notifications for Prayana in your phone’s Settings to get reminders.');
+      return;
+    }
+    setRemindOn(true);
+    setRemindMsg(n ? `${n} reminder${n > 1 ? 's' : ''} set, one each trip morning and an hour before ticketed stops.` : 'Nothing left to remind you of on these dates.');
+  }, [remKey, remindOn, syncReminders]);
 
   // The cover is the place itself, not the first stop (on a road trip that's
   // somewhere on the way, or the start city).
@@ -636,6 +680,9 @@ export default function QuickPlanResult() {
               <Text style={[s.dateBtnText, { color: startDate ? c.ink : c.onInk }]}>{startDate ? 'Change' : 'Add date'}</Text>
             </View>
           </Pressable>
+          {startDate && remKey && offset != null && offset > -tripDays && (
+            <ReminderSwitch c={c} reminders={{ on: remindOn, message: remindMsg, toggle: toggleReminders }} />
+          )}
           {pickingDate && (
             <DateTimePicker
               value={startDate || new Date()}

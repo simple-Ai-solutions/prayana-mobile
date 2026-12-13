@@ -301,3 +301,31 @@ test('account plans: clean rows only, empty on a server without the list', async
   };
   assert.deepEqual(await fetchSavedPlans(), []);
 });
+
+test('plan reminders: a morning note per day, ticketed stops an hour before, past ones dropped', async () => {
+  const { planReminderList, stopMinutes } = await import('../lib/tripPlan/reminderList');
+  assert.equal(stopMinutes('09:15'), 555);
+  assert.equal(stopMinutes('2:30 PM'), 870);
+  assert.equal(stopMinutes('12:05 am'), 5);
+  assert.equal(stopMinutes('morning'), null);
+  const place = (name: string, time: string | null) => ({ name, time, kind: 'place' }) as any;
+  const days = [
+    { dayNumber: 1, title: 'Old Goa', slots: [{ places: [place('Basilica of Bom Jesus', '10:00'), place('Fort Aguada', '4:00 PM')] }] },
+    { dayNumber: 2, title: 'Beaches', slots: [{ places: [place('Sunrise point', '06:30')] }] },
+  ] as any;
+  const start = new Date(2026, 11, 20);
+  const list = planReminderList('goa', days, start, 'Goa', new Set(['Fort Aguada']), new Date(2026, 11, 1));
+  assert.deepEqual(list.map((r) => r.id), ['plan-goa-d1', 'plan-goa-d1-t1', 'plan-goa-d2']);
+  assert.equal(list[0].when.getHours(), 7);
+  assert.equal(list[0].when.getMinutes(), 30);
+  assert.match(list[0].body, /First stop: Basilica of Bom Jesus at 10:00 AM\. 2 stops today\./);
+  assert.equal(list[1].when.getHours(), 15); // an hour before 4 PM
+  assert.equal(list[1].title, 'Fort Aguada at 4:00 PM');
+  // A 6:30 start gets its note at 5:30, on Day 2's date.
+  assert.equal(list[2].when.getDate(), 21);
+  assert.equal(list[2].when.getHours(), 5);
+  assert.equal(list[2].when.getMinutes(), 30);
+  // Day 1 has begun: its morning note and anything before now is gone.
+  const later = planReminderList('goa', days, start, 'Goa', new Set(['Fort Aguada']), new Date(2026, 11, 20, 12));
+  assert.deepEqual(later.map((r) => r.id), ['plan-goa-d1-t1', 'plan-goa-d2']);
+});

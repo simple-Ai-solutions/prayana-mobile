@@ -19,6 +19,12 @@ import type { PlanColors } from './colors';
 import type { DayWeather } from '../../lib/tripPlan/weather';
 
 const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', AED: 'AED ', THB: '฿', SGD: 'S$', JPY: '¥' };
+/** "Viator", "Headout": whose site the ticket opens. */
+export const partnerName = (t: Ticket) => {
+  const s = String(t.source || '').trim();
+  return s ? `${s[0].toUpperCase()}${s.slice(1)}` : 'the partner’s page';
+};
+
 export const ticketPrice = (t: Ticket) => {
   const sym = SYMBOL[t.currency] ?? `${t.currency} `;
   const n = Math.round(Number(t.price) || 0);
@@ -88,9 +94,9 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
 }
 
 const StopCard = memo(function StopCard({
-  stop, index, place, ticket, weekday, c, onOpenPlace,
+  stop, index, place, ticket, weekday, dateLabel, c, onOpenPlace,
 }: {
-  stop: GuideStop; index: number; place: string; ticket: Ticket | null; weekday: number | null; c: PlanColors; onOpenPlace: (name: string) => void;
+  stop: GuideStop; index: number; place: string; ticket: Ticket | null; weekday: number | null; dateLabel: string | null; c: PlanColors; onOpenPlace: (name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   // A saved photo link can be dead: then look the stop up afresh, and show
@@ -187,7 +193,7 @@ const StopCard = memo(function StopCard({
             <Text style={[s.actionText, { color: c.ink }]}>Directions</Text>
           </Pressable>
           {ticket && (
-            <Pressable onPress={() => openUrl(ticket.url)} accessibilityRole="link" accessibilityLabel={`Tickets for ${stop.name}${price ? ` from ${price}` : ''}`} style={[s.action, { backgroundColor: c.ink, borderColor: c.ink }]}>
+            <Pressable onPress={() => openUrl(ticket.url)} accessibilityRole="link" accessibilityLabel={`Tickets for ${stop.name}${price ? ` from ${price}` : ''}${dateLabel ? `, for ${dateLabel}` : ''}`} style={[s.action, { backgroundColor: c.ink, borderColor: c.ink }]}>
               <Ionicons name="ticket-outline" size={15} color={c.onInk} />
               <Text style={[s.actionText, { color: c.onInk }]}>{price ? `Tickets · ${price}` : 'Tickets'}</Text>
             </Pressable>
@@ -199,6 +205,11 @@ const StopCard = memo(function StopCard({
             </Pressable>
           )}
         </View>
+        {ticket && !!dateLabel && (
+          <Text style={[s.ticketFor, { color: c.muted }]}>
+            Your day here is <Text style={{ fontFamily: fonts.bold, color: c.ink }}>{dateLabel}</Text>. Pick it on {partnerName(ticket)}.
+          </Text>
+        )}
       </View>
     </View>
   );
@@ -261,7 +272,7 @@ export function DaySection({
           {!!slot.description && <SlotIntro text={slot.description} c={c} />}
           {slot.places.map((p) => {
             const i = n++;
-            return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} weekday={weekday} c={c} onOpenPlace={onOpenPlace} />;
+            return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} weekday={weekday} dateLabel={dateLabel} c={c} onOpenPlace={onOpenPlace} />;
           })}
           {slot.foods.length > 0 && (
             <View style={[s.foodBox, { backgroundColor: c.soft }]}>
@@ -288,7 +299,7 @@ export function DaySection({
 
       {booked.length > 1 && (
         <View style={[s.bookBox, { borderColor: c.ink }]}>
-          <Text style={[s.bookTitle, { color: c.ink }]}>Book today’s tickets</Text>
+          <Text style={[s.bookTitle, { color: c.ink }]}>{dateLabel ? `Tickets for ${dateLabel}` : 'Book today’s tickets'}</Text>
           {booked.map(({ name, t }) => (
             <Pressable key={name} onPress={() => openUrl(t.url)} accessibilityRole="link" style={[s.bookRow, { borderColor: c.line }]}>
               <Text style={[s.bookName, { color: c.ink }]} numberOfLines={1}>{name}</Text>
@@ -296,7 +307,7 @@ export function DaySection({
               <Ionicons name="open-outline" size={14} color={c.muted} />
             </Pressable>
           ))}
-          <Text style={[s.bookNote, { color: c.faint }]}>Partner tickets (Headout, Viator). Price shown by the partner; you pay on their site.</Text>
+          <Text style={[s.bookNote, { color: c.faint }]}>{dateLabel ? `Pick ${dateLabel} on the partner’s page. ` : ''}Partner tickets (Headout, Viator). Price shown by the partner; you pay on their site.</Text>
         </View>
       )}
 
@@ -386,6 +397,7 @@ const s = StyleSheet.create({
   bookRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1 },
   bookName: { flex: 1, fontFamily: fonts.semibold, fontSize: 14 },
   bookPrice: { fontFamily: fonts.bold, fontSize: 14 },
+  ticketFor: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, marginTop: 8 },
   bookNote: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, marginTop: 6 },
   extra: { marginTop: 20, gap: 6 },
   extraTitle: { fontFamily: fonts.bold, fontSize: 16.5 },
