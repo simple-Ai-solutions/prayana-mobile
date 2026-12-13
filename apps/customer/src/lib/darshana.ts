@@ -5,6 +5,7 @@
 //   components/divya-darshana/GroupDepartureRail + OvalCard (poster lettering)
 // Keep in step with the web.
 
+import { isSellableDeparture } from './packageTrip';
 export const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type Departure = {
@@ -16,11 +17,15 @@ export type Departure = {
   variantOverrides?: { prices?: Record<string, { pricePerPerson?: number; mrpPerPerson?: number }> };
 };
 
-/** Bookable departures, soonest first: past dates and anything not open dropped. */
+/**
+ * Bookable departures, soonest first: past dates, anything not open, and dates
+ * with no seats left dropped — the same rule checkout uses
+ * (isSellableDeparture), so a card never prices or offers a full date.
+ */
 export function upcomingDepartures(pkg: any): Departure[] {
   const now = Date.now();
   return ((pkg?.departures || []) as Departure[])
-    .filter((d) => (d?.status === 'open' || d?.status === 'filling_fast') && new Date(d.startDate).getTime() > now)
+    .filter((d) => isSellableDeparture(d) && new Date(d.startDate).getTime() > now)
     .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
 }
 

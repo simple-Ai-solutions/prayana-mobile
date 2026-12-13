@@ -76,7 +76,9 @@ type Step = 'travelers' | 'contact' | 'pay';
 type PayPlan = 'full' | 'installment_50_50' | 'installment_30_40_30';
 // The same three plans, words and default as the website's checkout.
 const PLANS: { key: PayPlan; label: string; desc: string; splits: string; badge?: string }[] = [
-  { key: 'full', label: 'Pay in full', desc: 'Pay 100% now · fastest confirmation', splits: '100%', badge: 'Recommended' },
+  // No "Recommended" badge: checkout starts on Split into 2 (as the website
+  // does), and a badge on the other option contradicted it.
+  { key: 'full', label: 'Pay in full', desc: 'Pay 100% now · fastest confirmation', splits: '100%' },
   { key: 'installment_50_50', label: 'Split into 2', desc: '50% now, 50% due 7 days before travel', splits: '50% + 50%' },
   { key: 'installment_30_40_30', label: 'Split into 3', desc: '30% now, 40% midway, 30% before travel', splits: '30% + 40% + 30%' },
 ];

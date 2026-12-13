@@ -177,8 +177,10 @@ describe('popularMonuments: helpers', () => {
     assert.equal(fromPrice(byName('Bino Art Live')), null);
     assert.equal(fromPrice(byName('Light and Sound Show, Bengaluru'), 'FOREIGN'), null);
   });
-  test('fromPrice keeps a free (0) entry rather than null', () => {
-    assert.equal(fromPrice(mon({ name: 'Free', price: { INDIAN: 0 } })), 0);
+  test('fromPrice never shows ₹0: a 0 in the catalogue means no known fee', () => {
+    assert.equal(fromPrice(mon({ name: 'Free', price: { INDIAN: 0 } })), null);
+    assert.equal(fromPrice(byName('Archaeological Museum, Khajuraho'), 'INDIAN'), null);
+    assert.equal(fromPrice(byName('Archaeological Museum, Khajuraho'), 'FOREIGN'), null);
   });
   test('placeLabel: city, state; just the city where they share a name', () => {
     assert.equal(placeLabel(byName('Taj Mahal')), 'Agra, Uttar Pradesh');
@@ -236,7 +238,7 @@ describe('popularMonuments: helpers', () => {
     assert.equal(inCategory(taj, 'museums'), false);
     assert.equal(inCategory(taj, 'budget'), false);
     assert.equal(inCategory(byName('Purana Qila'), 'budget'), true); // ₹20
-    assert.equal(inCategory(byName('Archaeological Museum, Khajuraho'), 'budget'), true); // free
+    assert.equal(inCategory(byName('Archaeological Museum, Khajuraho'), 'budget'), false); // no known fee
     assert.equal(inCategory(byName('Bino Art Live'), 'budget'), false); // no price
     assert.equal(inCategory(byName('National Museum'), 'museums'), true);
     assert.equal(inCategory(byName('State Museum, Bhopal'), 'museums'), true);
@@ -453,5 +455,16 @@ describe('monumentTicket: slotName', () => {
     assert.equal(slot('_2026-12-10'), null);
     assert.equal(slot('SOMEVERYLONGSLOTID_1'), null);
     assert.equal(slotName(ticket()), null);
+  });
+});
+
+describe('search: vowel spellings', () => {
+  test('qutb, qutab and kutb minar all find Qutub Minar', () => {
+    for (const q of ['qutb', 'qutab', 'kutb minar']) {
+      assert.equal(searchMonuments(POPULAR_MONUMENTS, q)[0]?.name, 'Qutub Minar', q);
+    }
+  });
+  test('short words stay exact: agra still gives its 8', () => {
+    assert.equal(searchMonuments(POPULAR_MONUMENTS, 'agra').length, 8);
   });
 });

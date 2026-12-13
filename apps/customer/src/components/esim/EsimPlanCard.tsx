@@ -57,6 +57,9 @@ export const EsimPlanCard: React.FC<Props> = ({
     ? formatInrPrice(plan.originalPrice, exchangeRates, currency, currencySymbol)
     : null;
 
+  // A plan with no price can't be bought: show nothing rather than "₹0".
+  if (!(Number(plan.sellingPrice) > 0)) return null;
+
   // Long labels ("Unlimited") overflow the hero size on a narrow card.
   const dataFontSize = dataLabel.length > 7 ? 28 : 34;
 

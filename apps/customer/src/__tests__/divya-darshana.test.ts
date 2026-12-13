@@ -538,7 +538,7 @@ describe('packageTrip for group yatras', () => {
 // date with no seats left (bookedSlots >= availableSlots), while checkout's
 // isSellableDeparture drops it. So fromPriceOf can quote a full date's price
 // and the yatra cards can show a date chip checkout will not offer.
-test.skip('upcomingDepartures should drop a full date, as checkout does (doubtful behaviour, see report)', () => {
+test('upcomingDepartures drops a full date, as checkout does', () => {
   freeze();
   const full = dep('2027-05-05T00:00:00Z', { availableSlots: 20, bookedSlots: 20 });
   assert.deepEqual(upcomingDepartures({ departures: [full] }), []);

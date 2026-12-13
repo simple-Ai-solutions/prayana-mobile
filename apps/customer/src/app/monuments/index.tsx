@@ -38,7 +38,7 @@ const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g
 const ORDERED: Monument[] = POPULAR_MONUMENTS
   .map((m, i) => ({ m, i }))
   .sort((a, b) => {
-    const rank = (m: Monument) => (m.categories.includes('experiences') ? 3 : m.image ? 0 : m.price?.INDIAN != null ? 1 : 2);
+    const rank = (m: Monument) => (m.categories.includes('experiences') ? 3 : m.image ? 0 : fromPrice(m, 'INDIAN') != null ? 1 : 2);
     return rank(a.m) - rank(b.m) || a.i - b.i;
   })
   .map((x) => x.m);

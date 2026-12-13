@@ -29,11 +29,17 @@ function editDistance(a: string, b: string) {
   return prev[b.length];
 }
 
-/** How well one typed word fits a field's words: 1 starts a word, 0.6 inside one, 0.35 a typo away. */
+// Consonants only: "qutb" and "qutub" are both "ktb" (vowels are where
+// Indian names get spelled differently).
+const skeleton = (s: string) => s.replace(/[aeiouy]/g, '');
+
+/** How well one typed word fits a field's words: 1 starts a word, 0.6 inside one, 0.35 a typo or vowel away. */
 function wordFit(token: string, words: string[]) {
   let best = 0;
+  const sk = token.length >= 4 ? skeleton(token) : '';
   for (const w of words) {
     if (w.startsWith(token)) return 1;
+    if (sk.length >= 3 && skeleton(w).startsWith(sk)) best = Math.max(best, 0.35);
     if (token.length >= 4 && w.includes(token)) best = Math.max(best, 0.6);
     if (token.length >= 5) {
       const d = editDistance(token, w.slice(0, token.length));

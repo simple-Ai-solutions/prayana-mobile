@@ -180,9 +180,9 @@ describe('formatData / dataLabelFor (MB -> label, 1 GB = 1000 MB)', () => {
     assert.equal(formatData(2560), '2.6 GB');
   });
 
-  test('no data amount means an unlimited plan', () => {
+  test('no data amount means an unlimited plan; a real 0 is 0 MB', () => {
     assert.equal(formatData(undefined), 'Unlimited');
-    assert.equal(formatData(0), 'Unlimited');
+    assert.equal(formatData(0), '0 MB');
   });
 
   test('dataLabelFor prefers the isUnlimited flag over any MB figure', () => {
@@ -196,7 +196,7 @@ describe('formatData / dataLabelFor (MB -> label, 1 GB = 1000 MB)', () => {
   // usage.usedMB to formatData(). A used-up eSIM (0 MB left) then reads
   // "Unlimited left", and a fresh one (0 MB used) reads "Unlimited used".
   // See EsimUsageMeter.tsx:91/94, order/[orderId].tsx:329, my-orders/index.tsx:223.
-  test.skip('a used-up eSIM shows "0 MB left", not "Unlimited left"', () => {
+  test('a used-up eSIM shows "0 MB left", not "Unlimited left"', () => {
     const u = usageOf({ bundleState: 'depleted', remainingDataMB: 0 }, 5000)!;
     assert.equal(`${formatData(u.remainingMB)} left`, '0 MB left');
   });
@@ -555,5 +555,13 @@ describe('ESIM_REGIONS', () => {
       for (const iso of r.sampleCodes) assert.ok(flagUrl(iso), `${r.name}: ${iso}`);
       assert.ok(r.plansCount <= r.totalCountries, `${r.name} plansCount is a country count`);
     }
+  });
+});
+
+describe('rupee prices group the Indian way', () => {
+  test('₹1,00,000 and above read like checkout', () => {
+    assert.equal(formatEsimPrice(100000 / 85, { INR: 85 } as any, 'INR', '₹'), '₹1,00,000');
+    assert.equal(formatEsimPrice(1234567 / 85, { INR: 85 } as any, 'INR', '₹'), '₹12,34,567');
+    assert.equal(formatEsimPrice(999 / 85, { INR: 85 } as any, 'INR', '₹'), '₹999');
   });
 });

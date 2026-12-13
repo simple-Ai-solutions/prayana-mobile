@@ -245,22 +245,23 @@ export default function PackageDetailScreen() {
   // question that matters: will this stack service the pop? Root-level checks
   // (router.canGoBack, useRootNavigationState) describe a different stack and
   // still let an unhandled GO_BACK through.
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
+  // Opened from Divya Darshana: show its strip, with the way back to the yatras
+  // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
+  const fromDarshana = from === 'darshana';
   const navigation = useNavigation();
   const goBackToPackages = useCallback(() => {
     if (navigation?.canGoBack?.()) {
       navigation.goBack();
       return;
     }
-    router.replace('/packages');
-  }, [navigation, router]);
+    // Nothing to go back to (opened from a link): back to where it came from.
+    router.replace(fromDarshana ? '/divya-darshana' : '/packages');
+  }, [navigation, router, fromDarshana]);
   const requireAuth = useRequireAuth();
   const { themeColors, isDarkMode } = useTheme();
   // Same page ground as the monuments pages: warm off-white with white cards.
   const pageBg = isDarkMode ? themeColors.background : '#F5F5F0';
-  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
-  // Opened from Divya Darshana: show its strip, with the way back to the yatras
-  // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
-  const fromDarshana = from === 'darshana';
   const [stripH, setStripH] = useState(0);
   const [pkg, setPkg] = useState<HolidayPackage | null>(null);
   const [loading, setLoading] = useState(true);

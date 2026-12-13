@@ -81,12 +81,17 @@ export const MONUMENT_CATEGORIES = [
 /** Whether a monument belongs under a landing-page filter. */
 export function inCategory(m: Monument, id: string) {
   if (id === "all") return true;
-  if (id === "budget") return m.price?.INDIAN != null && m.price.INDIAN <= 20;
+  if (id === "budget") { const p = fromPrice(m, "INDIAN"); return p != null && p <= 20; }
   return (m.moods || []).includes(id) || m.categories.includes(id);
 }
 
 /** The usual adult entry fee for this visitor type (ASI's rates, from sellers' catalogs; the live price shows when booking). */
-export const fromPrice = (m: Monument, nationality: Nationality = "INDIAN"): number | null => m.price?.[nationality] ?? null;
+// A ₹0 in the catalogue means we don't have the fee (the seller's live price
+// shows when booking), so it is never shown as a price.
+export const fromPrice = (m: Monument, nationality: Nationality = "INDIAN"): number | null => {
+  const p = m.price?.[nationality];
+  return typeof p === "number" && p > 0 ? p : null;
+};
 
 const DELHI = { city: "Delhi", state: "Delhi" };
 const AGRA = { city: "Agra", state: "Uttar Pradesh" };
