@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -204,17 +204,42 @@ export default function PackageCheckoutScreen() {
   const [submitting, setSubmitting] = useState(false);
 
   const [keyboardUp, setKeyboardUp] = useState(false);
+  // The page and how far it is scrolled, to bring the field being typed in
+  // into view: with the app drawn edge to edge, Android no longer scrolls it
+  // up by itself and a lower field (special requests, a traveller's age) sat
+  // under the keyboard.
+  const pageRef = useRef<ScrollView>(null);
+  const pageY = useRef(0);
+  const revealFocused = useCallback(() => {
+    const input: any = RNTextInput.State.currentlyFocusedInput?.();
+    const page: any = pageRef.current;
+    if (!input?.measureInWindow || !page?.measureInWindow) return;
+    // Both measured the same way, so no status-bar or keyboard maths: the page
+    // has already shrunk to end at the Continue bar above the keyboard.
+    page.measureInWindow((_px: number, py: number, _pw: number, ph: number) => {
+      input.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+        const over = y + h - (py + ph - 16);
+        if (over > 0) page.scrollTo({ y: pageY.current + over, animated: true });
+      });
+    });
+  }, []);
   useEffect(() => {
     const show = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      () => setKeyboardUp(true),
+      () => {
+        setKeyboardUp(true);
+        // After the bar has been laid out above the keyboard, and once more
+        // when the page has finished shrinking around it.
+        setTimeout(revealFocused, 120);
+        setTimeout(revealFocused, 450);
+      },
     );
     const hide = Keyboard.addListener(
       Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
       () => setKeyboardUp(false),
     );
     return () => { show.remove(); hide.remove(); };
-  }, []);
+  }, [revealFocused]);
   const [step, setStep] = useState<Step>('travelers');
   const [bookingId, setBookingId] = useState<string | null>(null);
   const [bookingRef, setBookingRef] = useState<string | null>(null);
@@ -1103,9 +1128,12 @@ export default function PackageCheckoutScreen() {
         style={{ flex: 1 }}
       >
         <ScrollView
+          ref={pageRef}
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
+          onScroll={(e) => { pageY.current = e.nativeEvent.contentOffset.y; }}
+          scrollEventThrottle={32}
         >
           {/* Summary: what is being booked. The total lives in the bar below. */}
           <View style={[styles.card, styles.summary]}>
@@ -1813,12 +1841,28 @@ export default function PackageCheckoutScreen() {
             </View>
           )}
         </ScrollView>
+        {/* While typing, the full bar is hidden (below), so Continue rides
+            just above the keyboard: inside the KeyboardAvoidingView, in the
+            flow, so the list shrinks to make room rather than hiding a field. */}
+        {keyboardUp && step !== 'pay' ? (
+          <View style={styles.kbBar}>
+            <TouchableOpacity
+              onPress={() => { Keyboard.dismiss(); handleNext(); }}
+              style={styles.kbBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Continue"
+            >
+              <Text style={styles.kbBtnText}>Continue</Text>
+              <Ionicons name="arrow-forward" size={18} color={colors.bk.fg} />
+            </TouchableOpacity>
+          </View>
+        ) : null}
       </KeyboardAvoidingView>
 
       {/* Footer sits OUTSIDE the KeyboardAvoidingView: it is absolutely
           positioned at bottom:0, so while it was inside, behavior="height"
           shrank the container and the bar rode up onto the phone field.
-          Hidden while typing so it cannot overlay the keyboard either. */}
+          Hidden while typing (the slim Continue above takes its place). */}
       {keyboardUp ? null : (
         <CheckoutBar
           amount={`₹${(step === 'pay' ? payNow : estimatedTotal).toLocaleString('en-IN')}`}
@@ -2015,6 +2059,9 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   counterValue: { width: 34, textAlign: 'center', fontSize: 16, fontFamily: fonts.bold, color: colors.text },
 
   hint: { fontSize: fontSize.sm, color: colors.textTertiary, lineHeight: 20 },
+  kbBar: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.cardBg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  kbBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 999, backgroundColor: colors.bk.bg },
+  kbBtnText: { fontSize: 16, fontWeight: '800', color: colors.bk.fg },
   closedBox: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', marginBottom: 8 },
   closedTitle: { fontSize: 14, fontWeight: '800', color: '#991B1B' },
   closedText: { fontSize: 13, color: '#7F1D1D', lineHeight: 19, marginTop: 2 },
