@@ -5,7 +5,9 @@
 // a saved plan by its link (slug) or one from the phone's history (recentId).
 // The website's /itinerary/[slug] guide, in black and white.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Image, Share, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Share, ActivityIndicator, Alert } from 'react-native';
+import { Image } from 'expo-image';
+import { sizedImageUrl } from '../../lib/imageUrl';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -21,8 +23,9 @@ import { CompleteYourTrip } from '../../components/tripPlan/CompleteYourTrip';
 import { RefineBox } from '../../components/tripPlan/RefineBox';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
 import { buildGuide, transportLabel, type Guide } from '../../lib/tripPlan/guide';
+import { dropCoordinateOutliers } from '../../lib/tripPlan/coordinateOutliers';
 import {
-  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, generatePlan, newProgressId, type PlanRequest,
+  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, type PlanRequest, type LatLng,
 } from '../../lib/tripPlan/api';
 import { heldPlan, updateHeldPlan, pendingStructured, requestFor, rememberPlan, saveRequestFor } from '../../lib/tripPlan/store';
 import { getRecentItineraries, addRecentItinerary, setRecentItinerarySlug } from '../../utils/recentItineraries';
@@ -167,7 +170,7 @@ export default function QuickPlanResult() {
   // A photo for stops the record has none for.
   useEffect(() => {
     if (!guide || !destination) return;
-    const missing = guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.image).map((p) => p.name).slice(0, 24);
+    const missing = guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.image).map((p) => p.name);
     if (!missing.length) return;
     let alive = true;
     fetchPlaceImages(missing, destination).then((m) => alive && setPhotos((cur) => ({ ...cur, ...m })));
@@ -177,6 +180,23 @@ export default function QuickPlanResult() {
     // once per plan, not per photo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markdown, destination, !!record]);
+
+  // Map pins straight away: the structured plan (with coordinates) can take a
+  // minute or more, so look the stops up by name as soon as the text is here —
+  // the website does the same. Signed-in only (guests get Day 1's map later).
+  const [coords, setCoords] = useState<Record<string, LatLng>>({});
+  const missingCoords = useMemo(
+    () => (guide ? guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.coordinates).map((p) => p.name) : []),
+    [guide],
+  );
+  useEffect(() => {
+    if (guest || !destination || !missingCoords.length) return;
+    let alive = true;
+    geocodePlaces(missingCoords, destination).then((m) => alive && setCoords((cur) => ({ ...cur, ...m })));
+    return () => {
+      alive = false;
+    };
+  }, [guest, destination, missingCoords.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each photo once: a stop whose photo already showed goes without one
   // (the record sometimes gives two stops the same picture).
@@ -191,23 +211,36 @@ export default function QuickPlanResult() {
     return guide.days.map((d) => {
       const slots = d.slots.map((sl) => ({
         ...sl,
-        places: sl.places.map((p) => ({ ...p, image: once(p.image || photos[p.name] || null) })),
+        places: sl.places.map((p) => ({
+          ...p,
+          image: once(p.image || photos[p.name] || null),
+          coordinates: p.coordinates || coords[p.name] || null,
+        })),
       }));
-      return { ...d, slots, image: slots.flatMap((sl) => sl.places).find((p) => p.image)?.image || null };
+      const stops = slots.flatMap((sl) => sl.places);
+      // A stop placed at a far-off namesake would zoom the map out to the
+      // whole country — drop it from the map, as the website does.
+      const route = (dropCoordinateOutliers(stops) as typeof stops).map((p) => ({
+        name: p.name,
+        lat: Number(p.coordinates!.lat),
+        lng: Number(p.coordinates!.lng),
+      }));
+      return { ...d, slots, route, image: stops.find((p) => p.image)?.image || null };
     });
-  }, [guide, photos]);
+  }, [guide, photos, coords]);
 
   // The cover is the place itself, not the first stop (on a road trip that's
   // somewhere on the way, or the start city).
   const [placePhoto, setPlacePhoto] = useState<string | null>(null);
+  const coverPlace = request?.destination || destination;
   useEffect(() => {
-    if (!destination) return;
+    if (!coverPlace) return;
     let alive = true;
-    fetchPlaceImages([destination], destination).then((m) => alive && setPlacePhoto(m[destination] || null));
+    fetchPlaceImages([coverPlace], coverPlace).then((m) => alive && setPlacePhoto(m[coverPlace] || null));
     return () => {
       alive = false;
     };
-  }, [destination]);
+  }, [coverPlace]);
   const cover = placePhoto || days[days.length - 1]?.image || days[0]?.image || null;
   const shownDays = guest ? days.slice(0, 1) : days;
   const countryCode: string | null = record?.emergencyContacts?.countryCode ? String(record.emergencyContacts.countryCode).toUpperCase() : null;
@@ -378,7 +411,7 @@ export default function QuickPlanResult() {
       >
         {/* 0 — cover */}
         <View style={[s.cover, { backgroundColor: '#111111' }]}>
-          {cover ? <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+          {cover ? <Image source={{ uri: sizedImageUrl(cover, 400) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" /> : null}
           <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.05)', 'rgba(0,0,0,0.85)']} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
           <View style={[s.coverBar, { paddingTop: insets.top + 8 }]}>
             <Pressable onPress={() => goBack()} accessibilityRole="button" accessibilityLabel="Back" style={s.glass}>
@@ -399,7 +432,7 @@ export default function QuickPlanResult() {
                 {tripDays}-DAY TRIP{guide.meta.from ? ` · FROM ${guide.meta.from.toUpperCase()}` : ''}
               </Text>
             </View>
-            <Text style={s.coverTitle} numberOfLines={3}>{title}</Text>
+            <Text style={s.coverTitle} numberOfLines={2}>{title}</Text>
             {!!guide.meta.tagline && <Text style={s.coverTag} numberOfLines={2}>{guide.meta.tagline}</Text>}
           </View>
         </View>
@@ -409,30 +442,32 @@ export default function QuickPlanResult() {
           <View style={s.factGrid}>
             {facts.map((f) => (
               <View key={f.label} style={[s.fact, { borderColor: c.line, backgroundColor: c.card }]}>
-                <Ionicons name={f.icon} size={16} color={c.ink} />
-                <Text style={[s.factLabel, { color: c.muted }]}>{f.label}</Text>
-                <Text style={[s.factValue, { color: c.ink }]} numberOfLines={3}>{f.value}</Text>
+                <View style={s.factHead}>
+                  <Ionicons name={f.icon} size={13} color={c.muted} />
+                  <Text style={[s.factLabel, { color: c.muted }]}>{f.label}</Text>
+                </View>
+                <Text style={[s.factValue, { color: c.ink }]} numberOfLines={2}>{f.value}</Text>
               </View>
             ))}
           </View>
           <View style={s.actionRow}>
             <Pressable onPress={share} accessibilityRole="button" style={[s.action, { backgroundColor: c.ink }]}>
-              <Ionicons name="share-social-outline" size={16} color={c.onInk} />
+              <Ionicons name="share-social-outline" size={15} color={c.onInk} />
               <Text style={[s.actionText, { color: c.onInk }]}>Share</Text>
             </Pressable>
             <Pressable onPress={pdf} accessibilityRole="button" style={[s.action, { borderColor: c.line, borderWidth: 1 }]}>
-              <Ionicons name="document-outline" size={16} color={c.ink} />
+              <Ionicons name="document-outline" size={15} color={c.ink} />
               <Text style={[s.actionText, { color: c.ink }]}>PDF</Text>
             </Pressable>
             <Pressable onPress={newTrip} accessibilityRole="button" style={[s.action, { borderColor: c.line, borderWidth: 1 }]}>
-              <Ionicons name="add" size={17} color={c.ink} />
+              <Ionicons name="add" size={16} color={c.ink} />
               <Text style={[s.actionText, { color: c.ink }]}>New trip</Text>
             </Pressable>
           </View>
           {recordLoading && (
             <View style={s.loadingLine}>
-              <ActivityIndicator size="small" color={c.muted} />
-              <Text style={[s.loadingText, { color: c.muted }]}>Adding maps, photos and opening hours…</Text>
+              <ActivityIndicator size="small" color={c.faint} />
+              <Text style={[s.loadingText, { color: c.faint }]}>Adding opening hours and travel times…</Text>
             </View>
           )}
         </View>
@@ -585,28 +620,29 @@ const s = StyleSheet.create({
   round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
   errTitle: { fontFamily: fonts.bold, fontSize: 16, textAlign: 'center', lineHeight: 22 },
-  cover: { height: 360, justifyContent: 'space-between' },
+  cover: { height: 270, justifyContent: 'space-between' },
   coverBar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 },
-  glass: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
-  coverText: { padding: 18, paddingBottom: 22 },
-  sticker: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, marginBottom: 10 },
-  stickerText: { fontFamily: fonts.extrabold, fontSize: 11, letterSpacing: 0.8, color: '#111111' },
-  coverTitle: { fontFamily: fonts.extrabold, fontSize: 26, lineHeight: 31, color: '#FFFFFF', letterSpacing: -0.4 },
-  coverTag: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: 'rgba(255,255,255,0.88)', marginTop: 6 },
+  glass: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  coverText: { paddingHorizontal: 16, paddingBottom: 16 },
+  sticker: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, marginBottom: 8 },
+  stickerText: { fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 0.6, color: '#111111' },
+  coverTitle: { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 25, color: '#FFFFFF', letterSpacing: -0.3 },
+  coverTag: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, color: 'rgba(255,255,255,0.85)', marginTop: 4 },
   pad: { paddingHorizontal: 16 },
-  factGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
-  fact: { width: '48.5%', flexGrow: 1, borderWidth: 1, borderRadius: 16, padding: 12, gap: 3 },
-  factLabel: { fontFamily: fonts.semibold, fontSize: 11.5, marginTop: 4 },
-  factValue: { fontFamily: fonts.bold, fontSize: 13.5, lineHeight: 18 },
-  actionRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
-  action: { flex: 1, height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  actionText: { fontFamily: fonts.bold, fontSize: 14 },
-  loadingLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
-  loadingText: { fontFamily: fonts.medium, fontSize: 12.5 },
-  pillsBar: { borderBottomWidth: 1, paddingBottom: 10 },
-  pills: { gap: 8, paddingHorizontal: 16 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, height: 36 },
-  pillText: { fontFamily: fonts.bold, fontSize: 13 },
+  factGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
+  fact: { width: '48.5%', flexGrow: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
+  factHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  factLabel: { fontFamily: fonts.semibold, fontSize: 11 },
+  factValue: { fontFamily: fonts.bold, fontSize: 12.5, lineHeight: 16 },
+  actionRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
+  action: { flex: 1, height: 38, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  actionText: { fontFamily: fonts.bold, fontSize: 13 },
+  loadingLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  loadingText: { fontFamily: fonts.medium, fontSize: 11.5 },
+  pillsBar: { borderBottomWidth: 1, paddingBottom: 8 },
+  pills: { gap: 6, paddingHorizontal: 16 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, height: 32 },
+  pillText: { fontFamily: fonts.bold, fontSize: 12.5 },
   gate: { borderWidth: 1.5, borderRadius: 22, padding: 20, marginTop: 28, alignItems: 'center' },
   gateTitle: { fontFamily: fonts.extrabold, fontSize: 19, marginTop: 8 },
   gateSub: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 6, textAlign: 'center' },
@@ -614,11 +650,11 @@ const s = StyleSheet.create({
   primaryText: { fontFamily: fonts.bold, fontSize: 15 },
   finale: { borderRadius: 22, padding: 20, marginTop: 32 },
   finaleKicker: { fontFamily: fonts.bold, fontSize: 11.5, letterSpacing: 1.2, opacity: 0.7 },
-  finaleTitle: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 28, marginTop: 6 },
+  finaleTitle: { fontFamily: fonts.extrabold, fontSize: 18, lineHeight: 24, marginTop: 6 },
   finaleRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
   finaleBtn: { flex: 1, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   finaleBtnText: { fontFamily: fonts.bold, fontSize: 14 },
-  h2: { fontFamily: fonts.extrabold, fontSize: 20 },
+  h2: { fontFamily: fonts.extrabold, fontSize: 17 },
   tipsCard: { borderWidth: 1, borderRadius: 18, marginTop: 12, overflow: 'hidden' },
   tipHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14 },
   tipTitle: { fontFamily: fonts.bold, fontSize: 14.5 },

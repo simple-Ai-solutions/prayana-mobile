@@ -279,23 +279,84 @@ export function fetchDayTickets(place: string, stops: string[]): Promise<Record<
 }
 
 /** POST /destinations/place-images-batch — a photo per place name (best effort). */
+// Photos already found this session, by "location|name" (a miss is null).
+const photoMemo = new Map<string, string | null>();
+
 export async function fetchPlaceImages(names: string[], location: string): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
+  const key = (n: string) => `${location.toLowerCase()}|${n.toLowerCase()}`;
   const unique = [...new Set(names.filter(Boolean))];
-  for (let i = 0; i < unique.length; i += 8) {
-    try {
-      const res: any = await makeAPICall('/destinations/place-images-batch', {
-        method: 'POST',
-        body: JSON.stringify({ places: unique.slice(i, i + 8).map((n) => ({ placeName: n, location, count: 1 })) }),
-        timeout: 20000,
-      });
-      for (const r of res?.data || []) {
-        const url = r?.data?.[0]?.url;
-        if (r?.ok && url) out[r.placeName] = url;
+  const ask = unique.filter((n) => {
+    const hit = photoMemo.get(key(n));
+    if (hit) out[n] = hit;
+    return hit === undefined;
+  });
+  // All batches at once — one slow batch shouldn't hold up the rest.
+  const batches: string[][] = [];
+  for (let i = 0; i < ask.length; i += 8) batches.push(ask.slice(i, i + 8));
+  await Promise.all(
+    batches.map(async (batch) => {
+      try {
+        const res: any = await makeAPICall('/destinations/place-images-batch', {
+          method: 'POST',
+          body: JSON.stringify({ places: batch.map((n) => ({ placeName: n, location, count: 1 })) }),
+          timeout: 20000,
+        });
+        const got = new Set<string>();
+        for (const r of res?.data || []) {
+          const url = r?.data?.[0]?.url;
+          if (r?.ok && url && r.placeName) {
+            out[r.placeName] = url;
+            photoMemo.set(key(r.placeName), url);
+            got.add(r.placeName);
+          }
+        }
+        batch.forEach((n) => !got.has(n) && photoMemo.set(key(n), null));
+      } catch {
+        /* those stops go without a photo (and may be asked again) */
       }
-    } catch {
-      /* those stops go without a photo */
-    }
-  }
+    }),
+  );
+  return out;
+}
+
+export type LatLng = { lat: number; lng: number };
+const coordMemo = new Map<string, LatLng | null>();
+
+/**
+ * Map positions for stops, by name — the website's geocode-batch (stored
+ * coordinates, shared cache, Google/Apple, country-checked). One call per 25
+ * stops, so a day's map can show seconds after the plan is written instead
+ * of waiting for the full structured plan. Signed-in only on the server.
+ */
+export async function geocodePlaces(names: string[], city: string, country?: string | null): Promise<Record<string, LatLng>> {
+  const out: Record<string, LatLng> = {};
+  const key = (n: string) => `${city.toLowerCase()}|${n.toLowerCase()}`;
+  const ask = [...new Set(names.filter(Boolean))].filter((n) => {
+    const hit = coordMemo.get(key(n));
+    if (hit) out[n] = hit;
+    return hit === undefined;
+  });
+  const chunks: string[][] = [];
+  for (let i = 0; i < ask.length; i += 25) chunks.push(ask.slice(i, i + 25));
+  await Promise.all(
+    chunks.map(async (chunk) => {
+      try {
+        const res: any = await makeAPICall('/destinations/geocode-batch', {
+          method: 'POST',
+          body: JSON.stringify({ places: chunk.map((name) => ({ name, city, ...(country ? { country } : {}) })) }),
+          timeout: 20000,
+        });
+        chunk.forEach((n, i) => {
+          const r = res?.data?.[i];
+          const ok = r && typeof r.lat === 'number' && typeof r.lng === 'number' && !(r.lat === 0 && r.lng === 0);
+          coordMemo.set(key(n), ok ? { lat: r.lat, lng: r.lng } : null);
+          if (ok) out[n] = { lat: r.lat, lng: r.lng };
+        });
+      } catch {
+        /* the structured plan's coordinates still come later */
+      }
+    }),
+  );
   return out;
 }

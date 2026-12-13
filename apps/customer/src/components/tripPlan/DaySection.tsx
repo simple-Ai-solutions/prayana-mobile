@@ -3,7 +3,9 @@
 // tickets; then food, things to try and a nearby side trip. The website's
 // GuideDaySection, in black and white.
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Image, Linking, Platform } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Linking, Platform } from 'react-native';
+import { Image } from 'expo-image';
+import { sizedImageUrl } from '../../lib/imageUrl';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import * as WebBrowser from 'expo-web-browser';
 import { Ionicons } from '@expo/vector-icons';
@@ -11,7 +13,7 @@ import { fonts } from '@prayana/shared-ui';
 import type { GuideDay, GuideStop } from '../../lib/tripPlan/guide';
 import { routeHref, directionsHref, legText, stopNames } from '../../lib/tripPlan/guide';
 import { hoursCheck } from '../../lib/tripPlan/openingHours';
-import { fetchDayTickets, type Ticket } from '../../lib/tripPlan/api';
+import { fetchDayTickets, fetchPlaceImages, type Ticket } from '../../lib/tripPlan/api';
 import type { PlanColors } from './colors';
 
 const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', AED: 'AED ', THB: '฿', SGD: 'S$', JPY: '¥' };
@@ -87,6 +89,23 @@ const StopCard = memo(function StopCard({
   stop: GuideStop; index: number; place: string; ticket: Ticket | null; weekday: number | null; c: PlanColors; onOpenPlace: (name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // A saved photo link can be dead: then look the stop up afresh, and show
+  // its number if there's still nothing — never an empty grey box.
+  const [img, setImg] = useState<string | null>(stop.image || null);
+  const retried = useRef(false);
+  useEffect(() => {
+    setImg(stop.image || null);
+    retried.current = false;
+  }, [stop.image]);
+  const onImgError = () => {
+    if (retried.current) return setImg(null);
+    retried.current = true;
+    setImg(null);
+    fetchPlaceImages([stop.name], place).then((m) => {
+      const url = m[stop.name];
+      if (url && url !== stop.image) setImg(url);
+    });
+  };
   const hours = (hoursCheck as (p: any, w?: number | null) => { tone: string; text: string } | null)(stop, weekday);
   const leg = legText(stop.travelFromPrev?.durationMinutes);
   const tips = (stop.tips || []).filter((t) => !/^why/i.test(t.label));
@@ -105,8 +124,8 @@ const StopCard = memo(function StopCard({
       )}
       <View style={[s.stop, { borderColor: c.line, backgroundColor: c.card }]}>
         <Pressable onPress={() => onOpenPlace(stop.name)} accessibilityRole="button" accessibilityLabel={`About ${stop.name}`} style={s.stopTop}>
-          {stop.image ? (
-            <Image source={{ uri: stop.image }} style={[s.stopImg, { backgroundColor: c.soft }]} />
+          {img ? (
+            <Image source={{ uri: sizedImageUrl(img, 54) }} onError={onImgError} style={[s.stopImg, { backgroundColor: c.soft }]} contentFit="cover" transition={150} cachePolicy="memory-disk" />
           ) : (
             <View style={[s.stopNum, { backgroundColor: c.ink }]}>
               <Text style={[s.stopNumText, { color: c.onInk }]}>{index + 1}</Text>
@@ -124,7 +143,7 @@ const StopCard = memo(function StopCard({
         </Pressable>
 
         {!!stop.whyIncluded && (
-          <Text style={[s.why, { color: c.ink }]}>
+          <Text style={[s.why, { color: c.ink }]} numberOfLines={open ? undefined : 2}>
             <Text style={{ fontFamily: fonts.bold }}>Why: </Text>
             {stop.whyIncluded}
           </Text>
@@ -160,16 +179,16 @@ const StopCard = memo(function StopCard({
 
         <View style={s.actions}>
           <Pressable onPress={() => openUrl(directionsHref(stop, place))} accessibilityRole="link" accessibilityLabel={`Directions to ${stop.name}`} style={[s.action, { borderColor: c.line }]}>
-            <Ionicons name="navigate-outline" size={14} color={c.ink} />
+            <Ionicons name="navigate-outline" size={13} color={c.ink} />
             <Text style={[s.actionText, { color: c.ink }]}>Directions</Text>
           </Pressable>
           {ticket && (
             <Pressable onPress={() => openUrl(ticket.url)} accessibilityRole="link" accessibilityLabel={`Tickets for ${stop.name}${price ? ` from ${price}` : ''}`} style={[s.action, { backgroundColor: c.ink, borderColor: c.ink }]}>
-              <Ionicons name="ticket-outline" size={14} color={c.onInk} />
+              <Ionicons name="ticket-outline" size={13} color={c.onInk} />
               <Text style={[s.actionText, { color: c.onInk }]}>{price ? `Tickets · ${price}` : 'Tickets'}</Text>
             </Pressable>
           )}
-          {(tips.length > 0 || (stop.description || '').length > 90) && (
+          {(tips.length > 0 || (stop.description || '').length > 90 || (stop.whyIncluded || '').length > 90) && (
             <Pressable onPress={() => setOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: open }} style={[s.action, { borderColor: c.line }]}>
               <Text style={[s.actionText, { color: c.ink }]}>{open ? 'Less' : tips.length ? `${tips.length} tip${tips.length > 1 ? 's' : ''}` : 'More'}</Text>
               <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={c.ink} />
@@ -180,6 +199,16 @@ const StopCard = memo(function StopCard({
     </View>
   );
 });
+
+/** A part of the day's intro: two lines, the rest on tap. */
+function SlotIntro({ text, c }: { text: string; c: PlanColors }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Text onPress={() => setOpen((o) => !o)} style={[s.slotDesc, { color: c.muted }]} numberOfLines={open ? undefined : 2}>
+      {text}
+    </Text>
+  );
+}
 
 export function DaySection({
   day, place, weekday, dateLabel, c, onOpenPlace,
@@ -218,7 +247,7 @@ export function DaySection({
             <Text style={[s.slotLabel, { color: c.ink }]}>{slot.label}</Text>
             {!!slot.time && <Text style={[s.slotTime, { color: c.muted }]}>{slot.time}</Text>}
           </View>
-          {!!slot.description && <Text style={[s.slotDesc, { color: c.muted }]}>{slot.description}</Text>}
+          {!!slot.description && <SlotIntro text={slot.description} c={c} />}
           {slot.places.map((p) => {
             const i = n++;
             return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} weekday={weekday} c={c} onOpenPlace={onOpenPlace} />;
@@ -297,60 +326,60 @@ export function DaySection({
 }
 
 const s = StyleSheet.create({
-  day: { paddingTop: 28 },
+  day: { paddingTop: 22 },
   dayHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dayBadge: { borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4 },
-  dayBadgeText: { fontFamily: fonts.extrabold, fontSize: 11, letterSpacing: 1 },
-  dayDate: { fontFamily: fonts.semibold, fontSize: 12.5 },
-  dayTitle: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 28, marginTop: 10, letterSpacing: -0.3 },
-  daySub: { fontFamily: fonts.medium, fontSize: 14, marginTop: 4 },
-  mapWrap: { marginTop: 14, borderRadius: 18, overflow: 'hidden', borderWidth: 1 },
-  map: { height: 190, width: '100%' },
+  dayBadge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
+  dayBadgeText: { fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 0.8 },
+  dayDate: { fontFamily: fonts.semibold, fontSize: 12 },
+  dayTitle: { fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 22, marginTop: 8, letterSpacing: -0.2 },
+  daySub: { fontFamily: fonts.medium, fontSize: 12.5, marginTop: 2 },
+  mapWrap: { marginTop: 10, borderRadius: 14, overflow: 'hidden', borderWidth: 1 },
+  map: { height: 170, width: '100%' },
   pin: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#111111', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   pinText: { color: '#FFFFFF', fontFamily: fonts.bold, fontSize: 11 },
-  routeBtn: { position: 'absolute', left: 10, bottom: 10, flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 12, height: 34 },
-  routeBtnText: { fontFamily: fonts.bold, fontSize: 12.5 },
-  slot: { marginTop: 20 },
+  routeBtn: { position: 'absolute', left: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10, height: 30 },
+  routeBtnText: { fontFamily: fonts.bold, fontSize: 11.5 },
+  slot: { marginTop: 16 },
   slotHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 6 },
-  slotLabel: { fontFamily: fonts.bold, fontSize: 16 },
-  slotTime: { fontFamily: fonts.medium, fontSize: 12.5 },
-  slotDesc: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginBottom: 8 },
-  stopWrap: { marginTop: 8 },
+  slotLabel: { fontFamily: fonts.bold, fontSize: 14 },
+  slotTime: { fontFamily: fonts.medium, fontSize: 11.5 },
+  slotDesc: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, marginBottom: 6 },
+  stopWrap: { marginTop: 6 },
   legRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 18, marginBottom: 8 },
   legLine: { position: 'absolute', left: 24, top: -8, bottom: -8, width: 2 },
-  legText: { fontFamily: fonts.semibold, fontSize: 12 },
-  stop: { borderWidth: 1, borderRadius: 18, padding: 12 },
-  stopTop: { flexDirection: 'row', gap: 12 },
-  stopImg: { width: 64, height: 64, borderRadius: 12 },
-  stopNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
-  stopNumText: { fontFamily: fonts.bold, fontSize: 13 },
-  stopTime: { fontFamily: fonts.semibold, fontSize: 12, marginBottom: 2 },
-  stopName: { fontFamily: fonts.bold, fontSize: 15.5, lineHeight: 21 },
-  stopDesc: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, marginTop: 3 },
-  why: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, marginTop: 10 },
-  factRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  fact: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, height: 26, maxWidth: '100%' },
-  factText: { fontFamily: fonts.semibold, fontSize: 11.5, flexShrink: 1 },
-  tip: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, height: 36 },
-  actionText: { fontFamily: fonts.bold, fontSize: 12.5 },
+  legText: { fontFamily: fonts.semibold, fontSize: 11 },
+  stop: { borderWidth: 1, borderRadius: 14, padding: 10 },
+  stopTop: { flexDirection: 'row', gap: 10 },
+  stopImg: { width: 54, height: 54, borderRadius: 10 },
+  stopNum: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  stopNumText: { fontFamily: fonts.bold, fontSize: 12 },
+  stopTime: { fontFamily: fonts.semibold, fontSize: 11, marginBottom: 1 },
+  stopName: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 19 },
+  stopDesc: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, marginTop: 2 },
+  why: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17, marginTop: 8 },
+  factRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, height: 24, maxWidth: '100%' },
+  factText: { fontFamily: fonts.semibold, fontSize: 11, flexShrink: 1 },
+  tip: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, height: 30 },
+  actionText: { fontFamily: fonts.bold, fontSize: 11.5 },
   foodBox: { borderRadius: 14, padding: 12, gap: 8, marginTop: 10 },
   foodRow: { flexDirection: 'row', gap: 8 },
-  foodText: { flex: 1, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
-  slotTip: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, marginTop: 10, borderLeftWidth: 2, paddingLeft: 10 },
+  foodText: { flex: 1, fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
+  slotTip: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17, marginTop: 8, borderLeftWidth: 2, paddingLeft: 8 },
   bookBox: { borderWidth: 1.5, borderRadius: 18, padding: 14, marginTop: 20, gap: 2 },
   bookTitle: { fontFamily: fonts.bold, fontSize: 15, marginBottom: 6 },
   bookRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1 },
-  bookName: { flex: 1, fontFamily: fonts.semibold, fontSize: 13.5 },
-  bookPrice: { fontFamily: fonts.bold, fontSize: 13.5 },
+  bookName: { flex: 1, fontFamily: fonts.semibold, fontSize: 12.5 },
+  bookPrice: { fontFamily: fonts.bold, fontSize: 12.5 },
   bookNote: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 15, marginTop: 6 },
   extra: { marginTop: 20, gap: 6 },
-  extraTitle: { fontFamily: fonts.bold, fontSize: 15 },
-  extraItem: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
+  extraTitle: { fontFamily: fonts.bold, fontSize: 14 },
+  extraItem: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
   tryWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tryChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
   tryText: { fontFamily: fonts.semibold, fontSize: 12.5 },
   nearby: { flexDirection: 'row', gap: 8, borderRadius: 14, padding: 12, marginTop: 16 },
-  nearbyText: { flex: 1, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
+  nearbyText: { flex: 1, fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
 });

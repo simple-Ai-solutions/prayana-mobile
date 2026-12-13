@@ -5,7 +5,7 @@
 // "Make it yours". Isha writes the plan while the loader shows each day as it
 // is written; Cancel stops it before any credit is spent. Black and white.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator, Image } from 'react-native';
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import { Pressable } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -33,6 +33,8 @@ import {
   pendingStructured, saveRequestFor, type RecentPlan,
 } from '../../lib/tripPlan/store';
 import { addRecentItinerary } from '../../utils/recentItineraries';
+import { Image as ExpoImage } from 'expo-image';
+import { sizedImageUrl } from '../../lib/imageUrl';
 
 /** "today", "yesterday", "3 days ago" — when the recent plan was made. */
 function madeWhen(at: number, now = Date.now()): string {
@@ -239,6 +241,10 @@ export default function QuickPlanForm() {
       // The detailed plan (pins, hours, photos, the record's link) is free and
       // takes as long: start it now, as the website does.
       const structured = fetchStructuredPlan(req);
+      // The plan's cover photo, fetched while Isha writes so it's there on open.
+      fetchPlaceImages([req.destination], req.destination).then((m) => {
+        if (m[req.destination]) ExpoImage.prefetch(sizedImageUrl(m[req.destination], 400), 'memory-disk').catch(() => {});
+      });
       const out = await generatePlan(req, pid, ctrl);
       ctrlRef.current = null;
       setBusy(false);
@@ -348,7 +354,7 @@ export default function QuickPlanForm() {
             >
               <View style={[s.continueThumb, { backgroundColor: c.soft }]}>
                 {recentPhoto ? (
-                  <Image source={{ uri: recentPhoto }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+                  <ExpoImage source={{ uri: sizedImageUrl(recentPhoto, 52) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={150} cachePolicy="memory-disk" />
                 ) : (
                   <Ionicons name="map-outline" size={20} color={c.ink} />
                 )}
@@ -446,7 +452,7 @@ export default function QuickPlanForm() {
                     accessibilityLabel={`Plan ${p.name}`}
                     style={[s.pick, { borderColor: c.line, backgroundColor: c.card }]}
                   >
-                    <Image source={{ uri: p.image }} style={[s.pickImg, { backgroundColor: c.soft }]} />
+                    <ExpoImage source={{ uri: sizedImageUrl(p.image, 40) }} style={[s.pickImg, { backgroundColor: c.soft }]} contentFit="cover" cachePolicy="memory-disk" />
                     <Text style={[s.pickName, { color: c.ink }]} numberOfLines={1}>
                       {p.name}
                     </Text>

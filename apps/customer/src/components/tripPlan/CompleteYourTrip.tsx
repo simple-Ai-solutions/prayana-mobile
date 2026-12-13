@@ -2,7 +2,9 @@
 // place (real listings and the prices they list at), a cab, and an eSIM when
 // it's abroad. The website's CompleteYourTrip.
 import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Image, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
+import { Image } from 'expo-image';
+import { sizedImageUrl } from '../../lib/imageUrl';
 import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
@@ -47,7 +49,7 @@ export function CompleteYourTrip({ c, destination, countryCode }: { c: PlanColor
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingRight: 4 }}>
           {items.map((it) => (
             <Pressable key={it.id} onPress={() => router.push(it.href as any)} accessibilityRole="button" accessibilityLabel={it.title} style={[s.card, { borderColor: c.line, backgroundColor: c.card }]}>
-              {it.image ? <Image source={{ uri: it.image }} style={[s.img, { backgroundColor: c.soft }]} /> : <View style={[s.img, { backgroundColor: c.soft }]} />}
+              {it.image ? <Image source={{ uri: sizedImageUrl(it.image, 160) }} style={[s.img, { backgroundColor: c.soft }]} contentFit="cover" transition={150} cachePolicy="memory-disk" /> : <View style={[s.img, { backgroundColor: c.soft }]} />}
               <View style={s.cardBody}>
                 <Text style={[s.cardTitle, { color: c.ink }]} numberOfLines={2}>{it.title}</Text>
                 {!!it.sub && <Text style={[s.cardSub, { color: c.muted }]} numberOfLines={1}>{it.sub}</Text>}
