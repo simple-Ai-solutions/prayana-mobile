@@ -7,12 +7,15 @@
 // The public API leaves the rate table out, so the app reads each rate off
 // the same /packages/calculate-price quote checkout charges from.
 //
-// A quote's subtotal is rate × people + the per-booking service charge
-// (server PACKAGE_MARKUP), before GST and the ₹99 platform fee.
+// A quote's subtotal is rate × people + any per-booking markup the server
+// adds (₹200 until Dec 2026, now ₹0), before GST and the ₹99 platform fee.
+// The markup is read off the quote's own breakdown (adults' total minus
+// count × price), so the rate is right whatever the server charges.
 import { useEffect, useState } from 'react';
 import { holidayPackagesAPI } from '@prayana/shared-services';
 
-export const PACKAGE_MARKUP = 200;
+/** Used only if a quote has no breakdown to read the markup from. */
+const FALLBACK_MARKUP = 0;
 const SIZES = [1, 2, 3, 4, 5, 6, 7, 8];
 
 type V = { _id?: string; name: string; pricing?: { isOnRequest?: boolean; priceType?: string } } | null | undefined;
@@ -34,7 +37,10 @@ export function quoteRate(packageId: string, v: V, date: string | null, n: numbe
       .then((r: any) => {
         const sub = Number(r?.data?.subtotal);
         if (!Number.isFinite(sub) || sub <= 0 || r?.data?.display) return null;
-        return Math.round((sub - PACKAGE_MARKUP) / n);
+        const a = r?.data?.breakdown?.adults;
+        const fromBreakdown = Number(a?.total) - Number(a?.count) * Number(a?.pricePerPerson);
+        const markup = Number.isFinite(fromBreakdown) && fromBreakdown >= 0 ? fromBreakdown : FALLBACK_MARKUP;
+        return Math.round((sub - markup) / n);
       })
       .catch(() => {
         cache.delete(key);

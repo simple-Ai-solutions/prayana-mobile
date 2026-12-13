@@ -1,12 +1,12 @@
 // "Price by group size" — the website's GroupPricingTable for the app.
 // Shown only for trips whose per-person price depends on how many travel.
-// Prices are per person incl. GST, like the website; tapping a row books for
-// that many people.
+// Prices are per person before GST, the same figure as the stay cards and the
+// bottom bar, each marked "/ person"; your own row also shows what the whole
+// group pays. Tapping a row books for that many people.
 import React from 'react';
 import { View, Text, StyleSheet, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { RateRow } from '../../lib/groupRates';
-import { PLATFORM_FEE } from '../../lib/packageTrip';
 
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 const label = (r: RateRow) =>
@@ -23,7 +23,9 @@ type Props = {
 
 export function GroupPrices({ rows, adults, gst, onPick, colors, accent }: Props) {
   if (rows.length < 2) return null;
-  const withTax = (n: number) => Math.round(n * (1 + gst / 100));
+  // Before GST, like the stay cards above and the bar below (customers were
+  // reading two different "per person" prices).
+  const each = (n: number) => Math.round(n);
   const top = Math.max(...rows.map((r) => r.rate));
   const cur = rows.find((r) => adults >= r.min && (r.max == null || adults <= r.max));
   // The website's "add N more and save" nudge: the next bigger group, if cheaper.
@@ -31,8 +33,8 @@ export function GroupPrices({ rows, adults, gst, onPick, colors, accent }: Props
 
   return (
     <View style={[st.card, { backgroundColor: colors.surface, borderColor: colors.border }]}>
-      <Text style={[st.h, { color: colors.text }]}>Price by group size</Text>
-      <Text style={[st.sub, { color: colors.textSecondary }]}>Per person, incl. {gst}% GST · ₹{PLATFORM_FEE} platform fee once per booking</Text>
+      <Text style={[st.h, { color: colors.text }]}>Price per person</Text>
+      <Text style={[st.sub, { color: colors.textSecondary }]}>The more of you travel, the less each person pays. + {gst}% GST</Text>
       {rows.map((r) => {
         const on = cur === r;
         return (
@@ -42,16 +44,22 @@ export function GroupPrices({ rows, adults, gst, onPick, colors, accent }: Props
             style={({ pressed }) => [st.row, { borderColor: on ? accent : colors.border, backgroundColor: on ? `${accent}14` : 'transparent' }, pressed && { opacity: 0.7 }]}
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={`${label(r)}, ${inr(withTax(r.rate))} per person`}
+            accessibilityLabel={`${label(r)}, ${inr(each(r.rate))} per person`}
           >
             <View style={{ flex: 1 }}>
               <Text style={[st.who, { color: colors.text }]}>{label(r)}</Text>
-              {on ? <Text style={[st.tag, { color: accent }]}>Your group</Text> : null}
+              {on ? (
+                <Text style={[st.tag, { color: accent }]}>
+                  You: {adults} {adults === 1 ? 'adult' : 'adults'} = {inr(each(r.rate) * adults)}
+                </Text>
+              ) : null}
             </View>
             <View style={{ alignItems: 'flex-end' }}>
-              <Text style={[st.price, { color: colors.text }]}>{inr(withTax(r.rate))}</Text>
+              <Text style={[st.price, { color: colors.text }]}>
+                {inr(each(r.rate))}<Text style={[st.per, { color: colors.textSecondary }]}> / person</Text>
+              </Text>
               {r.rate < top ? (
-                <Text style={[st.save, { color: '#16a34a' }]}>save {inr(withTax(top) - withTax(r.rate))}</Text>
+                <Text style={[st.save, { color: '#16a34a' }]}>save {inr(each(top) - each(r.rate))} each</Text>
               ) : null}
             </View>
           </Pressable>
@@ -61,7 +69,7 @@ export function GroupPrices({ rows, adults, gst, onPick, colors, accent }: Props
         <Pressable onPress={() => onPick(next.min)} style={st.nudge} accessibilityRole="button">
           <Ionicons name="people" size={15} color="#16a34a" />
           <Text style={[st.nudgeText, { color: colors.text }]}>
-            Add {next.min - adults} more traveller{next.min - adults === 1 ? '' : 's'} and pay {inr(withTax(cur.rate) - withTax(next.rate))} less each
+            Add {next.min - adults} more traveller{next.min - adults === 1 ? '' : 's'} and pay {inr(each(cur.rate) - each(next.rate))} less each
           </Text>
         </Pressable>
       ) : null}
@@ -77,6 +85,7 @@ const st = StyleSheet.create({
   who: { fontSize: 14, fontWeight: '700' },
   tag: { fontSize: 11, fontWeight: '700', marginTop: 2 },
   price: { fontSize: 15, fontWeight: '800' },
+  per: { fontSize: 12, fontWeight: '600' },
   save: { fontSize: 11, fontWeight: '700', marginTop: 2 },
   nudge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 2 },
   nudgeText: { fontSize: 13, fontWeight: '600', flex: 1 },
