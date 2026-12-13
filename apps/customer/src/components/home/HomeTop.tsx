@@ -168,7 +168,7 @@ export function HomeHeroCards() {
       {/* Plan with Isha: three plain buttons, one per way to plan, so nothing
           hides behind a tap on the card (2026-12-13, option A). */}
       <View style={[s.card, { borderWidth: isDarkMode ? 1 : 0, borderColor: 'rgba(255,255,255,0.08)' }]}>
-        <LinearGradient colors={['#2C6A60', TEAL_INK, '#0E2724']} locations={[0, 0.55, 1]} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={StyleSheet.absoluteFill} />
+        <LinearGradient colors={['#2F8273', '#1D5148', TEAL_INK, '#0E2724']} locations={[0, 0.35, 0.7, 1]} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={StyleSheet.absoluteFill} />
         <View style={s.glow} />
         <Image source={{ uri: ISHA_HERO }} style={s.isha} contentFit="contain" transition={200} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
         <Text style={s.cardTitle} numberOfLines={1} accessibilityRole="header">Plan with Isha</Text>
@@ -203,7 +203,7 @@ const s = StyleSheet.create({
   tileChev: { position: 'absolute', top: 14, right: 12 },
   tileTitle: { fontSize: 17, lineHeight: 21, fontFamily: fonts.extrabold },
   tileSub: { fontSize: 12, lineHeight: 16, fontFamily: fonts.medium, marginTop: 1 },
-  glow: { position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(111,211,193,0.16)' },
+  glow: { position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(111,211,193,0.22)' },
   isha: { position: 'absolute', right: -4, top: -2, width: 62, height: 62 },
   cardTitle: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontFamily: fonts.extrabold, marginBottom: 2 },
   ishaBtn: {
