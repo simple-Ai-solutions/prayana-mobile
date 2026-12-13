@@ -17,6 +17,7 @@ import { countryImage } from '../../lib/countryAssets';
 import { EsimOrder } from '../../lib/esimOrder';
 import { EsimUsageRing, useLiveUsage, usageWithLive } from './EsimLive';
 import { formatData, flagUrl } from '../../lib/esim';
+import { useAutoScroll } from '../../lib/useAutoScroll';
 
 export type HomeDeal = {
   fromINR?: number;
@@ -38,11 +39,15 @@ export function EsimTopPicks({ countries, deals, onPick }: {
   const cardW = Math.min(320, Math.round(width * 0.72));
   const cardH = Math.round(cardW * 0.62);
   const list = countries.filter((c) => countryImage(c.iso));
+  // Moves on its own like the monuments page; waits after a swipe.
+  const auto = useAutoScroll({ count: list.length, step: cardW + 12 });
   if (!list.length) return null;
   return (
     <View>
       <Text style={[s.picksTitle, { color: themeColors.text }]}>Top picks</Text>
       <ScrollView
+        ref={auto.ref}
+        {...auto.props}
         horizontal
         showsHorizontalScrollIndicator={false}
         snapToInterval={cardW + 12}

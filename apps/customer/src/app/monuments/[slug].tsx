@@ -23,6 +23,7 @@ import Toast from 'react-native-toast-message';
 import { useTheme, fonts } from '@prayana/shared-ui';
 import { makeAPICall, getBaseURL } from '@prayana/shared-services';
 import { goBack } from '../../lib/goBack';
+import { useAutoScroll } from '../../lib/useAutoScroll';
 import { bookColors } from '../../lib/bookButton';
 import { useMonumentImages } from '../../lib/monumentImages';
 import { MONUMENT_COORDS } from '../../lib/monumentCoords';
@@ -138,7 +139,8 @@ export default function MonumentDetailScreen() {
       ...(place?.photos || []).map((p) => ({ url: `${origin}${p.url}`, by: p.by ? `${p.by} · Google Maps` : 'Google Maps' })),
     ].slice(0, 8);
   }, [m, place, origin, imageFor]);
-  const listRef = useRef<FlatList>(null);
+  // The photos turn on their own when there are several.
+  const auto = useAutoScroll({ count: photos.length, step: width });
 
   if (!m) {
     return (
@@ -245,7 +247,8 @@ export default function MonumentDetailScreen() {
         <View style={{ height: heroH, backgroundColor: '#0F172A' }}>
           {photos.length ? (
             <FlatList
-              ref={listRef}
+              ref={auto.ref}
+              {...auto.props}
               data={photos}
               horizontal
               pagingEnabled
