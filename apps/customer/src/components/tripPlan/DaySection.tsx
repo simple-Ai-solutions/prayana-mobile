@@ -1,6 +1,7 @@
 // One day of the 1-min plan: its route map, each stop with why it's there,
 // the time to get there, an opening-hours check, Directions and partner
-// tickets; then food, things to try and a nearby side trip. The website's
+// tickets (ours first: monuments we sell entry for, booked in the app for
+// that trip day); then food, things to try and a nearby side trip. The website's
 // GuideDaySection, in black and white.
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, Linking, Platform } from 'react-native';
@@ -9,12 +10,15 @@ import { sizedImageUrl } from '../../lib/imageUrl';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { DARK_MAP_STYLE } from './mapStyle';
 import * as WebBrowser from 'expo-web-browser';
+import { router } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
 import type { GuideDay, GuideStop } from '../../lib/tripPlan/guide';
 import { routeHref, directionsHref, legText, stopNames } from '../../lib/tripPlan/guide';
 import { hoursCheck } from '../../lib/tripPlan/openingHours';
 import { fetchDayTickets, fetchPlaceImages, type Ticket } from '../../lib/tripPlan/api';
+import { monumentForStop, monumentBooking, monumentFrom } from '../../lib/tripPlan/monumentMatch';
+import type { Monument } from '../../lib/popularMonuments';
 import type { PlanColors } from './colors';
 import type { DayWeather } from '../../lib/tripPlan/weather';
 
@@ -94,9 +98,9 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
 }
 
 const StopCard = memo(function StopCard({
-  stop, index, place, ticket, weekday, dateLabel, c, onOpenPlace,
+  stop, index, place, ticket, monument, dayIso, weekday, dateLabel, c, onOpenPlace,
 }: {
-  stop: GuideStop; index: number; place: string; ticket: Ticket | null; weekday: number | null; dateLabel: string | null; c: PlanColors; onOpenPlace: (name: string) => void;
+  stop: GuideStop; index: number; place: string; ticket: Ticket | null; monument: Monument | null; dayIso: string | null; weekday: number | null; dateLabel: string | null; c: PlanColors; onOpenPlace: (name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   // A saved photo link can be dead: then look the stop up afresh, and show
@@ -192,10 +196,21 @@ const StopCard = memo(function StopCard({
             <Ionicons name="navigate-outline" size={15} color={c.ink} />
             <Text style={[s.actionText, { color: c.ink }]}>Directions</Text>
           </Pressable>
-          {ticket && (
-            <Pressable onPress={() => openUrl(ticket.url)} accessibilityRole="link" accessibilityLabel={`Tickets for ${stop.name}${price ? ` from ${price}` : ''}${dateLabel ? `, for ${dateLabel}` : ''}`} style={[s.action, { backgroundColor: c.ink, borderColor: c.ink }]}>
+          {monument && (
+            <Pressable
+              onPress={() => router.push(monumentBooking(monument, dayIso) as any)}
+              accessibilityRole="button"
+              accessibilityLabel={`Book entry tickets for ${monument.name}${dateLabel ? ` on ${dateLabel}` : ''}`}
+              style={[s.action, { backgroundColor: c.ink, borderColor: c.ink }]}
+            >
               <Ionicons name="ticket-outline" size={15} color={c.onInk} />
-              <Text style={[s.actionText, { color: c.onInk }]}>{price ? `Tickets · ${price}` : 'Tickets'}</Text>
+              <Text style={[s.actionText, { color: c.onInk }]}>{monumentFrom(monument) ? `Book entry · ${monumentFrom(monument)}` : 'Book entry'}</Text>
+            </Pressable>
+          )}
+          {ticket && (
+            <Pressable onPress={() => openUrl(ticket.url)} accessibilityRole="link" accessibilityLabel={`${monument ? 'Tours' : 'Tickets'} for ${stop.name}${price ? ` from ${price}` : ''}${dateLabel ? `, for ${dateLabel}` : ''}`} style={[s.action, monument ? { borderColor: c.line } : { backgroundColor: c.ink, borderColor: c.ink }]}>
+              <Ionicons name={monument ? 'map-outline' : 'ticket-outline'} size={15} color={monument ? c.ink : c.onInk} />
+              <Text style={[s.actionText, { color: monument ? c.ink : c.onInk }]}>{monument ? `Tours${price ? ` · ${price}` : ''}` : price ? `Tickets · ${price}` : 'Tickets'}</Text>
             </Pressable>
           )}
           {(tips.length > 0 || (stop.description || '').length > 90 || (stop.whyIncluded || '').length > 90) && (
@@ -205,7 +220,12 @@ const StopCard = memo(function StopCard({
             </Pressable>
           )}
         </View>
-        {ticket && !!dateLabel && (
+        {monument && !!dateLabel && (
+          <Text style={[s.ticketFor, { color: c.muted }]}>
+            Entry for <Text style={{ fontFamily: fonts.bold, color: c.ink }}>{dateLabel}</Text>, booked here in Prayana.
+          </Text>
+        )}
+        {!monument && ticket && !!dateLabel && (
           <Text style={[s.ticketFor, { color: c.muted }]}>
             Your day here is <Text style={{ fontFamily: fonts.bold, color: c.ink }}>{dateLabel}</Text>. Pick it on {partnerName(ticket)}.
           </Text>
@@ -226,9 +246,9 @@ function SlotIntro({ text, c }: { text: string; c: PlanColors }) {
 }
 
 export function DaySection({
-  day, place, weekday, dateLabel, weather, isToday, c, onOpenPlace,
+  day, place, weekday, dateLabel, dayIso = null, weather, isToday, c, onOpenPlace,
 }: {
-  day: GuideDay; place: string; weekday: number | null; dateLabel: string | null; weather?: DayWeather | null; isToday?: boolean; c: PlanColors; onOpenPlace: (name: string) => void;
+  day: GuideDay; place: string; weekday: number | null; dateLabel: string | null; dayIso?: string | null; weather?: DayWeather | null; isToday?: boolean; c: PlanColors; onOpenPlace: (name: string) => void;
 }) {
   const [tickets, setTickets] = useState<Record<string, Ticket[]>>({});
   const names = useMemo(() => stopNames(day), [day]);
@@ -240,7 +260,18 @@ export function DaySection({
     };
   }, [place, names]);
   const ticketFor = (name: string) => tickets[name]?.[0] || null;
-  const booked = names.map((n) => ({ name: n, t: ticketFor(n) })).filter((x) => x.t) as { name: string; t: Ticket }[];
+  // Monuments we sell entry for, by stop name (checked against the stop's pin)
+  const ours = useMemo(() => {
+    const out: Record<string, Monument> = {};
+    for (const p of day.slots.flatMap((x) => x.places)) {
+      if (out[p.name] || p.kind === 'transit') continue;
+      const m = monumentForStop(p.name, p.coordinates, place);
+      if (m) out[p.name] = m;
+    }
+    return out;
+  }, [day, place]);
+  const oursList = Object.entries(ours).filter(([, m], i, all) => all.findIndex(([, x]) => x.name === m.name) === i);
+  const booked = names.map((n) => ({ name: n, t: ticketFor(n) })).filter((x) => x.t && !ours[x.name]) as { name: string; t: Ticket }[];
   let n = 0;
 
   return (
@@ -272,7 +303,7 @@ export function DaySection({
           {!!slot.description && <SlotIntro text={slot.description} c={c} />}
           {slot.places.map((p) => {
             const i = n++;
-            return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} weekday={weekday} dateLabel={dateLabel} c={c} onOpenPlace={onOpenPlace} />;
+            return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} monument={ours[p.name] || null} dayIso={dayIso} weekday={weekday} dateLabel={dateLabel} c={c} onOpenPlace={onOpenPlace} />;
           })}
           {slot.foods.length > 0 && (
             <View style={[s.foodBox, { backgroundColor: c.soft }]}>
@@ -297,9 +328,16 @@ export function DaySection({
         </View>
       ))}
 
-      {booked.length > 1 && (
+      {oursList.length + booked.length > 1 && (
         <View style={[s.bookBox, { borderColor: c.ink }]}>
           <Text style={[s.bookTitle, { color: c.ink }]}>{dateLabel ? `Tickets for ${dateLabel}` : 'Book today’s tickets'}</Text>
+          {oursList.map(([name, m]) => (
+            <Pressable key={`m-${m.name}`} onPress={() => router.push(monumentBooking(m, dayIso) as any)} accessibilityRole="button" accessibilityLabel={`Book entry for ${m.name}`} style={[s.bookRow, { borderColor: c.line }]}>
+              <Text style={[s.bookName, { color: c.ink }]} numberOfLines={1}>{m.name || name}</Text>
+              <Text style={[s.bookPrice, { color: c.ink }]}>{monumentFrom(m) || 'See price'}</Text>
+              <Ionicons name="chevron-forward" size={15} color={c.muted} />
+            </Pressable>
+          ))}
           {booked.map(({ name, t }) => (
             <Pressable key={name} onPress={() => openUrl(t.url)} accessibilityRole="link" style={[s.bookRow, { borderColor: c.line }]}>
               <Text style={[s.bookName, { color: c.ink }]} numberOfLines={1}>{name}</Text>
@@ -307,7 +345,8 @@ export function DaySection({
               <Ionicons name="open-outline" size={14} color={c.muted} />
             </Pressable>
           ))}
-          <Text style={[s.bookNote, { color: c.faint }]}>{dateLabel ? `Pick ${dateLabel} on the partner’s page. ` : ''}Partner tickets (Headout, Viator). Price shown by the partner; you pay on their site.</Text>
+          {oursList.length > 0 && <Text style={[s.bookNote, { color: c.faint }]}>Monument entry is booked here in Prayana{dateLabel ? ` for ${dateLabel}` : ''}; the live price is on the next page.</Text>}
+          {booked.length > 0 && <Text style={[s.bookNote, { color: c.faint }]}>{dateLabel ? `Pick ${dateLabel} on the partner’s page. ` : ''}Partner tickets (Headout, Viator). Price shown by the partner; you pay on their site.</Text>}
         </View>
       )}
 

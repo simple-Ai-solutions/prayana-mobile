@@ -803,6 +803,7 @@ export default function QuickPlanResult() {
                   place={destination}
                   weekday={dateFor(d.dayNumber)?.getDay() ?? null}
                   dateLabel={dateFor(d.dayNumber)?.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) || null}
+                  dayIso={dateFor(d.dayNumber) ? ymd(dateFor(d.dayNumber)!) : null}
                   weather={weather[d.dayNumber] || null}
                   isToday={todayDay === d.dayNumber}
                   c={c}

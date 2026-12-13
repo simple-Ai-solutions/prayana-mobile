@@ -329,3 +329,27 @@ test('plan reminders: a morning note per day, ticketed stops an hour before, pas
   const later = planReminderList('goa', days, start, 'Goa', new Set(['Fort Aguada']), new Date(2026, 11, 20, 12));
   assert.deepEqual(later.map((r) => r.id), ['plan-goa-d1-t1', 'plan-goa-d2']);
 });
+
+test('plan stops that are our monuments get our entry booking, only in the right place', async () => {
+  const { monumentForStop, monumentBooking, monumentFrom } = await import('../lib/tripPlan/monumentMatch');
+  const taj = monumentForStop('The Taj Mahal', { lat: 27.1751, lng: 78.0421 }, 'Agra');
+  assert.equal(taj?.name, 'Taj Mahal');
+  assert.match(monumentFrom(taj!) || '', /^from ₹\d+/);
+  assert.deepEqual(monumentBooking(taj!, '2026-12-20'), {
+    pathname: '/monuments/search',
+    params: { name: taj!.query, city: taj!.searchCity || taj!.city, nationality: 'INDIAN', day: '2026-12-20' },
+  });
+  assert.equal(monumentForStop('Agra Fort (Red Fort of Agra)', { lat: 27.1795, lng: 78.0211 }, 'Agra')?.name, 'Agra Fort');
+  assert.equal(monumentForStop('Qutb Minar', null, 'Delhi')?.name, 'Qutub Minar');
+  assert.equal(monumentForStop('Red Fort (Lal Qila)', null, 'New Delhi')?.name, 'Red Fort');
+  // Same name, other city: never Delhi's Red Fort from Agra.
+  assert.equal(monumentForStop('Red Fort', null, 'Agra'), null);
+  assert.equal(monumentForStop('Red Fort', { lat: 27.1795, lng: 78.0211 }, 'Delhi'), null);
+  // Named after one of ours, but somewhere else.
+  assert.equal(monumentForStop('Hauz Khas Village', null, 'Delhi'), null);
+  assert.equal(monumentForStop('Red Fort Metro Station', null, 'Delhi'), null);
+  assert.equal(monumentForStop('Light and Sound Show at Red Fort', null, 'Delhi'), null);
+  // Not one of ours.
+  assert.equal(monumentForStop('Basilica of Bom Jesus', null, 'Goa'), null);
+  assert.equal(monumentForStop('Palolem Beach', { lat: 15.01, lng: 74.02 }, 'Goa'), null);
+});
