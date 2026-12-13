@@ -64,7 +64,7 @@ export function CompleteYourTrip({ c, destination }: { c: PlanColors; destinatio
       {(packages.length > 0 || things.length > 0) && (
         <>
           <Text style={[s.h2, { color: c.ink }]}>More for {place}</Text>
-          <Text style={[s.lede, { color: c.muted }]}>Holiday packages and things to do on Prayana.</Text>
+          <Text style={[s.lede, { color: c.muted }]}>Holiday packages and things to do on PrayanaAI.</Text>
         </>
       )}
 

@@ -245,7 +245,7 @@ const StopCard = memo(function StopCard({
         </View>
         {monument && !!dateLabel && (
           <Text style={[s.ticketFor, { color: c.muted }]}>
-            Entry for <Text style={{ fontFamily: fonts.bold, color: c.ink }}>{dateLabel}</Text>, booked here in Prayana.
+            Entry for <Text style={{ fontFamily: fonts.bold, color: c.ink }}>{dateLabel}</Text>, booked here in PrayanaAI.
           </Text>
         )}
         {!monument && ticket && !!dateLabel && (
@@ -371,7 +371,7 @@ export function DaySection({
               <Ionicons name="open-outline" size={14} color={c.muted} />
             </Pressable>
           ))}
-          {oursList.length > 0 && <Text style={[s.bookNote, { color: c.faint }]}>Monument entry is booked here in Prayana{dateLabel ? ` for ${dateLabel}` : ''}; the live price is on the next page.</Text>}
+          {oursList.length > 0 && <Text style={[s.bookNote, { color: c.faint }]}>Monument entry is booked here in PrayanaAI{dateLabel ? ` for ${dateLabel}` : ''}; the live price is on the next page.</Text>}
           {booked.length > 0 && <Text style={[s.bookNote, { color: c.faint }]}>{dateLabel ? `Pick ${dateLabel} on the partner’s page. ` : ''}Partner tickets (Headout, Viator). Price shown by the partner; you pay on their site.</Text>}
         </View>
       )}
