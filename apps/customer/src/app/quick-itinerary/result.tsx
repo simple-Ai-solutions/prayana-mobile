@@ -26,7 +26,7 @@ import { RefineBox } from '../../components/tripPlan/RefineBox';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
 import { buildGuide, transportLabel, directionsHref, stopNames, type Guide } from '../../lib/tripPlan/guide';
 import { tripForecast, daysFromToday, ymd, type DayWeather } from '../../lib/tripPlan/weather';
-import { dropCoordinateOutliers } from '../../lib/tripPlan/coordinateOutliers';
+import { dropCoordinateOutliers, dropStrayPins } from '../../lib/tripPlan/coordinateOutliers';
 import {
   fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, savePlanToAccount,
   fillMissingDays, fetchDayTickets, type PlanRequest, type LatLng,
@@ -85,6 +85,8 @@ export default function QuickPlanResult() {
   const [fillMsg, setFillMsg] = useState('');
   const [regen, setRegen] = useState<{ pid: string; ctrl: AbortController } | null>(null);
   const [regenMsg, setRegenMsg] = useState('');
+  // A saved plan with no days in it: its title (or '' when it has none)
+  const [unfinished, setUnfinished] = useState<string | null | undefined>(undefined);
 
   const scrollRef = useRef<ScrollView>(null);
   // A day's top in the days list: its wrapper's place plus the day's place
@@ -112,6 +114,22 @@ export default function QuickPlanResult() {
     (async () => {
       setLoading(true);
       setError('');
+      // The screen stays mounted when another plan is opened over it: clear
+      // the last plan's own things (its start date showed on the next plan).
+      setMarkdown('');
+      setRecord(null);
+      setSlug(null);
+      setRecentId(null);
+      setRequest(null);
+      setStartDate(null);
+      setPhotos({});
+      setCoords({});
+      setPlacePhoto(null);
+      setWeather({});
+      setFillMsg('');
+      setRegenMsg('');
+      setRemindMsg('');
+      setUnfinished(undefined);
       if (params.key) {
         const held = heldPlan(params.key);
         if (!held) {
@@ -147,7 +165,11 @@ export default function QuickPlanResult() {
         const rec = await fetchPlanBySlug(params.slug);
         if (!alive) return;
         if (!rec?.markdown) {
-          if (!saved) setError('Couldn’t open this plan. Check your internet and try again.');
+          // Found, but Isha never finished writing it (an old plan with no days)
+          if (rec && !saved) {
+            setRequest(requestFromRecord(rec));
+            setUnfinished(rec.title || null);
+          } else if (!saved) setError('Couldn’t open this plan. Check your internet and try again.');
           setLoading(false);
           return;
         }
@@ -219,6 +241,12 @@ export default function QuickPlanResult() {
     (d: Date | null) => {
       setStartDate(d);
       setTripStart([slug, recentId], d ? ymd(d) : null);
+      // No date, no trip days to remind of
+      const key = slug || recentId;
+      if (!d && key) {
+        cancelPlanReminders(key);
+        setRemindOn(false);
+      }
     },
     [slug, recentId],
   );
@@ -285,7 +313,14 @@ export default function QuickPlanResult() {
       const looked = stops.filter((p) => !recordStops.includes(p));
       const kept = [...recordStops, ...(dropCoordinateOutliers(looked.length >= 3 ? looked : stops, { thresholdKm: 100 }) as typeof stops).filter((p) => looked.includes(p))];
       const plotted = stops.filter((p) => kept.includes(p));
-      const route = (dropCoordinateOutliers(plotted) as typeof stops).map((p) => ({
+      const onMap = dropStrayPins(plotted) as typeof stops;
+      // A pin that's off the map is wrong for Directions too ("Chandni Chowk"
+      // in Jaipur): those stops go by name instead.
+      const wrong = new Set(stops.filter((p) => p.coordinates && !onMap.includes(p)));
+      if (wrong.size) {
+        for (const sl of slots) sl.places = sl.places.map((p) => (wrong.has(p) ? { ...p, coordinates: null as unknown as LatLng } : p));
+      }
+      const route = onMap.map((p) => ({
         name: p.name,
         lat: Number(p.coordinates!.lat),
         lng: Number(p.coordinates!.lng),
@@ -337,13 +372,10 @@ export default function QuickPlanResult() {
     return schedulePlanReminders(remKey, planReminderList(remKey, days, startDate, destination, ticketed), route);
   }, [remKey, startDate, days, destination, slug, recentId]);
   const daysKey = days.map((d) => `${d.dayNumber}:${d.slots.flatMap((x) => x.places).map((p) => `${p.name}@${p.time || ''}`).join(',')}`).join('|');
+  // (No date yet is not "date cleared": on open the date loads after this.
+  // Clearing it drops the reminders in pickStart.)
   useEffect(() => {
-    if (!remindOn || !remKey) return;
-    if (!startDate) {
-      cancelPlanReminders(remKey);
-      setRemindOn(false);
-      return;
-    }
+    if (!remindOn || !remKey || !startDate) return;
     syncReminders();
   }, [remindOn, startDate, daysKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleReminders = useCallback(async () => {
@@ -555,10 +587,34 @@ export default function QuickPlanResult() {
             <ActivityIndicator color={c.ink} />
           ) : (
             <>
-              <Text style={[s.errTitle, { color: c.ink }]}>{error || 'This plan is empty.'}</Text>
-              <Pressable onPress={newTrip} accessibilityRole="button" style={[s.primary, { backgroundColor: c.ink, marginTop: 16 }]}>
-                <Text style={[s.primaryText, { color: c.onInk }]}>Plan a new trip</Text>
-              </Pressable>
+              {unfinished !== undefined && !error && request ? (
+                <>
+                  <Ionicons name="document-text-outline" size={34} color={c.ink} />
+                  <Text style={[s.errTitle, { color: c.ink, marginTop: 10 }]}>
+                    {unfinished || `${request.duration}-day ${request.destination} trip`}
+                  </Text>
+                  <Text style={[s.unfinishedSub, { color: c.muted }]}>
+                    Isha didn’t finish writing this plan, so there are no days to show. She can write it again for you.
+                  </Text>
+                  <Pressable
+                    onPress={() => router.replace({
+                      pathname: '/quick-itinerary',
+                      params: { to: request.destination, days: String(request.duration), from: request.startingPoint || '', mode: request.transportMode || '' },
+                    } as any)}
+                    accessibilityRole="button"
+                    style={[s.primary, { backgroundColor: c.ink, marginTop: 16 }]}
+                  >
+                    <Text style={[s.primaryText, { color: c.onInk }]}>Write this plan again</Text>
+                  </Pressable>
+                </>
+              ) : (
+                <>
+                  <Text style={[s.errTitle, { color: c.ink }]}>{error || 'This plan is empty.'}</Text>
+                  <Pressable onPress={newTrip} accessibilityRole="button" style={[s.primary, { backgroundColor: c.ink, marginTop: 16 }]}>
+                    <Text style={[s.primaryText, { color: c.onInk }]}>Plan a new trip</Text>
+                  </Pressable>
+                </>
+              )}
             </>
           )}
         </View>
@@ -947,6 +1003,7 @@ const s = StyleSheet.create({
   topBar: { paddingHorizontal: 16, paddingTop: 8 },
   round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  unfinishedSub: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 6, maxWidth: 300 },
   errTitle: { fontFamily: fonts.bold, fontSize: 16, textAlign: 'center', lineHeight: 22 },
   cover: { height: 270, justifyContent: 'space-between' },
   coverBar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 },

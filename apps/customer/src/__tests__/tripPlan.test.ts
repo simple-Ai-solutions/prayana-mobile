@@ -353,3 +353,16 @@ test('plan stops that are our monuments get our entry booking, only in the right
   assert.equal(monumentForStop('Basilica of Bom Jesus', null, 'Goa'), null);
   assert.equal(monumentForStop('Palolem Beach', { lat: 15.01, lng: 74.02 }, 'Goa'), null);
 });
+
+test('a lone far pin on a close-together day is dropped; a real long drive is kept', async () => {
+  const { dropStrayPins } = await import('../lib/tripPlan/coordinateOutliers');
+  const at = (name: string, lat: number, lng: number, leg?: any) => ({ name, coordinates: { lat, lng }, travelFromPrev: leg || null });
+  const delhi = [at('Red Fort', 28.656, 77.241), at('Jama Masjid', 28.651, 77.233), at('Chandni Chowk', 26.91, 75.782), at('Sis Ganj', 28.656, 77.233)];
+  assert.deepEqual(dropStrayPins(delhi).map((p: any) => p.name), ['Red Fort', 'Jama Masjid', 'Sis Ganj']);
+  // Same far stop, but the leg says it's a 4-hour drive: a road trip, kept.
+  const drive = [...delhi.slice(0, 2), at('Jaipur', 26.91, 75.782, { durationMinutes: 240 }), delhi[3]];
+  assert.equal(dropStrayPins(drive).length, 4);
+  // Stops spread along a route (Mangalore → Goa): nothing dropped.
+  const coast = [at('Mangalore', 12.87, 74.84), at('Udupi', 13.34, 74.74), at('Murudeshwar', 14.09, 74.48), at('Gokarna', 14.55, 74.31), at('Palolem', 15.01, 74.02)];
+  assert.equal(dropStrayPins(coast).length, 5);
+});

@@ -61,7 +61,7 @@ export default function QuickPlanForm() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const guest = isGuest(user);
-  const params = useLocalSearchParams<{ to?: string; days?: string }>();
+  const params = useLocalSearchParams<{ to?: string; days?: string; from?: string; mode?: string }>();
 
   const c = useMemo(
     () => ({
@@ -78,7 +78,7 @@ export default function QuickPlanForm() {
   );
 
   // ---- form state ----
-  const [from, setFrom] = useState('');
+  const [from, setFrom] = useState(params.from ? String(params.from) : '');
   const [to, setTo] = useState(params.to ? String(params.to) : '');
   const [days, setDays] = useState(() => {
     const n = Number(params.days);
@@ -86,7 +86,9 @@ export default function QuickPlanForm() {
   });
   const months = useMemo(() => upcomingMonths(), []);
   const [month, setMonth] = useState<number | null>(months[0].month);
-  const [chosen, setChosen] = useState<TransportMode | ''>('');
+  const [chosen, setChosen] = useState<TransportMode | ''>(() =>
+    (['car_bus', 'bike', 'flight'] as string[]).includes(String(params.mode)) ? (params.mode as TransportMode) : '',
+  );
   const [groupType, setGroupType] = useState(PERSONA_DEFAULTS.groupType);
   const [budget, setBudget] = useState(PERSONA_DEFAULTS.budget);
   const [pace, setPace] = useState(PERSONA_DEFAULTS.pace);

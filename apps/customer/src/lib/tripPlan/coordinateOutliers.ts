@@ -78,3 +78,35 @@ export function dropCoordinateOutliers(places, opts = {}) {
   // Never strip everything: if the median somehow flags every point, keep all.
   return filtered.length > 0 ? filtered : plottable;
 }
+
+/** "45 km", "1,200 m" → km; null when there's no distance in it. */
+function legKm(leg) {
+  if (!leg) return null;
+  if (Number.isFinite(leg.distanceKm)) return leg.distanceKm;
+  const m = String(leg.distance || '').replace(/,/g, '').match(/([\d.]+)\s*(km|m)\b/i);
+  if (!m) return null;
+  return m[2].toLowerCase() === 'm' ? Number(m[1]) / 1000 : Number(m[1]);
+}
+
+/**
+ * The app's extra check (not on the website): a pin far out on its own while
+ * the day's other stops sit close together is a namesake somewhere else —
+ * "Chandni Chowk" placed in Jaipur on a Delhi day (235 km, under the 250 km
+ * rule above). Far means over 80 km from the day's middle and over 5 times
+ * as far as any other stop. A stop whose travel leg says it really is far
+ * (an hour's drive, or 40 km and more) is kept: that's a road trip.
+ */
+export function dropStrayPins(places) {
+  const plottable = dropCoordinateOutliers(places);
+  if (plottable.length < 3) return plottable;
+  const medLat = median(plottable.map((p) => Number(p.coordinates.lat)));
+  const medLng = median(plottable.map((p) => Number(p.coordinates.lng)));
+  const away = plottable.map((p) => haversineKm(Number(p.coordinates.lat), Number(p.coordinates.lng), medLat, medLng));
+  const kept = plottable.filter((p, i) => {
+    const others = Math.max(0, ...away.filter((_, j) => j !== i));
+    if (away[i] <= Math.max(80, 5 * others)) return true;
+    const leg = p.travelFromPrev;
+    return (leg?.durationMinutes ?? 0) >= 60 || (legKm(leg) ?? 0) >= 40;
+  });
+  return kept.length >= 2 ? kept : plottable;
+}

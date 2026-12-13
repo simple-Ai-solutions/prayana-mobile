@@ -4,7 +4,7 @@
 // that trip day); then food, things to try and a nearby side trip. The website's
 // GuideDaySection, in black and white.
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, Pressable, Linking, Platform } from 'react-native';
+import { View, Text, StyleSheet, Pressable, Linking, Platform, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
@@ -36,38 +36,52 @@ export const ticketPrice = (t: Ticket) => {
 };
 const openUrl = (url: string) => WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url));
 
+const MAP_HEIGHT = 180;
+
 function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
   const pts = day.route;
-  const region = useMemo(() => {
+  // The camera is worked out here, zoom included, and set once. On Android
+  // initialRegion is first drawn at a guessed zoom 10 and only corrected after
+  // layout, and the lite map keeps that first picture (a long drive showed
+  // open sea; a camera move later left the pins off the route line). A box
+  // round the stops: a margin all round, more at the bottom for the "Route in
+  // Google Maps" button, at least ~1.5 km across.
+  const { width } = useWindowDimensions();
+  const camera = useMemo(() => {
     const lats = pts.map((p) => p.lat);
     const lngs = pts.map((p) => p.lng);
     const minLat = Math.min(...lats), maxLat = Math.max(...lats);
     const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
+    const latSpan = Math.max(0.012, maxLat - minLat);
+    const lngSpan = Math.max(0.012, maxLng - minLng);
+    const north = maxLat + latSpan * 0.3;
+    const south = minLat - latSpan * 0.55;
+    const west = minLng - lngSpan * 0.2;
+    const east = maxLng + lngSpan * 0.2;
+    const merc = (lat: number) => (Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) * 180) / Math.PI;
+    const unmerc = (y: number) => (Math.atan(Math.exp((y * Math.PI) / 180)) * 360) / Math.PI - 90;
+    const wDp = Math.max(200, width - 40);
+    const zoomX = Math.log2((wDp * 360) / ((east - west) * 256));
+    const zoomY = Math.log2((MAP_HEIGHT * 360) / ((merc(north) - merc(south)) * 256));
     return {
-      latitude: (minLat + maxLat) / 2,
-      longitude: (minLng + maxLng) / 2,
-      latitudeDelta: Math.max(0.02, (maxLat - minLat) * 1.5),
-      longitudeDelta: Math.max(0.02, (maxLng - minLng) * 1.5),
+      center: { latitude: unmerc((merc(north) + merc(south)) / 2), longitude: (west + east) / 2 },
+      // Whole levels: the lite map rounds a half level up, cutting the ends off
+      zoom: Math.max(3, Math.min(16, Math.floor(Math.min(zoomX, zoomY)))),
+      heading: 0,
+      pitch: 0,
+      altitude: 0,
     };
-  }, [pts]);
+  }, [pts, width]);
   const mapRef = useRef<MapView>(null);
-  // Fit every stop in view once the map has a size (initialRegion alone
-  // zooms by height and can leave the ends of a long drive off the edges).
-  const fit = () =>
-    mapRef.current?.fitToCoordinates(
-      pts.map((p) => ({ latitude: p.lat, longitude: p.lng })),
-      { edgePadding: { top: 36, right: 36, bottom: 60, left: 36 }, animated: false },
-    );
   if (!pts.length) return null;
   const href = routeHref(pts);
   return (
     <View style={[s.mapWrap, { borderColor: c.line }]}>
       <MapView
         ref={mapRef}
-        onMapReady={pts.length > 1 ? fit : undefined}
         style={s.map}
         provider={Platform.OS === 'android' ? PROVIDER_GOOGLE : undefined}
-        initialRegion={region}
+        initialCamera={camera}
         liteMode={Platform.OS === 'android'}
         customMapStyle={c.dark ? DARK_MAP_STYLE : undefined}
         userInterfaceStyle={c.dark ? 'dark' : 'light'}
@@ -80,9 +94,13 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
       >
         {pts.length > 1 && <Polyline coordinates={pts.map((p) => ({ latitude: p.lat, longitude: p.lng }))} strokeColor={c.dark ? '#FFFFFF' : '#111111'} strokeWidth={3} />}
         {pts.map((p, i) => (
-          <Marker key={`${p.name}-${i}`} coordinate={{ latitude: p.lat, longitude: p.lng }} title={`${i + 1}. ${p.name}`}>
-            <View style={[s.pin, c.dark && { backgroundColor: '#FFFFFF', borderColor: '#111111' }]}>
-              <Text style={[s.pinText, c.dark && { color: '#111111' }]}>{i + 1}</Text>
+          // Centred in a fixed box and anchored at its centre: with the default
+          // bottom anchor the lite map drew each pin up and left of its point.
+          <Marker key={`${p.name}-${i}`} coordinate={{ latitude: p.lat, longitude: p.lng }} anchor={{ x: 0.5, y: 0.5 }} title={`${i + 1}. ${p.name}`}>
+            <View style={s.pinBox}>
+              <View style={[s.pin, c.dark && { backgroundColor: '#FFFFFF', borderColor: '#111111' }]}>
+                <Text style={[s.pinText, c.dark && { color: '#111111' }]}>{i + 1}</Text>
+              </View>
             </View>
           </Marker>
         ))}
@@ -397,7 +415,8 @@ const s = StyleSheet.create({
   dayTitle: { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 26, marginTop: 8, letterSpacing: -0.2 },
   daySub: { fontFamily: fonts.medium, fontSize: 14, marginTop: 2 },
   mapWrap: { marginTop: 10, borderRadius: 14, overflow: 'hidden', borderWidth: 1 },
-  map: { height: 180, width: '100%' },
+  map: { height: MAP_HEIGHT, width: '100%' },
+  pinBox: { width: 50, height: 50, alignItems: 'center', justifyContent: 'center' },
   pin: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#111111', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   pinText: { color: '#FFFFFF', fontFamily: fonts.bold, fontSize: 11 },
   routeBtn: { position: 'absolute', left: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 12, height: 34 },
