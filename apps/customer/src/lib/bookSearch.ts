@@ -173,57 +173,99 @@ export function monumentItems(query: string): BookItem[] {
 }
 
 let countryCache: EsimCountry[] | null = null;
+let countryLoad: Promise<EsimCountry[]> | null = null;
 async function esimCountries(): Promise<EsimCountry[]> {
   if (countryCache) return countryCache;
-  const res: any = await esimAPI.getCatalogue({});
-  const list = res?.data?.countries;
-  countryCache = Array.isArray(list) ? list : [];
-  return countryCache;
+  // One request however many searches ask at once.
+  countryLoad ??= esimAPI.getCatalogue({})
+    .then((res: any) => {
+      const list = res?.data?.countries;
+      countryCache = Array.isArray(list) ? list : [];
+      return countryCache;
+    })
+    .finally(() => { countryLoad = null; });
+  return countryLoad;
 }
 
-/** Runs every search at once; one failing just leaves its section empty. */
-export async function searchBookables(query: string): Promise<BookResults> {
+/** Call when the search screen opens: the eSIM country list (and the
+ *  connection to the server) are ready before the first letter is typed. */
+export function warmSearch(): void {
+  esimCountries().catch(() => {});
+}
+
+// Finished searches, kept for five minutes: going back, backspacing or
+// tapping a chip again shows them at once.
+const RESULT_TTL = 5 * 60 * 1000;
+const resultCache = new Map<string, { at: number; r: BookResults }>();
+export function cachedBookables(query: string): BookResults | null {
+  const hit = resultCache.get(norm(query));
+  return hit && Date.now() - hit.at < RESULT_TTL ? hit.r : null;
+}
+export function clearSearchCache(): void {
+  resultCache.clear();
+}
+
+/**
+ * Runs every search at once and hands back what has arrived so far each time
+ * one finishes, so the fastest section shows first instead of waiting for the
+ * slowest. One failing just leaves its section empty. Resolves with the whole.
+ */
+export async function searchBookables(query: string, onUpdate?: (partial: BookResults) => void): Promise<BookResults> {
   const q = query.trim();
   if (q.length < 2) return EMPTY_RESULTS;
+  const cached = cachedBookables(q);
+  if (cached) { onUpdate?.(cached); return cached; }
+
   const noEsim = q.replace(ESIM_WORDS, ' ').replace(/\s+/g, ' ').trim();
   const words = noEsim.replace(FILLER, ' ').replace(/\s+/g, ' ').trim() || noEsim;
   const searchable = words.length >= 2;
-  const [pk, ac, es] = await Promise.allSettled([
-    searchable ? holidayPackagesAPI.search({ q: words, limit: 20 }) : Promise.resolve(null),
-    (async () => {
-      if (!searchable) return null;
-      const res: any = await activityMarketplaceAPI.searchActivities({ query: words, limit: 20 });
-      // "bungee jumping" finds nothing as a phrase while "bungee" finds 41:
-      // try the words one at a time, in the order typed, before giving up.
-      const ts = tokens(words);
-      if (listOf(res, 'activities').length || ts.length < 2) return { res, words };
-      for (const w of ts.slice(0, 3)) {
-        const one: any = await activityMarketplaceAPI.searchActivities({ query: w, limit: 20 });
-        if (activityItems(one, w).length) return { res: one, words: w };
-      }
-      return { res, words };
-    })(),
-    (async () => {
-      const hit = esimCountryFor(q, await esimCountries());
-      if (!hit) return null;
-      const res: any = await esimAPI.getCatalogue({ country: hit.iso });
-      const bundles: EsimBundle[] = res?.data?.bundles || res?.data?.bundlesByCountry?.[hit.iso] || [];
-      const plans = pickEsimPlans(bundles, hit.iso);
-      if (!plans.length) return null;
-      return { ...hit, plans, total: bundles.filter((b) => Number(b.sellingPrice) > 0).length, href: `/esim/${hit.iso}` };
-    })(),
-  ]);
-  const allPackages = packageItems(pk.status === 'fulfilled' ? pk.value : null, words);
-  const acHit = ac.status === 'fulfilled' ? ac.value : null;
-  const allActivities = acHit ? activityItems(acHit.res, acHit.words) : [];
-  const acWords = acHit?.words || words;
-  return {
-    packages: { items: allPackages.slice(0, 3), total: allPackages.length, seeAll: `/packages?q=${encodeURIComponent(words)}` },
-    activities: { items: allActivities.slice(0, 3), total: allActivities.length, seeAll: `/global-experiences?q=${encodeURIComponent(acWords)}` },
+
+  let r: BookResults = {
+    ...EMPTY_RESULTS,
+    packages: { items: [], total: 0, seeAll: `/packages?q=${encodeURIComponent(words)}` },
+    activities: { items: [], total: 0, seeAll: `/global-experiences?q=${encodeURIComponent(words)}` },
     monuments: searchable ? monumentItems(words) : [],
-    esim: es.status === 'fulfilled' ? es.value : null,
     esimAsked: ESIM_WORDS.test(q),
   };
+  const set = (patch: Partial<BookResults>) => { r = { ...r, ...patch }; onUpdate?.(r); };
+  if (r.monuments.length) onUpdate?.(r); // local list: no wait at all
+
+  const packagesJob = (async () => {
+    if (!searchable) return;
+    const all = packageItems(await holidayPackagesAPI.search({ q: words, limit: 12 }), words);
+    set({ packages: { ...r.packages, items: all.slice(0, 3), total: all.length } });
+  })();
+
+  const activitiesJob = (async () => {
+    if (!searchable) return;
+    // "bungee jumping" finds nothing as a phrase while "bungee" finds 41. Ask
+    // for the phrase and its words together, then keep the phrase if it
+    // found something, else the first word, in the order typed, that did.
+    const ts = tokens(words);
+    const tries = [words, ...(ts.length >= 2 ? ts.slice(0, 3) : [])];
+    const found = await Promise.all(tries.map((w) =>
+      activityMarketplaceAPI.searchActivities({ query: w, limit: 20 })
+        .then((res: any) => ({ w, items: activityItems(res, w) }))
+        .catch(() => ({ w, items: [] as BookItem[] }))));
+    const best = found.find((f) => f.items.length);
+    if (!best) return;
+    set({ activities: { items: best.items.slice(0, 3), total: best.items.length, seeAll: `/global-experiences?q=${encodeURIComponent(best.w)}` } });
+  })();
+
+  const esimJob = (async () => {
+    const hit = esimCountryFor(q, await esimCountries());
+    if (!hit) return;
+    const res: any = await esimAPI.getCatalogue({ country: hit.iso });
+    const bundles: EsimBundle[] = res?.data?.bundles || res?.data?.bundlesByCountry?.[hit.iso] || [];
+    const plans = pickEsimPlans(bundles, hit.iso);
+    if (!plans.length) return;
+    set({ esim: { ...hit, plans, total: bundles.filter((b) => Number(b.sellingPrice) > 0).length, href: `/esim/${hit.iso}` } });
+  })();
+
+  const results = await Promise.allSettled([packagesJob, activitiesJob, esimJob]);
+  // Keep it only if every search answered, so a failure is retried next time.
+  if (results.every((x) => x.status === 'fulfilled')) resultCache.set(norm(q), { at: Date.now(), r });
+  return r;
 }
 
 export const hasBookables = (r: BookResults) =>

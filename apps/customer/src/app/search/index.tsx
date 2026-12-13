@@ -5,7 +5,6 @@ import {
   ScrollView,
   StyleSheet,
   Pressable,
-  ActivityIndicator,
   TextInput,
   Keyboard,
 } from 'react-native';
@@ -17,14 +16,14 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { fonts, useTheme } from '@prayana/shared-ui';
 import { makeAPICall } from '@prayana/shared-services';
 import { sizedImageUrl } from '../../lib/imageUrl';
-import { searchBookables, hasBookables, EMPTY_RESULTS, type BookItem, type BookResults } from '../../lib/bookSearch';
+import { searchBookables, cachedBookables, warmSearch, hasBookables, EMPTY_RESULTS, type BookItem, type BookResults } from '../../lib/bookSearch';
 import { resolveImageUrl } from '@prayana/shared-utils';
 import { goBack } from '../../lib/goBack';
 
 // ============================================================
 // CONFIG (matching web SEARCH_CONFIG)
 // ============================================================
-const DEBOUNCE_MS = 300;
+const DEBOUNCE_MS = 200;
 const MIN_QUERY_LENGTH = 2;
 const MAX_SUGGESTIONS = 8;
 const OSM_CACHE_DURATION = 5 * 60 * 1000; // 5 min
@@ -199,6 +198,7 @@ export default function SearchScreen() {
       if (val) try { setRecentSearches(JSON.parse(val)); } catch {}
     });
     const timer = setTimeout(() => inputRef.current?.focus(), 150);
+    warmSearch();
     return () => clearTimeout(timer);
   }, []);
 
@@ -217,37 +217,40 @@ export default function SearchScreen() {
       return;
     }
     setHasSearched(true);
+
+    // Seen in the last few minutes: show it now, nothing to wait for.
+    const known = cachedBookables(trimmed);
+    setBook(known || EMPTY_RESULTS);
+    setBookLoading(!known);
+    if (!known) {
+      searchBookables(trimmed, (partial) => { if (id === reqId.current) setBook(partial); })
+        .catch(() => {})
+        .finally(() => { if (id === reqId.current) setBookLoading(false); });
+    }
+
+    // Places: each source shows when it answers (the map is often first).
+    setSuggestions([]);
     setPlacesLoading(true);
-    setBookLoading(true);
-
-    searchBookables(trimmed)
-      .then((r) => { if (id === reqId.current) setBook(r); })
-      .catch(() => { if (id === reqId.current) setBook(EMPTY_RESULTS); })
-      .finally(() => { if (id === reqId.current) setBookLoading(false); });
-
-    try {
-      const shouldCallOSM = Date.now() - lastOSMTime.current >= 1000; // Nominatim: 1 request a second
-      const [osmResults, dbResults] = await Promise.allSettled([
-        shouldCallOSM
-          ? searchOSM(trimmed).then((r) => { lastOSMTime.current = Date.now(); return r; })
-          : Promise.resolve(getCached(osmCache, trimmed.toLowerCase(), OSM_CACHE_DURATION) || []),
-        searchDB(trimmed),
-      ]);
+    const osmList: Suggestion[] = [];
+    const dbList: Suggestion[] = [];
+    const showPlaces = () => {
       if (id !== reqId.current) return;
-      const osm = osmResults.status === 'fulfilled' ? osmResults.value : [];
-      const db = dbResults.status === 'fulfilled' ? dbResults.value : [];
       const seen = new Set<string>();
       const merged: Suggestion[] = [];
-      for (const s of [...osm.slice(0, 2), ...db.slice(0, 4)]) {
+      for (const s of [...osmList.slice(0, 2), ...dbList.slice(0, 4)]) {
         const key = s.shortName.toLowerCase();
         if (!seen.has(key)) { seen.add(key); merged.push(s); }
       }
       setSuggestions(merged);
-    } catch (err: any) {
-      console.warn('[Search] Search failed:', err.message);
-    } finally {
-      if (id === reqId.current) setPlacesLoading(false);
-    }
+    };
+    const shouldCallOSM = Date.now() - lastOSMTime.current >= 1000; // Nominatim: 1 request a second
+    const osmJob = (shouldCallOSM
+      ? searchOSM(trimmed).then((r) => { lastOSMTime.current = Date.now(); return r; })
+      : Promise.resolve(getCached(osmCache, trimmed.toLowerCase(), OSM_CACHE_DURATION) || [])
+    ).then((r: Suggestion[]) => { osmList.push(...r); showPlaces(); }).catch(() => {});
+    const dbJob = searchDB(trimmed).then((r) => { dbList.push(...r); showPlaces(); }).catch(() => {});
+    await Promise.allSettled([osmJob, dbJob]);
+    if (id === reqId.current) setPlacesLoading(false);
   }, []);
 
   useEffect(() => {
@@ -445,10 +448,18 @@ export default function SearchScreen() {
 
   const results = (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
-      {stillLoading && !anyBook && suggestions.length === 0 ? (
-        <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={ink} />
-          <Text style={[styles.loadingText, { color: muted }]}>Searching…</Text>
+      {bookLoading && !anyBook ? (
+        <View style={styles.section} accessibilityLabel="Searching">
+          <View style={[styles.skelLine, { backgroundColor: soft, width: 150 }]} />
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={[styles.itemRow, { backgroundColor: card, borderColor: line }]}>
+              <View style={[styles.itemImg, { backgroundColor: soft }]} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <View style={[styles.skelLine, { backgroundColor: soft, width: '85%' }]} />
+                <View style={[styles.skelLine, { backgroundColor: soft, width: '40%' }]} />
+              </View>
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -659,8 +670,7 @@ const styles = StyleSheet.create({
   ishaTitle: { fontSize: 14, fontFamily: fonts.extrabold },
   ishaSub: { fontSize: 12, marginTop: 2, fontFamily: fonts.medium },
 
-  loadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 16 },
-  loadingText: { fontSize: 13, fontFamily: fonts.medium },
+  skelLine: { height: 12, borderRadius: 6 },
 
   empty: { alignItems: 'center', paddingTop: 20, gap: 6 },
   emptyIcon: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },

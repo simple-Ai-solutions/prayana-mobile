@@ -1,7 +1,7 @@
 // Home search: what we sell comes first, never with a ₹0 price.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { esimCountryFor, pickEsimPlans, packageItems, activityItems, monumentItems, searchBookables, hasBookables } from '../lib/bookSearch';
+import { clearSearchCache, esimCountryFor, pickEsimPlans, packageItems, activityItems, monumentItems, searchBookables, hasBookables } from '../lib/bookSearch';
 
 const COUNTRIES = [
   { name: 'United Arab Emirates', iso: 'AE' },
@@ -56,6 +56,7 @@ test('monuments match by name and open their own page', () => {
 });
 
 test('searchBookables: one failing search leaves the others standing', async () => {
+  clearSearchCache();
   (globalThis as any).__packageSearch = async () => ({ data: [{ _id: 'p1', title: 'Beaches of Bali', pricing: { startingFrom: 21940 } }], pagination: { total: 5 } });
   (globalThis as any).__activitySearch = async () => { throw new Error('down'); };
   (globalThis as any).__esimCatalogue = async () => ({ data: { countries: COUNTRIES } });
@@ -101,7 +102,7 @@ test('"bungee jumping" falls back to "bungee" when the phrase finds nothing', as
     ? { data: [{ _id: 'a', title: 'Splash Bungy 109 m Water-Splash Bungee Jump', platformSellingPrice: 3999 }] }
     : { data: [] }; };
   const r = await searchBookables('bungee jumping');
-  assert.deepEqual(asked, ['bungee jumping', 'bungee']);
+  assert.deepEqual(asked.sort(), ['bungee', 'bungee jumping', 'jumping']);
   assert.equal(r.activities.items[0].title, 'Splash Bungy 109 m Water-Splash Bungee Jump');
   assert.equal(r.activities.seeAll, '/global-experiences?q=bungee');
 });
@@ -119,4 +120,20 @@ test('the eSIM card goes first only when the search names eSIM or SIM', async ()
     : { data: { countries: COUNTRIES } };
   assert.equal((await searchBookables('thailand')).esimAsked, false);
   assert.equal((await searchBookables('sim thailand')).esimAsked, true);
+});
+
+test('sections arrive one by one, and a repeat search comes from memory', async () => {
+  clearSearchCache();
+  let calls = 0;
+  (globalThis as any).__packageSearch = async () => { calls++; return { data: [{ _id: 'p', title: 'Goa Beach Escape', pricing: { startingFrom: 9999 } }] }; };
+  (globalThis as any).__activitySearch = async () => { calls++; await new Promise((res) => setTimeout(res, 30)); return { data: [{ _id: 'a', title: 'Goa Scuba', platformSellingPrice: 2999 }] }; };
+  (globalThis as any).__esimCatalogue = async () => ({ data: { countries: COUNTRIES } });
+  const seen: string[] = [];
+  await searchBookables('goa', (r) => seen.push(`${r.packages.items.length}/${r.activities.items.length}`));
+  // A Goa monument (from the built-in list) may show first; then packages, then activities.
+  assert.deepEqual(seen.filter((x) => x !== '0/0'), ['1/0', '1/1']);
+  const before = calls;
+  const again = await searchBookables('Goa');
+  assert.equal(calls, before);
+  assert.equal(again.activities.items[0].title, 'Goa Scuba');
 });
