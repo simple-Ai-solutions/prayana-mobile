@@ -18,8 +18,10 @@ const GAP = 12;
 const EVERY_MS = 3500;
 const HOLD_AFTER_SWIPE_MS = 8000;
 
-export function MonumentsHero({ picks, photoOf, nat, cardBg, topInset, onBack, onMyTickets, onOpen }: {
+export function MonumentsHero({ picks, photoOf, nat, cardBg, topInset, onBack, onMyTickets, onOpen, paused }: {
   picks: Monument[];
+  /** Hold still (e.g. while the customer is typing a search). */
+  paused?: boolean;
   photoOf: (m: Monument) => string | undefined;
   nat: Nationality;
   cardBg: string;
@@ -39,11 +41,13 @@ export function MonumentsHero({ picks, photoOf, nat, cardBg, topInset, onBack, o
   const railRef = useRef<any>(null);
   const idx = useRef(0);
   const heldUntil = useRef(0);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   const step = cardW + GAP;
   useEffect(() => {
     if (picks.length < 2) return undefined;
     const t = setInterval(() => {
-      if (Date.now() < heldUntil.current) return;
+      if (pausedRef.current || Date.now() < heldUntil.current) return;
       idx.current = (idx.current + 1) % picks.length;
       railRef.current?.scrollTo({ x: idx.current * step, animated: true });
     }, EVERY_MS);

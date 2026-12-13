@@ -4,7 +4,8 @@
 // the live price shows when booking. Book searches the ONDC sellers for that
 // monument (/monuments/search), as the web's monument page does.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, TextInput, FlatList, Pressable, Keyboard, Linking, ActivityIndicator, type ViewToken } from 'react-native';
+import { View, Text, StyleSheet, TextInput, FlatList, Pressable, Keyboard, Linking, ActivityIndicator, useWindowDimensions, type ViewToken } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 // RN's own horizontal ScrollView won't scroll inside a stuck sticky header on Android.
 import { ScrollView } from 'react-native-gesture-handler';
@@ -26,6 +27,10 @@ import { MONUMENT_COORDS } from '../../lib/monumentCoords';
 import { nextVisit, ticketMonument, type MonumentTicket } from '../../lib/monumentTicket';
 import { MonumentTicketCard } from '../../components/monuments/MonumentTicketCard';
 import { MonumentsHero } from '../../components/monuments/MonumentsHero';
+import { searchMonuments, searchPlaces, type PlaceHit } from '../../lib/monumentSearch';
+
+const RECENT_KEY = 'monuments:recent';
+const SUGGEST_MAX = 5;
 
 const norm = (s: unknown) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -135,6 +140,26 @@ export default function MonumentsScreen() {
   const [nat, setNat] = useState<Nationality>('INDIAN');
   const searching = norm(q).length > 0;
 
+  // Suggestions under the box while typing: open on focus, shut when the
+  // keyboard goes away or a suggestion is picked.
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  useEffect(() => {
+    const sub = Keyboard.addListener('keyboardDidHide', () => setSuggestOpen(false));
+    return () => sub.remove();
+  }, []);
+  const [recent, setRecent] = useState<Monument[]>([]);
+  useEffect(() => {
+    AsyncStorage.getItem(RECENT_KEY).then((raw) => {
+      const names: string[] = raw ? JSON.parse(raw) : [];
+      setRecent(names.map((n) => POPULAR_MONUMENTS.find((m) => m.name === n)).filter(Boolean) as Monument[]);
+    }).catch(() => {});
+  }, []);
+  const remember = (m: Monument) => {
+    const next = [m, ...recent.filter((r) => r.name !== m.name)].slice(0, 3);
+    setRecent(next);
+    AsyncStorage.setItem(RECENT_KEY, JSON.stringify(next.map((r) => r.name))).catch(() => {});
+  };
+
   // Near me: the phone's location, asked for only when the chip is tapped.
   const [here, setHere] = useState<{ lat: number; lng: number } | null>(null);
   const [nearState, setNearState] = useState<'idle' | 'loading' | 'denied' | 'error'>('idle');
@@ -166,7 +191,7 @@ export default function MonumentsScreen() {
   const list = useMemo(() => {
     const n = norm(q);
     // Search looks through everything, whatever chip is on.
-    if (n) return ORDERED.filter((m) => [m.name, m.query, m.city, m.state].some((f) => norm(f).includes(n)));
+    if (n) return searchMonuments(ORDERED, q);
     if (filter === 'near') {
       if (!here) return [];
       return ORDERED
@@ -178,6 +203,14 @@ export default function MonumentsScreen() {
     }
     return FILTERS.find((f) => f.id === filter)?.pick() || POPULAR;
   }, [q, filter, here]);
+  const places = useMemo(() => searchPlaces(ORDERED, q).filter((p) => p.count > 1), [q]);
+  const suggestions = useMemo(() => {
+    if (!searching) {
+      const rest = HERO.filter((m) => !recent.some((r) => r.name === m.name));
+      return [...recent, ...rest].slice(0, SUGGEST_MAX);
+    }
+    return list.slice(0, SUGGEST_MAX - Math.min(places.length, 1));
+  }, [searching, list, places, recent]);
   const label = FILTERS.find((f) => f.id === filter)?.label || '';
   const listTitle = searching
     ? `${list.length} ${list.length === 1 ? 'match' : 'matches'}`
@@ -190,8 +223,8 @@ export default function MonumentsScreen() {
   }).current;
   const visitMonument = visit ? ticketMonument(visit) : null;
   const imageFor = useMonumentImages(useMemo(
-    () => [...(visitMonument ? [visitMonument] : []), ...HERO, ...FACES, ...shown],
-    [visitMonument, shown],
+    () => [...(visitMonument ? [visitMonument] : []), ...HERO, ...FACES, ...shown, ...suggestions],
+    [visitMonument, shown, suggestions],
   ));
 
   // Get ahead of the scroll: once the screen has settled, look up photos for
@@ -223,8 +256,24 @@ export default function MonumentsScreen() {
   };
   const listRef = useRef<FlatList<Item>>(null);
   const insets = useSafeAreaInsets();
+  const { height: winH } = useWindowDimensions();
   const heroH = useRef(600);
   const [pastHero, setPastHero] = useState(false);
+  // Lift the box to the top so the suggestions sit above the keyboard.
+  const openSuggest = () => {
+    setSuggestOpen(true);
+    if (!pastHero) listRef.current?.scrollToOffset({ offset: heroH.current, animated: true });
+  };
+  const pickSuggestion = (m: Monument) => {
+    remember(m);
+    setSuggestOpen(false);
+    openMonument(m);
+  };
+  const pickPlace = (p: PlaceHit) => {
+    setQ(p.name);
+    setSuggestOpen(false);
+    Keyboard.dismiss();
+  };
   const pick = (id: string) => {
     setFilter(id);
     if (q) setQ('');
@@ -244,6 +293,7 @@ export default function MonumentsScreen() {
         onBack={() => goBack()}
         onMyTickets={() => router.push('/monuments/my-tickets' as any)}
         onOpen={openMonument}
+        paused={suggestOpen}
       />
       {visit ? (
         <View style={{ marginTop: 18 }}>
@@ -260,14 +310,14 @@ export default function MonumentsScreen() {
       <View style={[s.search, { backgroundColor: cardBg, borderColor: searchFocused ? bk.bg : themeColors.border, shadowOpacity: isDarkMode ? 0.4 : 0.08 }]}>
         <TextInput
           value={q}
-          onChangeText={setQ}
+          onChangeText={(t) => { setQ(t); if (!suggestOpen) setSuggestOpen(true); }}
           placeholder="Search monument, city or state"
           placeholderTextColor={themeColors.textTertiary}
           style={[s.searchInput, { color: themeColors.text }]}
           returnKeyType="search"
-          onFocus={() => setSearchFocused(true)}
+          onFocus={() => { setSearchFocused(true); openSuggest(); }}
           onBlur={() => setSearchFocused(false)}
-          onSubmitEditing={() => { if (!list.length) searchSellers(); else Keyboard.dismiss(); }}
+          onSubmitEditing={() => { setSuggestOpen(false); if (!list.length) searchSellers(); else Keyboard.dismiss(); }}
           autoCorrect={false}
         />
         {q ? (
@@ -280,6 +330,23 @@ export default function MonumentsScreen() {
         </View>
       </View>
 
+      {suggestOpen ? (
+        <SuggestPanel
+          q={q}
+          places={places}
+          monuments={suggestions}
+          total={list.length}
+          recentCount={searching ? 0 : recent.length}
+          photoOf={(m) => imageFor[m.name]}
+          nat={nat}
+          cardBg={cardBg}
+          onMonument={pickSuggestion}
+          onPlace={pickPlace}
+          onSeeAll={() => { setSuggestOpen(false); Keyboard.dismiss(); }}
+          onSellers={() => { setSuggestOpen(false); searchSellers(); }}
+        />
+      ) : null}
+      {suggestOpen ? null : (<>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.chipsScroll} contentContainerStyle={s.chips} keyboardShouldPersistTaps="handled">
         {FILTERS.filter((f) => f.id !== 'popular').map((f) => {
           const on = !searching && f.id === filter;
@@ -343,16 +410,18 @@ export default function MonumentsScreen() {
           })}
         </View>
       </View>
+      </>)}
     </View>
   );
 
   const data: Item[] = useMemo(() => [
     { kind: 'top' },
     { kind: 'filters' },
-    ...(list.length
+    // While the suggestions are open they are the results; the list waits below.
+    ...(suggestOpen ? [] : list.length
       ? list.map((m) => ({ kind: 'monument' as const, m }))
       : [{ kind: !searching && filter === 'near' ? ('near' as const) : ('empty' as const) }]),
-  ], [list, searching, filter]);
+  ], [list, searching, filter, suggestOpen]);
 
   return (
     <View style={[s.safe, { backgroundColor: pageBg }]}>
@@ -378,6 +447,8 @@ export default function MonumentsScreen() {
         initialNumToRender={8}
         windowSize={11}
         maxToRenderPerBatch={10}
+        // Room to lift the search box to the top even when the list is short.
+        ListFooterComponent={suggestOpen ? <View style={{ height: winH }} /> : null}
         renderItem={({ item }) => {
           if (item.kind === 'top') return <View onLayout={(e) => { heroH.current = e.nativeEvent.layout.height; }}>{top}</View>;
           if (item.kind === 'filters') return filters;
@@ -428,6 +499,111 @@ export default function MonumentsScreen() {
       />
       {/* The page colour behind the status bar, so nothing scrolls under the clock. */}
       <View pointerEvents="none" style={[s.statusCover, { height: insets.top, backgroundColor: pageBg }]} />
+    </View>
+  );
+}
+
+/** The typed part of a name in bold: "Qu" + "tub Minar". */
+function Marked({ text, q, color }: { text: string; q: string; color: string }) {
+  const t = q.trim().toLowerCase();
+  const i = t ? text.toLowerCase().indexOf(t) : -1;
+  if (i < 0) return <Text style={[s.sgName, { color, fontFamily: fonts.bold }]} numberOfLines={1}>{text}</Text>;
+  return (
+    <Text style={[s.sgName, { color }]} numberOfLines={1}>
+      {text.slice(0, i)}
+      <Text style={{ fontFamily: fonts.extrabold }}>{text.slice(i, i + t.length)}</Text>
+      {text.slice(i + t.length)}
+    </Text>
+  );
+}
+
+const SG_PHOTO = 46;
+
+function SuggestPanel({ q, places, monuments, total, recentCount, photoOf, nat, cardBg, onMonument, onPlace, onSeeAll, onSellers }: {
+  q: string; places: PlaceHit[]; monuments: Monument[]; total: number; recentCount: number;
+  photoOf: (m: Monument) => string | undefined; nat: Nationality; cardBg: string;
+  onMonument: (m: Monument) => void; onPlace: (p: PlaceHit) => void; onSeeAll: () => void; onSellers: () => void;
+}) {
+  const { themeColors, isDarkMode } = useTheme();
+  const typed = q.trim().length > 0;
+  const soft = isDarkMode ? '#1F2937' : '#F1F1EC';
+  const line = isDarkMode ? '#262B33' : '#EFEFEA';
+  const heading = (t: string) => <Text style={[s.sgHead, { color: themeColors.textTertiary }]}>{t}</Text>;
+  const shownPlaces = typed ? places.slice(0, 1) : [];
+
+  const monumentRow = (m: Monument, i: number) => {
+    const price = fromPrice(m, nat);
+    const photo = photoOf(m);
+    const isRecent = !typed && i < recentCount;
+    return (
+      <Pressable
+        key={m.name}
+        onPress={() => onMonument(m)}
+        style={({ pressed }) => [s.sgRow, { backgroundColor: pressed ? soft : 'transparent' }]}
+        accessibilityRole="button"
+        accessibilityLabel={`${m.name}, ${placeLabel(m)}`}
+      >
+        <View style={[s.sgPhoto, { backgroundColor: soft }]}>
+          {photo ? (
+            <Image source={{ uri: monumentPhoto(photo, SG_PHOTO) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={100} cachePolicy="memory-disk" recyclingKey={m.name} />
+          ) : (
+            <Ionicons name="business-outline" size={20} color={themeColors.textTertiary} />
+          )}
+        </View>
+        <View style={s.sgText}>
+          <Marked text={m.name} q={q} color={themeColors.text} />
+          <Text style={[s.sgSub, { color: themeColors.textSecondary }]} numberOfLines={1}>
+            {isRecent ? 'Recent · ' : ''}{placeLabel(m)}
+          </Text>
+        </View>
+        {price != null ? <Text style={[s.sgPrice, { color: themeColors.text }]}>₹{price.toLocaleString('en-IN')}</Text> : null}
+        <Ionicons name="chevron-forward" size={16} color={themeColors.textTertiary} />
+      </Pressable>
+    );
+  };
+
+  return (
+    <View style={[s.sgCard, { backgroundColor: cardBg, shadowOpacity: isDarkMode ? 0.4 : 0.08 }]}>
+      {!typed ? heading(recentCount ? 'Recent and popular' : 'Popular') : null}
+      {shownPlaces.map((p) => (
+        <Pressable
+          key={`${p.kind}:${p.name}`}
+          onPress={() => onPlace(p)}
+          style={({ pressed }) => [s.sgRow, { backgroundColor: pressed ? soft : 'transparent' }]}
+          accessibilityRole="button"
+          accessibilityLabel={`All ${p.count} monuments in ${p.name}`}
+        >
+          <View style={[s.sgPhoto, s.sgIcon, { backgroundColor: soft }]}>
+            <Ionicons name="location" size={20} color={themeColors.text} />
+          </View>
+          <View style={s.sgText}>
+            <Marked text={p.name} q={q} color={themeColors.text} />
+            <Text style={[s.sgSub, { color: themeColors.textSecondary }]} numberOfLines={1}>
+              {p.count} monuments{p.state && p.state !== p.name ? ` · ${p.state}` : ''}
+            </Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={themeColors.textTertiary} />
+        </Pressable>
+      ))}
+      {monuments.map(monumentRow)}
+      {typed && total > monuments.length ? (
+        <Pressable onPress={onSeeAll} style={[s.sgFoot, { borderTopColor: line }]} accessibilityRole="button">
+          <Text style={[s.sgFootText, { color: themeColors.text }]}>See all {total} results</Text>
+          <Ionicons name="arrow-forward" size={16} color={themeColors.text} />
+        </Pressable>
+      ) : null}
+      {typed && !total ? (
+        <Pressable onPress={onSellers} style={s.sgRow} accessibilityRole="button">
+          <View style={[s.sgPhoto, s.sgIcon, { backgroundColor: soft }]}>
+            <Ionicons name="search" size={19} color={themeColors.text} />
+          </View>
+          <View style={s.sgText}>
+            <Text style={[s.sgName, { color: themeColors.text, fontFamily: fonts.bold }]} numberOfLines={1}>Ask ticket sellers for “{q.trim()}”</Text>
+            <Text style={[s.sgSub, { color: themeColors.textSecondary }]} numberOfLines={1}>Not in our list yet</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={16} color={themeColors.textTertiary} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -492,6 +668,21 @@ const s = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 15.5, paddingVertical: 0 },
   clear: { paddingHorizontal: 8 },
   searchBtn: { width: 46, height: 46, borderRadius: 23, alignItems: 'center', justifyContent: 'center' },
+
+  sgCard: {
+    marginTop: 10, marginBottom: 12, borderRadius: 22, paddingVertical: 6,
+    shadowColor: '#0F172A', shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 3,
+  },
+  sgHead: { fontSize: 12, fontFamily: fonts.bold, letterSpacing: 0.4, textTransform: 'uppercase', paddingHorizontal: 16, paddingTop: 8, paddingBottom: 4 },
+  sgRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 16, marginHorizontal: 4 },
+  sgPhoto: { width: SG_PHOTO, height: SG_PHOTO, borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  sgIcon: { borderRadius: SG_PHOTO / 2 },
+  sgText: { flex: 1, minWidth: 0 },
+  sgName: { fontSize: 15, fontFamily: fonts.medium },
+  sgSub: { fontSize: 12.5, fontFamily: fonts.medium, marginTop: 2 },
+  sgPrice: { fontSize: 13.5, fontFamily: fonts.bold },
+  sgFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 4, paddingTop: 12, paddingBottom: 8, borderTopWidth: StyleSheet.hairlineWidth },
+  sgFootText: { fontSize: 14, fontFamily: fonts.bold },
 
   chipsScroll: { marginHorizontal: -20, marginTop: 12 },
   chips: { paddingHorizontal: 16, gap: 4 },
