@@ -26,8 +26,8 @@ type Tile = {
 };
 
 const TILES: Tile[] = [
-  // Row 1: what people come for. Holidays has its own big card above the
-  // grid, so its tile sits in row 2; Hotels is still "soon", so it is last.
+  // Row 1: what people come for. Holidays sits in row 2; Bus is still
+  // "soon", so it is last.
   { id: 'treks', label: 'Treks', route: '/experiences/trekking', emoji: '🏔️',
     light: ['#E8F7EE', '#CDEFD9'], dark: ['#123222', '#0B2016'] },
   // Things to do opens the "All categories" panel, as the old home card did;
@@ -48,8 +48,9 @@ const TILES: Tile[] = [
   { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
     icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
     light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
-  // The hotels page is still a "coming soon" page, so the tile says so.
-  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
+  // Bus tickets aren't on sale yet, so the tile says so and opens a page that
+  // points to cabs and rentals. (Hotels has its own big card above the grid.)
+  { id: 'bus', label: 'Bus', route: '/bus', emoji: '🚌', badge: 'SOON',
     light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
 ];
 
