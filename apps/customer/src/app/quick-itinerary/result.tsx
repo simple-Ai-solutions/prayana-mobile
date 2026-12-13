@@ -28,7 +28,7 @@ import { buildGuide, transportLabel, directionsHref, type Guide } from '../../li
 import { tripForecast, daysFromToday, ymd, type DayWeather } from '../../lib/tripPlan/weather';
 import { dropCoordinateOutliers } from '../../lib/tripPlan/coordinateOutliers';
 import {
-  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId,
+  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, savePlanToAccount,
   fillMissingDays, type PlanRequest, type LatLng,
 } from '../../lib/tripPlan/api';
 import {
@@ -199,7 +199,8 @@ export default function QuickPlanResult() {
     if (recentId) setRecentItinerarySlug(recentId, slug);
     if (params.key) updateHeldPlan(params.key, { slug });
     if (request) rememberPlan({ destination: request.destination, days: request.duration, slug });
-  }, [slug, recentId, params.key, request]);
+    if (!guest) savePlanToAccount(slug);
+  }, [slug, recentId, params.key, request, guest]);
 
   // The trip's start date, kept with the plan on the phone.
   useEffect(() => {

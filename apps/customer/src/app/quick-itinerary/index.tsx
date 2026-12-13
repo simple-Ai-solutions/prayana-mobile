@@ -20,7 +20,7 @@ import { isGuest } from '../../lib/guestSession';
 import { PlaceAutocompleteInput } from '../../components/common/PlaceAutocompleteInput';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
 import {
-  generatePlan, newProgressId, fetchSeasonHint, loadSeasonCalendar, fetchStructuredPlan, fetchPlaceImages,
+  generatePlan, newProgressId, fetchSeasonHint, loadSeasonCalendar, fetchStructuredPlan, fetchSavedPlans, fetchPlaceImages,
   type SeasonAdvice, type SeasonCalendar, type SeasonHint, type TransportMode,
 } from '../../lib/tripPlan/api';
 import {
@@ -124,15 +124,25 @@ export default function QuickPlanForm() {
     getLastFrom().then((f) => alive && f && setFrom((cur) => cur || f));
     loadSeasonCalendar().then((cal) => alive && setCalendar(cal));
     guestPlansUsed().then((n) => alive && setGuestUsed(n));
-    recentPlan().then((p) => {
-      if (!alive || !p) return;
+    // The newest plan from this phone, or from the account if one made on
+    // another device is newer (signed in only).
+    Promise.all([recentPlan(), guest ? Promise.resolve([]) : fetchSavedPlans()]).then(([local, saved]) => {
+      if (!alive) return;
+      const top = saved[0];
+      const fresh = top && Date.now() - top.savedAt < 7 * 24 * 3600 * 1000 && top.days > 0;
+      const p =
+        fresh && (!local || (top.savedAt > local.at && top.slug !== local.slug))
+          ? { destination: top.destination, days: top.days, slug: top.slug, at: top.savedAt }
+          : local;
+      if (!p) return;
       setRecent(p);
-      fetchPlaceImages([p.destination], p.destination).then((m) => alive && setRecentPhoto(m[p.destination] || null));
+      if (fresh && p.slug === top.slug && top.cover) setRecentPhoto(top.cover);
+      else fetchPlaceImages([p.destination], p.destination).then((m) => alive && setRecentPhoto(m[p.destination] || null));
     });
     return () => {
       alive = false;
     };
-  }, []);
+  }, [guest]);
 
   useEffect(() => {
     if (guest) return;

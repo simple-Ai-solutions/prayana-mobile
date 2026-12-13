@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { fonts, useTheme } from '@prayana/shared-ui';
 import { fetchProgress, type ProgressSnapshot } from '../../lib/tripPlan/api';
+import { dayOneFromPreview, type DayOnePreview } from '../../lib/tripPlan/preview';
 
 const STEPS = ['Reading your trip', 'Picking the best places', 'Planning each day', 'Adding food and tips', 'Finishing your guide'];
 
@@ -27,12 +28,16 @@ export function PlanLoader({ visible, progressId, destination, days, onCancel }:
 
   const [snap, setSnap] = useState<ProgressSnapshot | null>(null);
   const [elapsed, setElapsed] = useState(0);
+  const [dayOne, setDayOne] = useState<DayOnePreview | null>(null);
+  const [reading, setReading] = useState(false);
   const spin = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!visible) {
       setSnap(null);
       setElapsed(0);
+      setDayOne(null);
+      setReading(false);
       return;
     }
     const started = Date.now();
@@ -50,7 +55,9 @@ export function PlanLoader({ visible, progressId, destination, days, onCancel }:
     let alive = true;
     const poll = async () => {
       const s = await fetchProgress(progressId);
-      if (alive && s) setSnap(s);
+      if (!alive || !s) return;
+      setSnap(s);
+      if (s.preview) setDayOne((cur) => cur || dayOneFromPreview(s.preview));
     };
     poll();
     const t = setInterval(poll, 1200);
@@ -95,6 +102,23 @@ export function PlanLoader({ visible, progressId, destination, days, onCancel }:
           <View style={[s.bar, { backgroundColor: line }]}>
             <View style={[s.barFill, { width: `${pct}%`, backgroundColor: ink }]} />
           </View>
+
+          {dayOne && (
+            <View style={[s.dayOne, { borderColor: ink }]}>
+              <Text style={[s.daysHead, { color: muted }]}>DAY 1 IS READY</Text>
+              <Text style={[s.dayOneTitle, { color: ink }]}>{dayOne.title}</Text>
+              {!reading && dayOne.stops.length > 0 && (
+                <Text style={[s.dayOneStops, { color: muted }]} numberOfLines={3}>
+                  {dayOne.stops.join(' · ')}
+                </Text>
+              )}
+              {reading && <Text style={[s.dayOneText, { color: ink }]}>{dayOne.text}</Text>}
+              <Pressable onPress={() => setReading((r) => !r)} accessibilityRole="button" style={[s.dayOneBtn, { backgroundColor: ink }]}>
+                <Ionicons name={reading ? 'chevron-up' : 'book-outline'} size={15} color={bg} />
+                <Text style={[s.dayOneBtnText, { color: bg }]}>{reading ? 'Show less' : 'Read Day 1 now'}</Text>
+              </Pressable>
+            </View>
+          )}
 
           <View style={s.steps}>
             {STEPS.map((label, i) => {
@@ -157,5 +181,11 @@ const s = StyleSheet.create({
   dayRow: { flexDirection: 'row', gap: 10 },
   dayNum: { fontFamily: fonts.bold, fontSize: 14, width: 48 },
   dayTitle: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 19 },
+  dayOne: { marginTop: 22, borderWidth: 1.5, borderRadius: 16, padding: 14, gap: 6 },
+  dayOneTitle: { fontFamily: fonts.extrabold, fontSize: 18, lineHeight: 24 },
+  dayOneStops: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
+  dayOneText: { fontFamily: fonts.medium, fontSize: 14.5, lineHeight: 21 },
+  dayOneBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, borderRadius: 12, marginTop: 6 },
+  dayOneBtnText: { fontFamily: fonts.bold, fontSize: 14.5 },
   note: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 19, marginTop: 26, textAlign: 'center' },
 });

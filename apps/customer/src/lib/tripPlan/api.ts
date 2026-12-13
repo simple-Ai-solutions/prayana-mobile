@@ -122,6 +122,8 @@ export interface ProgressSnapshot {
   total: number;
   days: { day: number; title: string }[];
   done: boolean;
+  /** The plan up to the end of Day 1, once Day 2 has started (newer servers). */
+  preview?: string | null;
 }
 
 /** GET /itinerary/progress/:id — the day titles written so far, or null. */
@@ -130,7 +132,9 @@ export async function fetchProgress(id: string): Promise<ProgressSnapshot | null
     const res: any = await makeAPICall(`/itinerary/progress/${encodeURIComponent(id)}`, { timeout: 8000 });
     const d = res?.data;
     if (!d) return null;
-    return { total: Number(d.total) || 0, days: Array.isArray(d.days) ? d.days : [], done: !!d.done };
+    const snap: ProgressSnapshot = { total: Number(d.total) || 0, days: Array.isArray(d.days) ? d.days : [], done: !!d.done };
+    if (typeof d.preview === 'string' && d.preview) snap.preview = d.preview;
+    return snap;
   } catch {
     return null;
   }
@@ -263,6 +267,45 @@ export async function fillMissingDays(slug: string): Promise<FillResult> {
     // 404 = a server without this yet; 5xx = it broke. Neither message is for people.
     const plain = e?.status && (e.status === 404 || e.status >= 500) ? '' : e?.data?.message;
     return { ok: false, filled: [], message: friendlyMessage(plain, BUSY) };
+  }
+}
+
+export interface AccountPlan {
+  slug: string;
+  title: string;
+  destination: string;
+  days: number;
+  cover: string | null;
+  savedAt: number;
+}
+/** GET /itinerary/saved — the signed-in traveller's plans from any device, newest first. */
+export async function fetchSavedPlans(): Promise<AccountPlan[]> {
+  try {
+    const res: any = await makeAPICall('/itinerary/saved', { timeout: 8000 });
+    const list: any[] = Array.isArray(res?.data) ? res.data : [];
+    return list
+      .filter((p) => p && typeof p.slug === 'string' && p.slug && p.destination)
+      .map((p) => ({
+        slug: p.slug,
+        title: String(p.title || ''),
+        destination: String(p.destination),
+        days: Number(p.duration) || 0,
+        cover: typeof p.cover === 'string' && p.cover ? p.cover : null,
+        savedAt: Date.parse(p.savedAt) || 0,
+      }));
+  } catch {
+    return [];
+  }
+}
+const savedOnce = new Set<string>();
+/** POST /itinerary/saved — keep this plan with the account (once per session). */
+export async function savePlanToAccount(slug: string): Promise<void> {
+  if (!slug || savedOnce.has(slug)) return;
+  savedOnce.add(slug);
+  try {
+    await makeAPICall('/itinerary/saved', { method: 'POST', body: JSON.stringify({ slug }), timeout: 8000 });
+  } catch {
+    savedOnce.delete(slug); // try again next time it's opened
   }
 }
 

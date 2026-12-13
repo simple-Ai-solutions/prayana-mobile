@@ -267,3 +267,37 @@ test('fill missing days: filled numbers back; 404 and 500 become a plain message
   };
   assert.match((await fillMissingDays('goa-5')).message, /Isha is busy/);
 });
+
+import { dayOneFromPreview } from '../lib/tripPlan/preview';
+
+test('Day 1 preview: title, stops and plain text', () => {
+  const md = `# Goa Getaway\n\nIntro text.\n\n## Day 1: Beaches of the North\n\n### Morning (8:00 AM - 12:00 PM)\nStart early.\n\n**Must-see highlights:**\n- **Fort Aguada** - A 17th-century fort\n  Why: Sunrise views\n- Candolim Beach - Quiet sands\n\n> Best Time: Go before 9.\n\n---\n`;
+  const p = dayOneFromPreview(md)!;
+  assert.equal(p.title, 'Beaches of the North');
+  assert.deepEqual(p.stops, ['Fort Aguada', 'Candolim Beach']);
+  assert.match(p.text, /Morning/);
+  assert.match(p.text, /• Fort Aguada - A 17th-century fort/);
+  assert.doesNotMatch(p.text, /\*\*|Why:|Best Time/);
+  assert.equal(dayOneFromPreview('no days here'), null);
+  assert.equal(dayOneFromPreview(null), null);
+});
+
+import { fetchSavedPlans } from '../lib/tripPlan/api';
+
+test('account plans: clean rows only, empty on a server without the list', async () => {
+  (globalThis as any).__api = async () => ({
+    success: true,
+    data: [
+      { slug: 'goa-5', title: 'Goa', destination: 'Goa', duration: 5, cover: '', savedAt: '2026-12-13T10:00:00Z' },
+      { slug: '', destination: 'X' },
+      null,
+    ],
+  });
+  const list = await fetchSavedPlans();
+  assert.equal(list.length, 1);
+  assert.deepEqual(list[0], { slug: 'goa-5', title: 'Goa', destination: 'Goa', days: 5, cover: null, savedAt: Date.parse('2026-12-13T10:00:00Z') });
+  (globalThis as any).__api = async () => {
+    throw Object.assign(new Error('nope'), { status: 404 });
+  };
+  assert.deepEqual(await fetchSavedPlans(), []);
+});
