@@ -250,6 +250,8 @@ const BUSY = 'Isha is busy right now. Please try again in a few minutes.';
 export interface FillResult {
   ok: boolean;
   filled: number[];
+  /** The server is still writing (it answers after 20 s and carries on). */
+  pending?: boolean;
   message: string;
 }
 /** POST /itinerary/:slug/fill-missing-days — Isha writes the days a plan skipped (free). */
@@ -262,7 +264,9 @@ export async function fillMissingDays(slug: string): Promise<FillResult> {
     });
     const d = res?.data || res || {};
     const filled: number[] = Array.isArray(d.filled) ? d.filled.filter((n: unknown) => Number.isInteger(n)) : [];
-    return { ok: !!res?.success, filled, message: res?.success ? '' : friendlyMessage(res?.message, BUSY) };
+    const out: FillResult = { ok: !!res?.success, filled, message: res?.success ? '' : friendlyMessage(res?.message, BUSY) };
+    if (d.pending) out.pending = true;
+    return out;
   } catch (e: any) {
     // 404 = a server without this yet; 5xx = it broke. Neither message is for people.
     const plain = e?.status && (e.status === 404 || e.status >= 500) ? '' : e?.data?.message;
@@ -306,6 +310,17 @@ export async function savePlanToAccount(slug: string): Promise<void> {
     await makeAPICall('/itinerary/saved', { method: 'POST', body: JSON.stringify({ slug }), timeout: 15000 });
   } catch {
     savedOnce.delete(slug); // try again next time it's opened
+  }
+}
+
+/** DELETE /itinerary/saved/:slug — take a plan off the account's list. */
+export async function removeSavedPlan(slug: string): Promise<boolean> {
+  try {
+    const res: any = await makeAPICall(`/itinerary/saved/${encodeURIComponent(slug)}`, { method: 'DELETE', timeout: 15000 });
+    savedOnce.delete(slug);
+    return !!res?.success;
+  } catch {
+    return false;
   }
 }
 

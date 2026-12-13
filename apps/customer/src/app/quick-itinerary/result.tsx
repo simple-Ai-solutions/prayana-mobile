@@ -437,7 +437,19 @@ export default function QuickPlanResult() {
       setFilling(n);
       setFillMsg('');
       const res = await fillMissingDays(slug);
-      if (res.ok && res.filled.length) await refetchAfterRefine();
+      if (res.ok && res.pending) {
+        // Still writing on the server: look every 10 s (up to 2 min) and keep
+        // the card in its "Writing Day N…" state meanwhile.
+        for (let i = 0; i < 12; i++) {
+          await new Promise((r) => setTimeout(r, 10000));
+          const rec = await fetchPlanBySlug(slug);
+          const nums = new Set<number>((rec?.days || []).map((x: any) => Number(x.dayNumber)));
+          if (rec && nums.has(n)) {
+            await refetchAfterRefine();
+            break;
+          }
+        }
+      } else if (res.ok && res.filled.length) await refetchAfterRefine();
       else if (!res.ok) {
         setFillMsg(res.message || `Isha couldn’t add Day ${n} just now. Please try again.`);
         // A slow write can outlast the gateway (504) and still be saved:

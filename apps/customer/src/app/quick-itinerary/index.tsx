@@ -35,12 +35,7 @@ import {
 import { addRecentItinerary } from '../../utils/recentItineraries';
 import { Image as ExpoImage } from 'expo-image';
 import { sizedImageUrl } from '../../lib/imageUrl';
-
-/** "today", "yesterday", "3 days ago" — when the recent plan was made. */
-function madeWhen(at: number, now = Date.now()): string {
-  const d = Math.floor((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
-  return d <= 0 ? 'Made today' : d === 1 ? 'Made yesterday' : `Made ${d} days ago`;
-}
+import { madeWhen } from '../../lib/tripPlan/when';
 
 const COST = 5;
 
@@ -379,6 +374,19 @@ export default function QuickPlanForm() {
               <View style={[s.continueBtn, { backgroundColor: c.ink }]}>
                 <Text style={[s.continueBtnText, { color: c.onInk }]}>Open</Text>
               </View>
+            </Pressable>
+          )}
+
+          {!guest && !to && (
+            <Pressable
+              onPress={() => router.push('/quick-itinerary/plans' as any)}
+              hitSlop={6}
+              accessibilityRole="button"
+              style={s.allPlans}
+            >
+              <Ionicons name="albums-outline" size={15} color={c.ink} />
+              <Text style={[s.allPlansText, { color: c.ink }]}>Your plans</Text>
+              <Ionicons name="chevron-forward" size={14} color={c.muted} />
             </Pressable>
           )}
 
@@ -741,6 +749,8 @@ const s = StyleSheet.create({
   continueTitle: { fontFamily: fonts.bold, fontSize: 15, marginTop: 1 },
   continueSub: { fontFamily: fonts.medium, fontSize: 11.5, marginTop: 1 },
   continueBtn: { borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8 },
+  allPlans: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginTop: -6, marginBottom: 12, paddingVertical: 4 },
+  allPlansText: { fontFamily: fonts.bold, fontSize: 14 },
   continueBtnText: { fontFamily: fonts.bold, fontSize: 13 },
   routeCard: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 4 },
   routeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60 },
