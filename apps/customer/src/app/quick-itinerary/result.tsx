@@ -76,6 +76,7 @@ export default function QuickPlanResult() {
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [coords, setCoords] = useState<Record<string, LatLng>>({});
+  const [placePhoto, setPlacePhoto] = useState<string | null>(null);
   const [weather, setWeather] = useState<Record<number, DayWeather>>({});
   const [pickingDate, setPickingDate] = useState(false);
   const [filling, setFilling] = useState<number | null>(null);
@@ -135,6 +136,8 @@ export default function QuickPlanResult() {
           setMarkdown(saved.markdown);
           setRecord(saved.record);
           setCoords(saved.coords || {});
+          setPhotos(saved.photos || {});
+          if (saved.cover) setPlacePhoto(saved.cover);
           setSlug(params.slug);
           setRequest(saved.request || (saved.record ? requestFromRecord(saved.record) : null));
           setLoading(false);
@@ -172,6 +175,8 @@ export default function QuickPlanResult() {
         if (alive && saved && saved.markdown === it.markdown) {
           if (saved.record) setRecord(saved.record);
           setCoords(saved.coords || {});
+          setPhotos(saved.photos || {});
+          if (saved.cover) setPlacePhoto(saved.cover);
         }
         if (it.slug) {
           const rec = await fetchPlanBySlug(it.slug);
@@ -289,9 +294,9 @@ export default function QuickPlanResult() {
   // Keep the plan as shown on the phone — opens instantly and offline.
   useEffect(() => {
     if (!markdown || (!slug && !recentId)) return;
-    const t = setTimeout(() => savePlanOffline([slug, recentId], { markdown, record, coords, request }), 1500);
+    const t = setTimeout(() => savePlanOffline([slug, recentId], { markdown, record, coords, request, photos, cover: placePhoto }), 1500);
     return () => clearTimeout(t);
-  }, [markdown, record, coords, request, slug, recentId]);
+  }, [markdown, record, coords, request, slug, recentId, photos, placePhoto]);
 
   // Each day's forecast once there's a start date (16 days ahead at most).
   const dayPoints = useMemo(() => {
@@ -314,12 +319,11 @@ export default function QuickPlanResult() {
 
   // The cover is the place itself, not the first stop (on a road trip that's
   // somewhere on the way, or the start city).
-  const [placePhoto, setPlacePhoto] = useState<string | null>(null);
   const coverPlace = request?.destination || destination;
   useEffect(() => {
     if (!coverPlace) return;
     let alive = true;
-    fetchPlaceImages([coverPlace], coverPlace).then((m) => alive && setPlacePhoto(m[coverPlace] || null));
+    fetchPlaceImages([coverPlace], coverPlace).then((m) => alive && m[coverPlace] && setPlacePhoto(m[coverPlace]));
     return () => {
       alive = false;
     };

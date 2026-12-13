@@ -159,6 +159,9 @@ export interface OfflinePlan {
   record: any | null;
   coords: Record<string, { lat: number; lng: number }>;
   request: PlanRequest | null;
+  /** Stop photos and the cover found for it (the images stay in the phone's image cache). */
+  photos?: Record<string, string>;
+  cover?: string | null;
   at: number;
 }
 
