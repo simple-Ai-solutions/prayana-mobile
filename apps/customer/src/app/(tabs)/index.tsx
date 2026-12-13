@@ -418,7 +418,7 @@ export default function HomeScreen() {
         <HomeSearchBar still={reduceMotion} />
 
         {/* The two big doors: Holiday packages and Plan with AI. */}
-        <HomeHeroCards onPlan={() => setShowPlanChoice(true)} />
+        <HomeHeroCards />
         <CategoryGrid onOpenCategories={() => setCategoriesOpen(true)} />
 
         {/* Places as round photos, then an unfinished checkout as a banner. */}

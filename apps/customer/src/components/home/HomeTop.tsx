@@ -126,7 +126,23 @@ function SmallTile({ icon, title, sub, bg, fg, onPress }: {
   );
 }
 
-export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
+function IshaBtn({ icon, label, onPress, primary }: {
+  icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; primary?: boolean;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [s.ishaBtn, primary ? s.ishaBtnPrimary : null, pressed && { opacity: 0.8 }]}
+    >
+      <Ionicons name={icon} size={16} color={primary ? TEAL_INK : '#FFFFFF'} />
+      <Text style={[s.ishaBtnText, { color: primary ? TEAL_INK : '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export function HomeHeroCards() {
   const { isDarkMode } = useTheme();
   return (
     <View style={s.cards}>
@@ -149,31 +165,17 @@ export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
         />
       </View>
 
-      <PressableScale
-        onPress={onPlan}
-        scaleTo={0.97}
-        wrapperStyle={{ flex: 1 }}
-        style={[s.card, { borderWidth: isDarkMode ? 1 : 0, borderColor: 'rgba(255,255,255,0.08)' }]}
-        accessibilityRole="button"
-        accessibilityLabel="Plan with Isha, a day-by-day trip in a minute"
-      >
+      {/* Plan with Isha: three plain buttons, one per way to plan, so nothing
+          hides behind a tap on the card (2026-12-13, option A). */}
+      <View style={[s.card, { borderWidth: isDarkMode ? 1 : 0, borderColor: 'rgba(255,255,255,0.08)' }]}>
         <LinearGradient colors={['#2C6A60', TEAL_INK, '#0E2724']} locations={[0, 0.55, 1]} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={StyleSheet.absoluteFill} />
         <View style={s.glow} />
         <Image source={{ uri: ISHA_HERO }} style={s.isha} contentFit="contain" transition={200} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-        <View style={s.planText}>
-          <Text style={s.cardTitle}>Plan with Isha</Text>
-          <Text style={s.cardSub}>Day-by-day trip in a minute</Text>
-        </View>
-        <Pressable
-          onPress={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any)}
-          style={({ pressed }) => [s.ask, pressed && { opacity: 0.85 }]}
-          accessibilityRole="button"
-          accessibilityLabel="Ask Isha anything"
-        >
-          <Text style={s.askText} numberOfLines={1}>Ask anything</Text>
-          <Ionicons name="arrow-forward" size={17} color="#FFFFFF" style={{ marginRight: 8 }} />
-        </Pressable>
-      </PressableScale>
+        <Text style={s.cardTitle} numberOfLines={1} accessibilityRole="header">Plan with Isha</Text>
+        <IshaBtn primary icon="flash" label="1-min trip plan" onPress={() => router.push('/quick-itinerary' as any)} />
+        <IshaBtn icon="people-outline" label="Plan with friends" onPress={() => router.push('/trip/setup' as any)} />
+        <IshaBtn icon="chatbubble-ellipses-outline" label="Ask Isha anything" onPress={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any)} />
+      </View>
     </View>
   );
 }
@@ -194,7 +196,7 @@ const s = StyleSheet.create({
   helloText: { fontSize: 27, lineHeight: 34, fontFamily: fonts.extrabold, letterSpacing: -0.5 },
 
   cards: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingTop: 6 },
-  card: { height: 234, borderRadius: 24, overflow: 'hidden', padding: 16, ...SHADOW },
+  card: { flex: 1, height: 234, borderRadius: 24, overflow: 'hidden', padding: 12, justifyContent: 'flex-end', gap: 6, ...SHADOW },
   leftCol: { flex: 1, gap: 10 },
   tile: { height: 112, borderRadius: 22, padding: 12, paddingLeft: 14, justifyContent: 'space-between', overflow: 'hidden' },
   tileIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
@@ -202,14 +204,12 @@ const s = StyleSheet.create({
   tileTitle: { fontSize: 17, lineHeight: 21, fontFamily: fonts.extrabold },
   tileSub: { fontSize: 12, lineHeight: 16, fontFamily: fonts.medium, marginTop: 1 },
   glow: { position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(111,211,193,0.16)' },
-  isha: { position: 'absolute', right: -6, top: 0, width: 118, height: 118 },
-  planText: { position: 'absolute', left: 14, right: 12, bottom: 64 },
-  cardTitle: { color: '#FFFFFF', fontSize: 19, lineHeight: 23, fontFamily: fonts.extrabold },
-  cardSub: { color: 'rgba(255,255,255,0.78)', fontSize: 12.5, lineHeight: 17, fontFamily: fonts.medium, marginTop: 4 },
-  ask: {
-    position: 'absolute', left: 12, right: 12, bottom: 12, height: 42, borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
-    flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 5,
+  isha: { position: 'absolute', right: -4, top: -2, width: 62, height: 62 },
+  cardTitle: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontFamily: fonts.extrabold, marginBottom: 2 },
+  ishaBtn: {
+    height: 40, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 9,
+    backgroundColor: 'rgba(255,255,255,0.14)',
   },
-  askText: { flex: 1, color: 'rgba(255,255,255,0.88)', fontSize: 13, fontFamily: fonts.medium },
+  ishaBtnPrimary: { backgroundColor: '#FFFFFF' },
+  ishaBtnText: { flex: 1, fontSize: 13, fontFamily: fonts.bold },
 });
