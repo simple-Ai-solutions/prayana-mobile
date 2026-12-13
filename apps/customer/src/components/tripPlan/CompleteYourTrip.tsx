@@ -1,12 +1,11 @@
-// Book the trip from its plan: our holiday packages and things to do for the
-// place (real listings and the prices they list at), a cab, and an eSIM when
-// it's abroad. The website's CompleteYourTrip.
+// More for the place under the plan: our holiday packages and things to do
+// (real listings and the prices they list at). The cab, tickets and eSIM
+// buttons sit at the top of the plan. The website's CompleteYourTrip.
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, Pressable, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
 import { holidayPackagesAPI, activityMarketplaceAPI } from '@prayana/shared-services';
 import { packageItems, activityItems, type BookItem } from '../../lib/bookSearch';
@@ -14,7 +13,7 @@ import type { PlanColors } from './colors';
 
 const rupees = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
 
-export function CompleteYourTrip({ c, destination, countryCode }: { c: PlanColors; destination: string; countryCode: string | null }) {
+export function CompleteYourTrip({ c, destination }: { c: PlanColors; destination: string; countryCode?: string | null; cabHref?: any }) {
   const [packages, setPackages] = useState<BookItem[]>([]);
   const [things, setThings] = useState<BookItem[]>([]);
   const place = destination.split(',')[0].trim();
@@ -35,7 +34,6 @@ export function CompleteYourTrip({ c, destination, countryCode }: { c: PlanColor
     };
   }, [place]);
 
-  const abroad = !!countryCode && countryCode !== 'IN';
 
   const Rail = ({ title, items, seeAll }: { title: string; items: BookItem[]; seeAll: () => void }) =>
     items.length ? (
@@ -63,30 +61,12 @@ export function CompleteYourTrip({ c, destination, countryCode }: { c: PlanColor
 
   return (
     <View style={s.wrap}>
-      <Text style={[s.h2, { color: c.ink }]}>Book this trip</Text>
-      <Text style={[s.lede, { color: c.muted }]}>Packages, tickets and rides for {place} on Prayana.</Text>
-
-      <View style={s.quickRow}>
-        <Pressable onPress={() => router.push({ pathname: '/packages', params: { q: place } } as any)} accessibilityRole="button" style={[s.quick, { borderColor: c.line }]}>
-          <Ionicons name="gift-outline" size={20} color={c.ink} />
-          <Text style={[s.quickText, { color: c.ink }]}>Holidays</Text>
-        </Pressable>
-        <Pressable onPress={() => router.push({ pathname: '/global-experiences', params: { q: place } } as any)} accessibilityRole="button" style={[s.quick, { borderColor: c.line }]}>
-          <Ionicons name="ticket-outline" size={20} color={c.ink} />
-          <Text style={[s.quickText, { color: c.ink }]}>Things to do</Text>
-        </Pressable>
-        {abroad ? (
-          <Pressable onPress={() => router.push(`/esim/${countryCode}` as any)} accessibilityRole="button" style={[s.quick, { borderColor: c.line }]}>
-            <Ionicons name="cellular-outline" size={20} color={c.ink} />
-            <Text style={[s.quickText, { color: c.ink }]}>eSIM</Text>
-          </Pressable>
-        ) : (
-          <Pressable onPress={() => router.push('/outstation-cabs' as any)} accessibilityRole="button" style={[s.quick, { borderColor: c.line }]}>
-            <Ionicons name="car-outline" size={20} color={c.ink} />
-            <Text style={[s.quickText, { color: c.ink }]}>Cabs</Text>
-          </Pressable>
-        )}
-      </View>
+      {(packages.length > 0 || things.length > 0) && (
+        <>
+          <Text style={[s.h2, { color: c.ink }]}>More for {place}</Text>
+          <Text style={[s.lede, { color: c.muted }]}>Holiday packages and things to do on Prayana.</Text>
+        </>
+      )}
 
       <Rail title={`Holiday packages`} items={packages} seeAll={() => router.push({ pathname: '/packages', params: { q: place } } as any)} />
       <Rail title={`Things to do`} items={things} seeAll={() => router.push({ pathname: '/global-experiences', params: { q: place } } as any)} />
@@ -97,17 +77,17 @@ export function CompleteYourTrip({ c, destination, countryCode }: { c: PlanColor
 const s = StyleSheet.create({
   wrap: { marginTop: 32 },
   h2: { fontFamily: fonts.extrabold, fontSize: 20 },
-  lede: { fontFamily: fonts.medium, fontSize: 13.5, marginTop: 4 },
+  lede: { fontFamily: fonts.medium, fontSize: 14, marginTop: 4 },
   quickRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
   quick: { flex: 1, height: 70, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 5 },
-  quickText: { fontFamily: fonts.semibold, fontSize: 12.5 },
+  quickText: { fontFamily: fonts.semibold, fontSize: 13.5 },
   railHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 10 },
   railTitle: { fontFamily: fonts.bold, fontSize: 15.5 },
   seeAll: { fontFamily: fonts.semibold, fontSize: 13 },
   card: { width: 200, borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   img: { width: '100%', height: 110 },
   cardBody: { padding: 10, gap: 3 },
-  cardTitle: { fontFamily: fonts.bold, fontSize: 13.5, lineHeight: 18 },
+  cardTitle: { fontFamily: fonts.bold, fontSize: 14.5, lineHeight: 19 },
   cardSub: { fontFamily: fonts.medium, fontSize: 12 },
   price: { fontFamily: fonts.extrabold, fontSize: 14, marginTop: 2 },
 });

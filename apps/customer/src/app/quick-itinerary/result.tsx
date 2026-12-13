@@ -5,7 +5,9 @@
 // a saved plan by its link (slug) or one from the phone's history (recentId).
 // The website's /itinerary/[slug] guide, in black and white.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Pressable, Share, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, Share, ActivityIndicator, Alert, Linking } from 'react-native';
+import DateTimePicker from '@react-native-community/datetimepicker';
+import * as WebBrowser from 'expo-web-browser';
 import { Image } from 'expo-image';
 import { sizedImageUrl } from '../../lib/imageUrl';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -22,12 +24,16 @@ import { BeforeYouGo } from '../../components/tripPlan/BeforeYouGo';
 import { CompleteYourTrip } from '../../components/tripPlan/CompleteYourTrip';
 import { RefineBox } from '../../components/tripPlan/RefineBox';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
-import { buildGuide, transportLabel, type Guide } from '../../lib/tripPlan/guide';
+import { buildGuide, transportLabel, directionsHref, type Guide } from '../../lib/tripPlan/guide';
+import { tripForecast, daysFromToday, ymd, type DayWeather } from '../../lib/tripPlan/weather';
 import { dropCoordinateOutliers } from '../../lib/tripPlan/coordinateOutliers';
 import {
-  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, type PlanRequest, type LatLng,
+  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, refinePlan, type PlanRequest, type LatLng,
 } from '../../lib/tripPlan/api';
-import { heldPlan, updateHeldPlan, pendingStructured, requestFor, rememberPlan, saveRequestFor } from '../../lib/tripPlan/store';
+import {
+  heldPlan, updateHeldPlan, pendingStructured, requestFor, rememberPlan, saveRequestFor,
+  getTripStart, setTripStart, savePlanOffline, offlinePlan,
+} from '../../lib/tripPlan/store';
 import { getRecentItineraries, addRecentItinerary, setRecentItinerarySlug } from '../../utils/recentItineraries';
 import { downloadItineraryPdf } from '../../utils/itineraryPdf';
 
@@ -69,11 +75,20 @@ export default function QuickPlanResult() {
   const [error, setError] = useState('');
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [startDate, setStartDate] = useState<Date | null>(null);
+  const [coords, setCoords] = useState<Record<string, LatLng>>({});
+  const [weather, setWeather] = useState<Record<number, DayWeather>>({});
+  const [pickingDate, setPickingDate] = useState(false);
+  const [filling, setFilling] = useState<number | null>(null);
+  const [fillMsg, setFillMsg] = useState('');
   const [regen, setRegen] = useState<{ pid: string; ctrl: AbortController } | null>(null);
   const [regenMsg, setRegenMsg] = useState('');
 
   const scrollRef = useRef<ScrollView>(null);
-  const dayY = useRef<Record<number, number>>({});
+  // A day's top in the days list: its wrapper's place plus the day's place
+  // inside it (a "Day N is missing" card can sit above it in the wrapper).
+  const wrapY = useRef<Record<number, number>>({});
+  const innerY = useRef<Record<number, number>>({});
+  const dayTop = (n: number) => (wrapY.current[n] == null ? undefined : wrapY.current[n] + (innerY.current[n] || 0));
   const daysTop = useRef(0);
   const [activeDay, setActiveDay] = useState(1);
 
@@ -112,10 +127,22 @@ export default function QuickPlanResult() {
         return;
       }
       if (params.slug) {
+        // The copy on the phone opens at once (and with no signal); the
+        // server's copy replaces it when it arrives.
+        const saved = await offlinePlan([params.slug]);
+        if (!alive) return;
+        if (saved) {
+          setMarkdown(saved.markdown);
+          setRecord(saved.record);
+          setCoords(saved.coords || {});
+          setSlug(params.slug);
+          setRequest(saved.request || (saved.record ? requestFromRecord(saved.record) : null));
+          setLoading(false);
+        }
         const rec = await fetchPlanBySlug(params.slug);
         if (!alive) return;
         if (!rec?.markdown) {
-          setError('Couldn’t open this plan. Check your internet and try again.');
+          if (!saved) setError('Couldn’t open this plan. Check your internet and try again.');
           setLoading(false);
           return;
         }
@@ -141,6 +168,11 @@ export default function QuickPlanResult() {
         const req = (await requestFor(it.id)) || requestFromRecord(it);
         setRequest(req);
         setLoading(false);
+        const saved = await offlinePlan([it.slug, it.id]);
+        if (alive && saved && saved.markdown === it.markdown) {
+          if (saved.record) setRecord(saved.record);
+          setCoords(saved.coords || {});
+        }
         if (it.slug) {
           const rec = await fetchPlanBySlug(it.slug);
           if (alive && rec) setRecord(rec);
@@ -163,6 +195,26 @@ export default function QuickPlanResult() {
     if (request) rememberPlan({ destination: request.destination, days: request.duration, slug });
   }, [slug, recentId, params.key, request]);
 
+  // The trip's start date, kept with the plan on the phone.
+  useEffect(() => {
+    let alive = true;
+    getTripStart([slug, recentId]).then((iso) => {
+      if (!alive || !iso) return;
+      const [y, m, d] = iso.split('-').map(Number);
+      setStartDate((cur) => cur || new Date(y, m - 1, d));
+    });
+    return () => {
+      alive = false;
+    };
+  }, [slug, recentId]);
+  const pickStart = useCallback(
+    (d: Date | null) => {
+      setStartDate(d);
+      setTripStart([slug, recentId], d ? ymd(d) : null);
+    },
+    [slug, recentId],
+  );
+
   const guide: Guide | null = useMemo(() => (markdown ? buildGuide(markdown, record) : null), [markdown, record]);
   const destination = guide?.meta.destination || request?.destination || '';
   const title = guide?.meta.title || `${request?.duration || ''}-day ${destination} trip`;
@@ -184,7 +236,6 @@ export default function QuickPlanResult() {
   // Map pins straight away: the structured plan (with coordinates) can take a
   // minute or more, so look the stops up by name as soon as the text is here —
   // the website does the same. Signed-in only (guests get Day 1's map later).
-  const [coords, setCoords] = useState<Record<string, LatLng>>({});
   const missingCoords = useMemo(
     () => (guide ? guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.coordinates).map((p) => p.name) : []),
     [guide],
@@ -220,7 +271,13 @@ export default function QuickPlanResult() {
       const stops = slots.flatMap((sl) => sl.places);
       // A stop placed at a far-off namesake would zoom the map out to the
       // whole country — drop it from the map, as the website does.
-      const route = (dropCoordinateOutliers(stops) as typeof stops).map((p) => ({
+      // Positions looked up by name are checked harder: one far from the
+      // day's other stops is a namesake elsewhere, not the stop.
+      const recordStops = stops.filter((p) => !coords[p.name] || p.coordinates !== coords[p.name]);
+      const looked = stops.filter((p) => !recordStops.includes(p));
+      const kept = [...recordStops, ...(dropCoordinateOutliers(looked.length >= 3 ? looked : stops, { thresholdKm: 100 }) as typeof stops).filter((p) => looked.includes(p))];
+      const plotted = stops.filter((p) => kept.includes(p));
+      const route = (dropCoordinateOutliers(plotted) as typeof stops).map((p) => ({
         name: p.name,
         lat: Number(p.coordinates!.lat),
         lng: Number(p.coordinates!.lng),
@@ -228,6 +285,32 @@ export default function QuickPlanResult() {
       return { ...d, slots, route, image: stops.find((p) => p.image)?.image || null };
     });
   }, [guide, photos, coords]);
+
+  // Keep the plan as shown on the phone — opens instantly and offline.
+  useEffect(() => {
+    if (!markdown || (!slug && !recentId)) return;
+    const t = setTimeout(() => savePlanOffline([slug, recentId], { markdown, record, coords, request }), 1500);
+    return () => clearTimeout(t);
+  }, [markdown, record, coords, request, slug, recentId]);
+
+  // Each day's forecast once there's a start date (16 days ahead at most).
+  const dayPoints = useMemo(() => {
+    const out: Record<number, { lat: number; lng: number } | undefined> = {};
+    days.forEach((d) => (out[d.dayNumber] = d.route[0] ? { lat: d.route[0].lat, lng: d.route[0].lng } : undefined));
+    return out;
+  }, [days]);
+  const pointsKey = JSON.stringify(dayPoints);
+  useEffect(() => {
+    if (!startDate || !destination || !days.length) {
+      setWeather({});
+      return;
+    }
+    let alive = true;
+    tripForecast(destination, startDate, days.map((d) => d.dayNumber), dayPoints).then((w) => alive && setWeather(w));
+    return () => {
+      alive = false;
+    };
+  }, [startDate, destination, pointsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The cover is the place itself, not the first stop (on a road trip that's
   // somewhere on the way, or the start city).
@@ -340,8 +423,25 @@ export default function QuickPlanResult() {
     }
   }, [slug, recentId, title, destination, request]);
 
+  // Isha now and then skips a day: ask her to write just that one (free).
+  const fillDay = useCallback(
+    async (n: number) => {
+      if (!slug || filling) return;
+      setFilling(n);
+      setFillMsg('');
+      const res = await refinePlan(
+        slug,
+        `Day ${n} is missing from this plan. Add a full Day ${n} (morning, afternoon and evening) that fits between the days before and after it. Keep every other day exactly as it is.`,
+      );
+      if (res.ok && !res.noChanges) await refetchAfterRefine();
+      else setFillMsg(res.summary || `Isha couldn’t add Day ${n} just now. Please try again.`);
+      setFilling(null);
+    },
+    [slug, filling, refetchAfterRefine],
+  );
+
   const jumpTo = (n: number) => {
-    const y = dayY.current[n];
+    const y = dayTop(n);
     if (y == null) return;
     setActiveDay(n);
     scrollRef.current?.scrollTo({ y: Math.max(0, daysTop.current + y - 64), animated: true });
@@ -349,7 +449,7 @@ export default function QuickPlanResult() {
   const onScroll = (y: number) => {
     let cur = 1;
     for (const d of shownDays) {
-      const top = dayY.current[d.dayNumber];
+      const top = dayTop(d.dayNumber);
       if (top != null && daysTop.current + top - 90 <= y) cur = d.dayNumber;
     }
     if (cur !== activeDay) setActiveDay(cur);
@@ -398,6 +498,49 @@ export default function QuickPlanResult() {
     { icon: 'navigate-outline' as const, label: 'Getting there', value: guide.meta.transport || transportLabel(request?.transportMode) },
   ].filter((f) => f.value);
 
+  // Where the trip stands against today, once it has a start date.
+  const offset = startDate ? daysFromToday(startDate) : null; // days until it starts
+  const todayDay = offset != null && offset <= 0 && -offset < tripDays ? 1 - offset : null;
+  const endDate = startDate ? new Date(startDate.getFullYear(), startDate.getMonth(), startDate.getDate() + tripDays - 1) : null;
+  const rangeLabel = (a: Date, b: Date | null) => {
+    const md = (d: Date, month = true) => d.toLocaleDateString('en-IN', month ? { day: 'numeric', month: 'short' } : { day: 'numeric' });
+    if (!b) return a.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+    return a.getMonth() === b.getMonth() ? `${md(a, false)} – ${md(b)}` : `${md(a)} – ${md(b)}`;
+  };
+  const shortDate = (d: Date) => d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  const dateNote =
+    offset == null ? 'See dates and weather for each day'
+    : todayDay ? `You’re on Day ${todayDay} today`
+    : offset > 0 ? (offset === 1 ? 'Starts tomorrow' : `Starts in ${offset} days`)
+    : 'This trip is over — pick new dates to go again';
+  const today = todayDay ? days.find((d) => d.dayNumber === todayDay) || null : null;
+  const todayFirst = today?.slots.flatMap((x) => x.places)[0] || null;
+  const openUrl = (url: string) => WebBrowser.openBrowserAsync(url).catch(() => Linking.openURL(url));
+
+  // Book from the plan: a cab on the route (dates filled in), tickets, packages.
+  const fromCity = guide.meta.from || request?.startingPoint || '';
+  const abroad = !!countryCode && countryCode !== 'IN';
+  const cabHref = {
+    pathname: '/outstation-cabs',
+    params: {
+      from: fromCity,
+      to: destination,
+      ...(startDate ? { date: ymd(startDate) } : {}),
+      ...(endDate && tripDays > 1 ? { returnDate: ymd(endDate) } : {}),
+    },
+  };
+  const place = destination.split(',')[0].trim();
+  const book = [
+    ...(!abroad && fromCity ? [{ key: 'cab', icon: 'car-outline' as const, label: 'Cab', sub: fromCity.split(',')[0], go: () => router.push(cabHref as any) }] : []),
+    ...(abroad && countryCode ? [{ key: 'esim', icon: 'cellular-outline' as const, label: 'eSIM', sub: 'Data abroad', go: () => router.push(`/esim/${countryCode}` as any) }] : []),
+    { key: 'do', icon: 'ticket-outline' as const, label: 'Tickets', sub: 'Things to do', go: () => router.push({ pathname: '/global-experiences', params: { q: place } } as any) },
+    { key: 'pkg', icon: 'gift-outline' as const, label: 'Packages', sub: 'Holidays', go: () => router.push({ pathname: '/packages', params: { q: place } } as any) },
+  ];
+
+  // Day numbers in order, with any Isha skipped (signed-in only — guests see Day 1).
+  const lastDay = Math.max(tripDays, ...days.map((d) => d.dayNumber));
+  const missing = guest ? [] : Array.from({ length: lastDay }, (_, i) => i + 1).filter((n) => !days.some((d) => d.dayNumber === n));
+
   return (
     <View style={[s.root, { backgroundColor: c.bg }]}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -432,13 +575,70 @@ export default function QuickPlanResult() {
                 {tripDays}-DAY TRIP{guide.meta.from ? ` · FROM ${guide.meta.from.toUpperCase()}` : ''}
               </Text>
             </View>
-            <Text style={s.coverTitle} numberOfLines={2}>{title}</Text>
+            <Text style={s.coverTitle} numberOfLines={3}>{title}</Text>
             {!!guide.meta.tagline && <Text style={s.coverTag} numberOfLines={2}>{guide.meta.tagline}</Text>}
           </View>
         </View>
 
-        {/* 1 — facts + actions */}
+        {/* 1 — dates, today, facts, actions, book */}
         <View style={s.pad}>
+          {/* start date: dates on the days, weather, today */}
+          <Pressable
+            onPress={() => setPickingDate(true)}
+            accessibilityRole="button"
+            accessibilityLabel={startDate ? `Trip dates ${shortDate(startDate)} to ${endDate ? shortDate(endDate) : ''}. Change` : 'Add your start date'}
+            style={[s.dateCard, { borderColor: c.line, backgroundColor: c.card }]}
+          >
+            <View style={[s.dateIcon, { backgroundColor: c.soft }]}>
+              <Ionicons name="calendar" size={18} color={c.ink} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[s.dateTitle, { color: c.ink }]} numberOfLines={1}>
+                {startDate ? rangeLabel(startDate, endDate && tripDays > 1 ? endDate : null) : 'When do you go?'}
+              </Text>
+              <Text style={[s.dateSub, { color: c.muted }]} numberOfLines={2}>{dateNote}</Text>
+            </View>
+            <View style={[s.dateBtn, startDate ? { borderColor: c.line, borderWidth: 1 } : { backgroundColor: c.ink }]}>
+              <Text style={[s.dateBtnText, { color: startDate ? c.ink : c.onInk }]}>{startDate ? 'Change' : 'Add date'}</Text>
+            </View>
+          </Pressable>
+          {pickingDate && (
+            <DateTimePicker
+              value={startDate || new Date()}
+              mode="date"
+              minimumDate={new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - tripDays + 1)}
+              onChange={(e: any, d?: Date) => {
+                setPickingDate(false);
+                if (e?.type === 'set' && d) pickStart(new Date(d.getFullYear(), d.getMonth(), d.getDate()));
+              }}
+            />
+          )}
+
+          {/* on the trip: today's day first */}
+          {today && (
+            <View style={[s.todayCard, { backgroundColor: c.ink }]}>
+              <Text style={[s.todayKicker, { color: c.onInk }]}>TODAY · DAY {today.dayNumber}</Text>
+              <Text style={[s.todayTitle, { color: c.onInk }]} numberOfLines={2}>{today.title}</Text>
+              {weather[today.dayNumber] && (
+                <Text style={[s.todaySub, { color: c.onInk }]}>
+                  {weather[today.dayNumber].label} · {weather[today.dayNumber].hi}° / {weather[today.dayNumber].lo}°
+                  {weather[today.dayNumber].rain != null && weather[today.dayNumber].rain! >= 40 ? ` · ${weather[today.dayNumber].rain}% rain` : ''}
+                </Text>
+              )}
+              <View style={s.todayRow}>
+                <Pressable onPress={() => jumpTo(today.dayNumber)} accessibilityRole="button" style={[s.todayBtn, { backgroundColor: c.onInk }]}>
+                  <Text style={[s.todayBtnText, { color: c.ink }]}>Today’s plan</Text>
+                </Pressable>
+                {todayFirst && (
+                  <Pressable onPress={() => openUrl(directionsHref(todayFirst, destination))} accessibilityRole="link" style={[s.todayBtn, { borderColor: c.onInk, borderWidth: 1 }]}>
+                    <Ionicons name="navigate" size={14} color={c.onInk} />
+                    <Text style={[s.todayBtnText, { color: c.onInk }]} numberOfLines={1}>First stop</Text>
+                  </Pressable>
+                )}
+              </View>
+            </View>
+          )}
+
           <View style={s.factGrid}>
             {facts.map((f) => (
               <View key={f.label} style={[s.fact, { borderColor: c.line, backgroundColor: c.card }]}>
@@ -464,6 +664,18 @@ export default function QuickPlanResult() {
               <Text style={[s.actionText, { color: c.ink }]}>New trip</Text>
             </Pressable>
           </View>
+          {/* book the trip, right here */}
+          <Text style={[s.bookHead, { color: c.ink }]}>Book this trip</Text>
+          <View style={s.bookRow}>
+            {book.map((b) => (
+              <Pressable key={b.key} onPress={b.go} accessibilityRole="button" accessibilityLabel={`${b.label}: ${b.sub}`} style={[s.bookTile, { borderColor: c.line, backgroundColor: c.card }]}>
+                <Ionicons name={b.icon} size={20} color={c.ink} />
+                <Text style={[s.bookLabel, { color: c.ink }]}>{b.label}</Text>
+                <Text style={[s.bookSub, { color: c.muted }]} numberOfLines={1}>{b.sub}</Text>
+              </Pressable>
+            ))}
+          </View>
+
           {recordLoading && (
             <View style={s.loadingLine}>
               <ActivityIndicator size="small" color={c.faint} />
@@ -497,18 +709,32 @@ export default function QuickPlanResult() {
 
         {/* 3 — the days */}
         <View style={s.pad} onLayout={(e) => (daysTop.current = e.nativeEvent.layout.y)}>
-          {shownDays.map((d) => (
-            <View key={d.dayNumber} onLayout={(e) => (dayY.current[d.dayNumber] = e.nativeEvent.layout.y)}>
-              <DaySection
-                day={d}
-                place={destination}
-                weekday={dateFor(d.dayNumber)?.getDay() ?? null}
-                dateLabel={dateFor(d.dayNumber)?.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) || null}
-                c={c}
-                onOpenPlace={openPlace}
-              />
+          {shownDays.map((d, i) => (
+            <View key={d.dayNumber} onLayout={(e) => (wrapY.current[d.dayNumber] = e.nativeEvent.layout.y)}>
+              {missing
+                .filter((n) => n > (shownDays[i - 1]?.dayNumber || 0) && n < d.dayNumber)
+                .map((n) => (
+                  <MissingDay key={`m${n}`} n={n} c={c} canFill={!!slug} busy={filling === n} msg={filling == null ? fillMsg : ''} onFill={() => fillDay(n)} onRegenerate={regenerate} />
+                ))}
+              <View onLayout={(e) => (innerY.current[d.dayNumber] = e.nativeEvent.layout.y)}>
+                <DaySection
+                  day={d}
+                  place={destination}
+                  weekday={dateFor(d.dayNumber)?.getDay() ?? null}
+                  dateLabel={dateFor(d.dayNumber)?.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) || null}
+                  weather={weather[d.dayNumber] || null}
+                  isToday={todayDay === d.dayNumber}
+                  c={c}
+                  onOpenPlace={openPlace}
+                />
+              </View>
             </View>
           ))}
+          {missing
+            .filter((n) => n > (shownDays[shownDays.length - 1]?.dayNumber || 0))
+            .map((n) => (
+              <MissingDay key={`m${n}`} n={n} c={c} canFill={!!slug} busy={filling === n} msg={filling == null ? fillMsg : ''} onFill={() => fillDay(n)} onRegenerate={regenerate} />
+            ))}
 
           {guest && days.length > 1 && (
             <View style={[s.gate, { borderColor: c.ink }]}>
@@ -539,9 +765,9 @@ export default function QuickPlanResult() {
                 </View>
               </View>
 
-              <CompleteYourTrip c={c} destination={destination} countryCode={countryCode} />
+              <CompleteYourTrip c={c} destination={destination} countryCode={countryCode} cabHref={fromCity ? cabHref : undefined} />
 
-              <BeforeYouGo c={c} destination={destination} days={days} record={record} startDate={startDate} onPickDate={setStartDate} />
+              <BeforeYouGo c={c} destination={destination} days={days} record={record} startDate={startDate} onPickDate={pickStart} />
 
               {guide.tips.length > 0 && <Tips c={c} sections={guide.tips} />}
 
@@ -578,6 +804,26 @@ export default function QuickPlanResult() {
         days={request?.duration || days.length}
         onCancel={() => regen?.ctrl.abort()}
       />
+    </View>
+  );
+}
+
+function MissingDay({
+  n, c, canFill, busy, msg, onFill, onRegenerate,
+}: {
+  n: number; c: ReturnType<typeof usePlanColors>; canFill: boolean; busy: boolean; msg: string; onFill: () => void; onRegenerate: () => void;
+}) {
+  return (
+    <View style={[s.missing, { borderColor: c.line }]}>
+      <Text style={[s.missingTitle, { color: c.ink }]}>Day {n} is missing</Text>
+      <Text style={[s.missingSub, { color: c.muted }]}>
+        {canFill ? `Isha skipped this day. She can write Day ${n} for you — free, the other days stay as they are.` : `Isha skipped this day. Regenerate for a plan with every day.`}
+      </Text>
+      <Pressable onPress={canFill ? onFill : onRegenerate} disabled={busy} accessibilityRole="button" style={[s.missingBtn, { backgroundColor: c.ink, opacity: busy ? 0.6 : 1 }]}>
+        {busy ? <ActivityIndicator size="small" color={c.onInk} /> : <Ionicons name={canFill ? 'add' : 'refresh'} size={16} color={c.onInk} />}
+        <Text style={[s.missingBtnText, { color: c.onInk }]}>{busy ? `Writing Day ${n}…` : canFill ? `Add Day ${n}` : 'Regenerate'}</Text>
+      </Pressable>
+      {!!msg && <Text style={[s.missingSub, { color: c.bad, marginTop: 8 }]}>{msg}</Text>}
     </View>
   );
 }
@@ -622,27 +868,50 @@ const s = StyleSheet.create({
   errTitle: { fontFamily: fonts.bold, fontSize: 16, textAlign: 'center', lineHeight: 22 },
   cover: { height: 270, justifyContent: 'space-between' },
   coverBar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 },
-  glass: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  glass: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
   coverText: { paddingHorizontal: 16, paddingBottom: 16 },
   sticker: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3, marginBottom: 8 },
-  stickerText: { fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 0.6, color: '#111111' },
-  coverTitle: { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 25, color: '#FFFFFF', letterSpacing: -0.3 },
-  coverTag: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, color: 'rgba(255,255,255,0.85)', marginTop: 4 },
+  stickerText: { fontFamily: fonts.extrabold, fontSize: 11, letterSpacing: 0.6, color: '#111111' },
+  coverTitle: { fontFamily: fonts.extrabold, fontSize: 23, lineHeight: 28, color: '#FFFFFF', letterSpacing: -0.3 },
+  coverTag: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: 'rgba(255,255,255,0.88)', marginTop: 4 },
   pad: { paddingHorizontal: 16 },
-  factGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 },
-  fact: { width: '48.5%', flexGrow: 1, borderWidth: 1, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 8, gap: 2 },
+  factGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  fact: { width: '48.5%', flexGrow: 1, borderWidth: 1, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, gap: 3 },
   factHead: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  factLabel: { fontFamily: fonts.semibold, fontSize: 11 },
-  factValue: { fontFamily: fonts.bold, fontSize: 12.5, lineHeight: 16 },
-  actionRow: { flexDirection: 'row', gap: 6, marginTop: 10 },
-  action: { flex: 1, height: 38, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  actionText: { fontFamily: fonts.bold, fontSize: 13 },
+  factLabel: { fontFamily: fonts.semibold, fontSize: 12.5 },
+  factValue: { fontFamily: fonts.bold, fontSize: 14.5, lineHeight: 19 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  action: { flex: 1, height: 44, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  actionText: { fontFamily: fonts.bold, fontSize: 14.5 },
+  dateCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 12, marginTop: 14 },
+  dateIcon: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  dateTitle: { fontFamily: fonts.bold, fontSize: 16 },
+  dateSub: { fontFamily: fonts.medium, fontSize: 13, marginTop: 2 },
+  dateBtn: { borderRadius: 999, paddingHorizontal: 12, height: 34, alignItems: 'center', justifyContent: 'center' },
+  dateBtnText: { fontFamily: fonts.bold, fontSize: 13.5 },
+  todayCard: { borderRadius: 18, padding: 16, marginTop: 10 },
+  todayKicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1, opacity: 0.75 },
+  todayTitle: { fontFamily: fonts.extrabold, fontSize: 19, lineHeight: 25, marginTop: 4 },
+  todaySub: { fontFamily: fonts.medium, fontSize: 14, marginTop: 4, opacity: 0.9 },
+  todayRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
+  todayBtn: { flex: 1, height: 42, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 10 },
+  todayBtnText: { fontFamily: fonts.bold, fontSize: 14 },
+  bookHead: { fontFamily: fonts.bold, fontSize: 16, marginTop: 18 },
+  bookRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  bookTile: { flex: 1, borderWidth: 1, borderRadius: 14, paddingVertical: 12, paddingHorizontal: 10, gap: 3 },
+  bookLabel: { fontFamily: fonts.bold, fontSize: 14.5, marginTop: 4 },
+  bookSub: { fontFamily: fonts.medium, fontSize: 12 },
+  missing: { borderWidth: 1.5, borderStyle: 'dashed', borderRadius: 18, padding: 16, marginTop: 24 },
+  missingTitle: { fontFamily: fonts.extrabold, fontSize: 18 },
+  missingSub: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, marginTop: 4 },
+  missingBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, height: 44, borderRadius: 14, marginTop: 12 },
+  missingBtnText: { fontFamily: fonts.bold, fontSize: 14.5 },
   loadingLine: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
-  loadingText: { fontFamily: fonts.medium, fontSize: 11.5 },
+  loadingText: { fontFamily: fonts.medium, fontSize: 13 },
   pillsBar: { borderBottomWidth: 1, paddingBottom: 8 },
   pills: { gap: 6, paddingHorizontal: 16 },
-  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 12, height: 32 },
-  pillText: { fontFamily: fonts.bold, fontSize: 12.5 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 15, height: 38 },
+  pillText: { fontFamily: fonts.bold, fontSize: 14.5 },
   gate: { borderWidth: 1.5, borderRadius: 22, padding: 20, marginTop: 28, alignItems: 'center' },
   gateTitle: { fontFamily: fonts.extrabold, fontSize: 19, marginTop: 8 },
   gateSub: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 6, textAlign: 'center' },
@@ -650,11 +919,11 @@ const s = StyleSheet.create({
   primaryText: { fontFamily: fonts.bold, fontSize: 15 },
   finale: { borderRadius: 22, padding: 20, marginTop: 32 },
   finaleKicker: { fontFamily: fonts.bold, fontSize: 11.5, letterSpacing: 1.2, opacity: 0.7 },
-  finaleTitle: { fontFamily: fonts.extrabold, fontSize: 18, lineHeight: 24, marginTop: 6 },
+  finaleTitle: { fontFamily: fonts.extrabold, fontSize: 21, lineHeight: 27, marginTop: 6 },
   finaleRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
   finaleBtn: { flex: 1, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   finaleBtnText: { fontFamily: fonts.bold, fontSize: 14 },
-  h2: { fontFamily: fonts.extrabold, fontSize: 17 },
+  h2: { fontFamily: fonts.extrabold, fontSize: 20 },
   tipsCard: { borderWidth: 1, borderRadius: 18, marginTop: 12, overflow: 'hidden' },
   tipHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14 },
   tipTitle: { fontFamily: fonts.bold, fontSize: 14.5 },

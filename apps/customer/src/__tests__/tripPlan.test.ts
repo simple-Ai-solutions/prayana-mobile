@@ -196,3 +196,49 @@ test('progress and structured plan', async () => {
   assert.equal(it.slug, 's');
   assert.equal(polls, 2);
 });
+
+import { forecastableDays, daysFromToday, ymd } from '../lib/tripPlan/weather';
+import { geocodePlaces, fetchPlaceImages } from '../lib/tripPlan/api';
+
+test('forecast only for trip days inside the 16-day window', () => {
+  const now = new Date(2026, 11, 13, 10);
+  assert.deepEqual(forecastableDays(new Date(2026, 11, 20), [1, 2, 3], now), [1, 2, 3]);
+  // starts in 14 days: days 1–2 are in the window (offsets 14, 15), day 3 is not
+  assert.deepEqual(forecastableDays(new Date(2026, 11, 27), [1, 2, 3], now), [1, 2]);
+  // started two days ago: only today and later
+  assert.deepEqual(forecastableDays(new Date(2026, 11, 11), [1, 2, 3, 4], now), [3, 4]);
+  assert.deepEqual(forecastableDays(new Date(2027, 1, 1), [1, 2], now), []);
+  assert.equal(daysFromToday(new Date(2026, 11, 14), now), 1);
+  assert.equal(ymd(new Date(2027, 0, 5)), '2027-01-05');
+});
+
+test('stop positions: one call, misses not asked again, order kept', async () => {
+  const calls: any[] = [];
+  (globalThis as any).__api = async (endpoint: string, opts: any) => {
+    calls.push({ endpoint, body: JSON.parse(opts.body) });
+    return { data: [{ lat: 15.49, lng: 73.77 }, null, { lat: 0, lng: 0 }] };
+  };
+  const out = await geocodePlaces(['Fort Aguada', 'Nowhere Cafe', 'Null Isle'], 'Goa-test');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].endpoint, '/destinations/geocode-batch');
+  assert.deepEqual(calls[0].body.places.map((p: any) => p.name), ['Fort Aguada', 'Nowhere Cafe', 'Null Isle']);
+  assert.deepEqual(out, { 'Fort Aguada': { lat: 15.49, lng: 73.77 } });
+  const again = await geocodePlaces(['Fort Aguada', 'Nowhere Cafe'], 'Goa-test');
+  assert.equal(calls.length, 1, 'all remembered, no second call');
+  assert.deepEqual(again, { 'Fort Aguada': { lat: 15.49, lng: 73.77 } });
+});
+
+test('photos: batches of 8 sent together, remembered after', async () => {
+  let calls = 0;
+  (globalThis as any).__api = async (_e: string, opts: any) => {
+    calls++;
+    const places = JSON.parse(opts.body).places;
+    return { data: places.map((p: any) => ({ ok: true, placeName: p.placeName, data: [{ url: `https://x/${p.placeName}.jpg` }] })) };
+  };
+  const names = Array.from({ length: 19 }, (_, i) => `Stop ${i}`);
+  const out = await fetchPlaceImages(names, 'Photo-test');
+  assert.equal(calls, 3);
+  assert.equal(Object.keys(out).length, 19);
+  await fetchPlaceImages(names.slice(0, 5), 'Photo-test');
+  assert.equal(calls, 3);
+});

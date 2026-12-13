@@ -15,6 +15,7 @@ import { routeHref, directionsHref, legText, stopNames } from '../../lib/tripPla
 import { hoursCheck } from '../../lib/tripPlan/openingHours';
 import { fetchDayTickets, fetchPlaceImages, type Ticket } from '../../lib/tripPlan/api';
 import type { PlanColors } from './colors';
+import type { DayWeather } from '../../lib/tripPlan/weather';
 
 const SYMBOL: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', AED: 'AED ', THB: '฿', SGD: 'S$', JPY: '¥' };
 export const ticketPrice = (t: Ticket) => {
@@ -125,7 +126,7 @@ const StopCard = memo(function StopCard({
       <View style={[s.stop, { borderColor: c.line, backgroundColor: c.card }]}>
         <Pressable onPress={() => onOpenPlace(stop.name)} accessibilityRole="button" accessibilityLabel={`About ${stop.name}`} style={s.stopTop}>
           {img ? (
-            <Image source={{ uri: sizedImageUrl(img, 54) }} onError={onImgError} style={[s.stopImg, { backgroundColor: c.soft }]} contentFit="cover" transition={150} cachePolicy="memory-disk" />
+            <Image source={{ uri: sizedImageUrl(img, 64) }} onError={onImgError} style={[s.stopImg, { backgroundColor: c.soft }]} contentFit="cover" transition={150} cachePolicy="memory-disk" />
           ) : (
             <View style={[s.stopNum, { backgroundColor: c.ink }]}>
               <Text style={[s.stopNumText, { color: c.onInk }]}>{index + 1}</Text>
@@ -179,12 +180,12 @@ const StopCard = memo(function StopCard({
 
         <View style={s.actions}>
           <Pressable onPress={() => openUrl(directionsHref(stop, place))} accessibilityRole="link" accessibilityLabel={`Directions to ${stop.name}`} style={[s.action, { borderColor: c.line }]}>
-            <Ionicons name="navigate-outline" size={13} color={c.ink} />
+            <Ionicons name="navigate-outline" size={15} color={c.ink} />
             <Text style={[s.actionText, { color: c.ink }]}>Directions</Text>
           </Pressable>
           {ticket && (
             <Pressable onPress={() => openUrl(ticket.url)} accessibilityRole="link" accessibilityLabel={`Tickets for ${stop.name}${price ? ` from ${price}` : ''}`} style={[s.action, { backgroundColor: c.ink, borderColor: c.ink }]}>
-              <Ionicons name="ticket-outline" size={13} color={c.onInk} />
+              <Ionicons name="ticket-outline" size={15} color={c.onInk} />
               <Text style={[s.actionText, { color: c.onInk }]}>{price ? `Tickets · ${price}` : 'Tickets'}</Text>
             </Pressable>
           )}
@@ -211,9 +212,9 @@ function SlotIntro({ text, c }: { text: string; c: PlanColors }) {
 }
 
 export function DaySection({
-  day, place, weekday, dateLabel, c, onOpenPlace,
+  day, place, weekday, dateLabel, weather, isToday, c, onOpenPlace,
 }: {
-  day: GuideDay; place: string; weekday: number | null; dateLabel: string | null; c: PlanColors; onOpenPlace: (name: string) => void;
+  day: GuideDay; place: string; weekday: number | null; dateLabel: string | null; weather?: DayWeather | null; isToday?: boolean; c: PlanColors; onOpenPlace: (name: string) => void;
 }) {
   const [tickets, setTickets] = useState<Record<string, Ticket[]>>({});
   const names = useMemo(() => stopNames(day), [day]);
@@ -234,7 +235,14 @@ export function DaySection({
         <View style={[s.dayBadge, { backgroundColor: c.ink }]}>
           <Text style={[s.dayBadgeText, { color: c.onInk }]}>DAY {day.dayNumber}</Text>
         </View>
-        {!!dateLabel && <Text style={[s.dayDate, { color: c.muted }]}>{dateLabel}</Text>}
+        {!!dateLabel && <Text style={[s.dayDate, { color: isToday ? c.ink : c.muted }]}>{isToday ? `Today · ${dateLabel}` : dateLabel}</Text>}
+        {weather && (
+          <View style={[s.wx, { borderColor: c.line }]} accessibilityLabel={`${weather.label}, high ${weather.hi} degrees, low ${weather.lo}${weather.rain != null ? `, ${weather.rain} percent chance of rain` : ''}`}>
+            <Ionicons name={`${weather.icon}-outline` as any} size={14} color={c.ink} />
+            <Text style={[s.wxText, { color: c.ink }]}>{weather.hi}° / {weather.lo}°</Text>
+            {weather.rain != null && weather.rain >= 40 && <Text style={[s.wxText, { color: c.muted }]}>· {weather.rain}% rain</Text>}
+          </View>
+        )}
       </View>
       <Text style={[s.dayTitle, { color: c.ink }]}>{day.title}</Text>
       {!!day.subtitle && <Text style={[s.daySub, { color: c.muted }]}>{day.subtitle}</Text>}
@@ -326,60 +334,62 @@ export function DaySection({
 }
 
 const s = StyleSheet.create({
-  day: { paddingTop: 22 },
-  dayHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  dayBadge: { borderRadius: 6, paddingHorizontal: 7, paddingVertical: 3 },
-  dayBadgeText: { fontFamily: fonts.extrabold, fontSize: 10, letterSpacing: 0.8 },
-  dayDate: { fontFamily: fonts.semibold, fontSize: 12 },
-  dayTitle: { fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 22, marginTop: 8, letterSpacing: -0.2 },
-  daySub: { fontFamily: fonts.medium, fontSize: 12.5, marginTop: 2 },
+  day: { paddingTop: 26 },
+  dayHead: { flexDirection: 'row', alignItems: 'center', gap: 10, flexWrap: 'wrap' },
+  wx: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 9, height: 28, marginLeft: 'auto' },
+  wxText: { fontFamily: fonts.semibold, fontSize: 13 },
+  dayBadge: { borderRadius: 7, paddingHorizontal: 8, paddingVertical: 4 },
+  dayBadgeText: { fontFamily: fonts.extrabold, fontSize: 11.5, letterSpacing: 0.8 },
+  dayDate: { fontFamily: fonts.semibold, fontSize: 13.5 },
+  dayTitle: { fontFamily: fonts.extrabold, fontSize: 20, lineHeight: 26, marginTop: 8, letterSpacing: -0.2 },
+  daySub: { fontFamily: fonts.medium, fontSize: 14, marginTop: 2 },
   mapWrap: { marginTop: 10, borderRadius: 14, overflow: 'hidden', borderWidth: 1 },
-  map: { height: 170, width: '100%' },
+  map: { height: 180, width: '100%' },
   pin: { width: 24, height: 24, borderRadius: 12, backgroundColor: '#111111', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   pinText: { color: '#FFFFFF', fontFamily: fonts.bold, fontSize: 11 },
-  routeBtn: { position: 'absolute', left: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 10, height: 30 },
-  routeBtnText: { fontFamily: fonts.bold, fontSize: 11.5 },
+  routeBtn: { position: 'absolute', left: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 12, height: 34 },
+  routeBtnText: { fontFamily: fonts.bold, fontSize: 13 },
   slot: { marginTop: 16 },
   slotHead: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginBottom: 6 },
-  slotLabel: { fontFamily: fonts.bold, fontSize: 14 },
-  slotTime: { fontFamily: fonts.medium, fontSize: 11.5 },
-  slotDesc: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, marginBottom: 6 },
+  slotLabel: { fontFamily: fonts.bold, fontSize: 17 },
+  slotTime: { fontFamily: fonts.medium, fontSize: 13 },
+  slotDesc: { fontFamily: fonts.medium, fontSize: 14.5, lineHeight: 21, marginBottom: 8 },
   stopWrap: { marginTop: 6 },
   legRow: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 18, marginBottom: 8 },
   legLine: { position: 'absolute', left: 24, top: -8, bottom: -8, width: 2 },
-  legText: { fontFamily: fonts.semibold, fontSize: 11 },
-  stop: { borderWidth: 1, borderRadius: 14, padding: 10 },
-  stopTop: { flexDirection: 'row', gap: 10 },
-  stopImg: { width: 54, height: 54, borderRadius: 10 },
-  stopNum: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
-  stopNumText: { fontFamily: fonts.bold, fontSize: 12 },
-  stopTime: { fontFamily: fonts.semibold, fontSize: 11, marginBottom: 1 },
-  stopName: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 19 },
-  stopDesc: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, marginTop: 2 },
-  why: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17, marginTop: 8 },
+  legText: { fontFamily: fonts.semibold, fontSize: 12.5 },
+  stop: { borderWidth: 1, borderRadius: 16, padding: 12 },
+  stopTop: { flexDirection: 'row', gap: 12 },
+  stopImg: { width: 64, height: 64, borderRadius: 12 },
+  stopNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
+  stopNumText: { fontFamily: fonts.bold, fontSize: 13.5 },
+  stopTime: { fontFamily: fonts.semibold, fontSize: 12.5, marginBottom: 2 },
+  stopName: { fontFamily: fonts.bold, fontSize: 16.5, lineHeight: 22 },
+  stopDesc: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, marginTop: 3 },
+  why: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, marginTop: 10 },
   factRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 8 },
-  fact: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, height: 24, maxWidth: '100%' },
-  factText: { fontFamily: fonts.semibold, fontSize: 11, flexShrink: 1 },
-  tip: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, height: 28, maxWidth: '100%' },
+  factText: { fontFamily: fonts.semibold, fontSize: 12.5, flexShrink: 1 },
+  tip: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
-  action: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, height: 30 },
-  actionText: { fontFamily: fonts.bold, fontSize: 11.5 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, height: 38 },
+  actionText: { fontFamily: fonts.bold, fontSize: 13.5 },
   foodBox: { borderRadius: 14, padding: 12, gap: 8, marginTop: 10 },
   foodRow: { flexDirection: 'row', gap: 8 },
-  foodText: { flex: 1, fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
-  slotTip: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17, marginTop: 8, borderLeftWidth: 2, paddingLeft: 8 },
+  foodText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
+  slotTip: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20, marginTop: 10, borderLeftWidth: 2, paddingLeft: 10 },
   bookBox: { borderWidth: 1.5, borderRadius: 18, padding: 14, marginTop: 20, gap: 2 },
-  bookTitle: { fontFamily: fonts.bold, fontSize: 15, marginBottom: 6 },
+  bookTitle: { fontFamily: fonts.bold, fontSize: 16.5, marginBottom: 6 },
   bookRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 10, borderTopWidth: 1 },
-  bookName: { flex: 1, fontFamily: fonts.semibold, fontSize: 12.5 },
-  bookPrice: { fontFamily: fonts.bold, fontSize: 12.5 },
-  bookNote: { fontFamily: fonts.medium, fontSize: 11, lineHeight: 15, marginTop: 6 },
+  bookName: { flex: 1, fontFamily: fonts.semibold, fontSize: 14 },
+  bookPrice: { fontFamily: fonts.bold, fontSize: 14 },
+  bookNote: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, marginTop: 6 },
   extra: { marginTop: 20, gap: 6 },
-  extraTitle: { fontFamily: fonts.bold, fontSize: 14 },
-  extraItem: { fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
+  extraTitle: { fontFamily: fonts.bold, fontSize: 16.5 },
+  extraItem: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
   tryWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   tryChip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6 },
-  tryText: { fontFamily: fonts.semibold, fontSize: 12.5 },
+  tryText: { fontFamily: fonts.semibold, fontSize: 13.5 },
   nearby: { flexDirection: 'row', gap: 8, borderRadius: 14, padding: 12, marginTop: 16 },
-  nearbyText: { flex: 1, fontFamily: fonts.medium, fontSize: 12, lineHeight: 17 },
+  nearbyText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
 });

@@ -121,3 +121,75 @@ export async function requestFor(id: string): Promise<PlanRequest | null> {
     return null;
   }
 }
+
+// ---- per plan, on the phone ----
+// Plans are found again by their link (slug) or their saved-plans id; both
+// are used as keys so either way of opening finds the same things.
+const STARTS = 'prayana_plan_starts';
+const OFFLINE = 'prayana_plan_offline_';
+const OFFLINE_INDEX = 'prayana_plan_offline_index';
+const OFFLINE_KEEP = 12;
+
+/** The trip's start date ("YYYY-MM-DD") the traveller picked for a plan. */
+export async function getTripStart(keys: (string | null | undefined)[]): Promise<string | null> {
+  try {
+    const all: Record<string, string> = JSON.parse((await AsyncStorage.getItem(STARTS)) || '{}');
+    for (const k of keys) if (k && all[k]) return all[k];
+  } catch {
+    /* none */
+  }
+  return null;
+}
+export async function setTripStart(keys: (string | null | undefined)[], iso: string | null) {
+  try {
+    const all: Record<string, string> = JSON.parse((await AsyncStorage.getItem(STARTS)) || '{}');
+    for (const k of keys) {
+      if (!k) continue;
+      if (iso) all[k] = iso;
+      else delete all[k];
+    }
+    await AsyncStorage.setItem(STARTS, JSON.stringify(all));
+  } catch {
+    /* best effort */
+  }
+}
+
+export interface OfflinePlan {
+  markdown: string;
+  record: any | null;
+  coords: Record<string, { lat: number; lng: number }>;
+  request: PlanRequest | null;
+  at: number;
+}
+
+/**
+ * The plan as last shown — text, the detailed record and map positions — so
+ * it opens instantly next time and with no signal. The last few plans only.
+ */
+export async function savePlanOffline(keys: (string | null | undefined)[], p: Omit<OfflinePlan, 'at'>) {
+  const ks = keys.filter(Boolean) as string[];
+  if (!ks.length || !p.markdown) return;
+  try {
+    const value = JSON.stringify({ ...p, at: Date.now() });
+    await AsyncStorage.multiSet(ks.map((k) => [OFFLINE + k, value]));
+    const index: string[] = JSON.parse((await AsyncStorage.getItem(OFFLINE_INDEX)) || '[]');
+    const next = [...ks, ...index.filter((k) => !ks.includes(k))];
+    const drop = next.slice(OFFLINE_KEEP * 2);
+    if (drop.length) await AsyncStorage.multiRemove(drop.map((k) => OFFLINE + k));
+    await AsyncStorage.setItem(OFFLINE_INDEX, JSON.stringify(next.slice(0, OFFLINE_KEEP * 2)));
+  } catch {
+    /* best effort: too big or storage full */
+  }
+}
+export async function offlinePlan(keys: (string | null | undefined)[]): Promise<OfflinePlan | null> {
+  for (const k of keys) {
+    if (!k) continue;
+    try {
+      const raw = await AsyncStorage.getItem(OFFLINE + k);
+      if (raw) return JSON.parse(raw) as OfflinePlan;
+    } catch {
+      /* next key */
+    }
+  }
+  return null;
+}
