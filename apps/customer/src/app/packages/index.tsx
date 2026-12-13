@@ -151,17 +151,18 @@ export default function PackagesScreen() {
   const router = useRouter();
   const { themeColors } = useTheme();
 
-  const [search, setSearch] = useState('');
+  // The Home search's "See all N Bali packages" opens this page with ?q=bali.
+  const { tab: tabParam, q: qParam } = useLocalSearchParams<{ tab?: string; q?: string }>();
+  const [search, setSearch] = useState(typeof qParam === 'string' ? qParam : '');
   // What the server is asked for. Its search matches whole words only, so
   // "tha" found nothing until "thailand" was typed out. While typing, this is
   // the place the letters start (tha → Thailand); a full word goes as typed.
-  const [liveQ, setLiveQ] = useState('');
+  const [liveQ, setLiveQ] = useState(typeof qParam === 'string' ? qParam : '');
   // The PWA splits this page into hero tabs (Packages | Group Tours |
   // Last-minute deals), rendering ONE body at a time. Group Tours was missing
   // from the app entirely — it is fed by ?hasDepartures=true, a server filter,
   // which no other mobile screen was calling.
   // Home's "Next group departures" → See all opens straight on Group tours.
-  const { tab: tabParam } = useLocalSearchParams<{ tab?: string }>();
   const [browseTab, setBrowseTab] = useState<'packages' | 'departures'>(tabParam === 'departures' ? 'departures' : 'packages');
   const [activeCategory, setActiveCategory] = useState<PackageCategory>('all');
   const [scope, setScope] = useState<Scope>('all');
