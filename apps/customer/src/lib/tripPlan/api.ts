@@ -1,0 +1,301 @@
+// The 1-min trip plan's server calls — the same endpoints, bodies and rules the
+// website's planner uses (travel-ai-nextjs TripPlanningModal + the guide page).
+import { makeAPICall } from '@prayana/shared-services';
+
+export type TransportMode = 'car_bus' | 'bike' | 'flight';
+
+export interface PlanPreferences {
+  groupType: string;
+  budget: string;
+  pace: string;
+  travelStyle: string;
+  vibes: string[];
+  diet: string | null;
+  interests: string[];
+}
+
+export interface PlanRequest {
+  destination: string;
+  duration: number;
+  startingPoint: string;
+  transportMode: TransportMode;
+  /** "01"–"12", or null for flexible. */
+  travelMonth: string | null;
+  preferences: PlanPreferences;
+  forceRegenerate?: boolean;
+}
+
+export interface SeasonAdvice {
+  severity: 'ok' | 'info' | 'warn' | 'block' | string;
+  reason?: string;
+  suggestedMonths?: string[];
+  month?: string;
+  festivals?: any[];
+}
+
+/** What the planner gets back, or why it didn't. */
+export type GenerateOutcome =
+  | { kind: 'ok'; markdown: string; title: string; slug: string | null; seasonAdvice: SeasonAdvice | null; creditsLeft: number | null }
+  | { kind: 'lowQuality'; warnings: string[] }
+  | { kind: 'season'; advice: SeasonAdvice }
+  | { kind: 'noCredits'; message: string }
+  | { kind: 'cancelled' }
+  | { kind: 'timeout' }
+  | { kind: 'error'; message: string };
+
+const GENERATE_TIMEOUT_MS = 150_000;
+
+/** A random id the server keys this generation's live progress by. */
+export function newProgressId(): string {
+  const r = () => Math.random().toString(36).slice(2, 12);
+  return `${Date.now().toString(36)}-${r()}-${r()}`;
+}
+
+/**
+ * POST /itinerary/generate-markdown. Aborting `controller` cancels it: the server sees the
+ * connection close and doesn't charge (itineraryController, clientGone).
+ */
+export async function generatePlan(
+  req: PlanRequest,
+  progressId: string,
+  controller: AbortController,
+): Promise<GenerateOutcome> {
+  const signal = controller.signal;
+  let timedOut = false;
+  // A signal turns off the API helper's own timeout, so it's kept here.
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, GENERATE_TIMEOUT_MS);
+  try {
+    const res: any = await makeAPICall('/itinerary/generate-markdown', {
+      method: 'POST',
+      body: JSON.stringify({ ...req, progressId }),
+      signal,
+    });
+    const data = res?.data;
+    if (!res?.success || !data) return { kind: 'error', message: res?.message || 'Could not make the plan. Please try again.' };
+    if (data.isLowQuality) return { kind: 'lowQuality', warnings: data.warnings || [] };
+    const markdown = typeof data.markdown === 'string' ? data.markdown : '';
+    if (!markdown) return { kind: 'error', message: 'The plan came back empty. Please try again.' };
+    const advice = data.seasonAdvice && data.seasonAdvice.severity !== 'ok' ? data.seasonAdvice : null;
+    return {
+      kind: 'ok',
+      markdown,
+      title: data.title || '',
+      slug: data.slug || data.urlSlug || null,
+      seasonAdvice: advice,
+      creditsLeft: typeof data.aiCredits?.balance === 'number' ? data.aiCredits.balance : null,
+    };
+  } catch (e: any) {
+    if (timedOut) return { kind: 'timeout' };
+    if (e?.name === 'AbortError' || signal.aborted) return { kind: 'cancelled' };
+    return errorOutcome(e);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Turns a failed call into what the form shows (exported for tests). */
+export function errorOutcome(e: any): GenerateOutcome {
+  const body = e?.data || e?.response?.data || null;
+  if (body?.error === 'SEASON_INFEASIBLE') {
+    return {
+      kind: 'season',
+      advice: {
+        severity: 'block',
+        reason: body.message,
+        suggestedMonths: body.suggestedMonths || [],
+        month: body.travelMonth,
+        festivals: [],
+      },
+    };
+  }
+  if (e?.status === 402 || body?.error === 'INSUFFICIENT_CREDITS') {
+    return { kind: 'noCredits', message: body?.message || "You're out of Isha credits." };
+  }
+  if (e?.status === 429) return { kind: 'error', message: 'Too many plans in a short time. Please wait a minute and try again.' };
+  return { kind: 'error', message: body?.message || 'Could not make the plan. Check your internet and try again.' };
+}
+
+export interface ProgressSnapshot {
+  total: number;
+  days: { day: number; title: string }[];
+  done: boolean;
+}
+
+/** GET /itinerary/progress/:id — the day titles written so far, or null. */
+export async function fetchProgress(id: string): Promise<ProgressSnapshot | null> {
+  try {
+    const res: any = await makeAPICall(`/itinerary/progress/${encodeURIComponent(id)}`, { timeout: 8000 });
+    const d = res?.data;
+    if (!d) return null;
+    return { total: Number(d.total) || 0, days: Array.isArray(d.days) ? d.days : [], done: !!d.done };
+  } catch {
+    return null;
+  }
+}
+
+export interface SeasonHint {
+  severity: string;
+  reason?: string;
+  bestFor?: string[];
+  month?: string;
+  festivals?: any[];
+  known: boolean;
+  climate: { highC?: number; lowC?: number; rainMm?: number; source?: string } | null;
+}
+
+/** GET /itinerary/season-hint — the month's verdict + usual weather. No AI. */
+export async function fetchSeasonHint(destination: string, month: number, country?: string | null, signal?: AbortSignal): Promise<SeasonHint | null> {
+  const q = `destination=${encodeURIComponent(destination)}&month=${month}${country ? `&country=${encodeURIComponent(country)}` : ''}`;
+  try {
+    const res: any = await makeAPICall(`/itinerary/season-hint?${q}`, { timeout: 8000, ...(signal ? { signal } : {}) });
+    const d = res?.data;
+    return d && (d.known || d.climate) ? d : null;
+  } catch {
+    return null;
+  }
+}
+
+export type SeasonCalendar = Record<string, { peak: number[]; avoid: number[]; bestFor?: string | null }>;
+let calendarPromise: Promise<SeasonCalendar | null> | null = null;
+/** GET /itinerary/season-calendar — fetched once per app run. */
+export function loadSeasonCalendar(): Promise<SeasonCalendar | null> {
+  if (!calendarPromise) {
+    calendarPromise = (makeAPICall as any)('/itinerary/season-calendar', { timeout: 10000 })
+      .then((r: any) => r?.data?.places || null)
+      .catch(() => {
+        calendarPromise = null;
+        return null;
+      }) as Promise<SeasonCalendar | null>;
+  }
+  return calendarPromise as Promise<SeasonCalendar | null>;
+}
+
+/**
+ * POST /itinerary/generate — the structured plan (places with coordinates,
+ * hours, photos; the record's slug). Free; the website runs it beside the
+ * markdown call. Polls /status/:jobId when the server hands back a job.
+ */
+export async function fetchStructuredPlan(req: PlanRequest, isAlive: () => boolean = () => true): Promise<any | null> {
+  const pick = (p: any) => {
+    const it = p?.data?.data?.itinerary || p?.data?.itinerary || p?.itinerary || p?.data;
+    if (it?.days) return it;
+    if (it?.itinerary?.days) return it.itinerary;
+    return null;
+  };
+  try {
+    const { forceRegenerate, ...body } = req;
+    const res: any = await makeAPICall('/itinerary/generate', {
+      method: 'POST',
+      body: JSON.stringify({ ...body, ...(forceRegenerate ? { forceRegenerate: true } : {}) }),
+      timeout: 90000,
+    });
+    const inline = pick(res);
+    if (inline) return inline;
+    const pollUrl: string | undefined = res?.pollUrl || (res?.jobId ? `/itinerary/status/${res.jobId}` : undefined);
+    if (!pollUrl) return null;
+    const endpoint = pollUrl.replace(/^\/api/, '');
+    const every = Number(res?.pollInterval) || 2000;
+    for (let i = 0; i < 60 && isAlive(); i++) {
+      await new Promise((r) => setTimeout(r, every));
+      let poll: any;
+      try {
+        poll = await makeAPICall(endpoint, { timeout: 10000 });
+      } catch {
+        continue;
+      }
+      if (poll?.status === 'completed') return pick(poll);
+      if (poll?.status === 'failed') return null;
+    }
+  } catch {
+    /* the guide still works from the markdown alone */
+  }
+  return null;
+}
+
+/** A saved plan by slug: the record with its days and composed markdown. */
+export async function fetchPlanBySlug(slug: string): Promise<any | null> {
+  try {
+    const res: any = await makeAPICall(`/itinerary/search?slug=${encodeURIComponent(slug)}`, { timeout: 20000 });
+    const list = res?.data?.results || (Array.isArray(res?.data) ? res.data : null);
+    return list?.[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+export interface RefineResult {
+  ok: boolean;
+  noChanges: boolean;
+  summary: string;
+}
+
+/** POST /itinerary/:slug/refine — "make day 2 relaxed". */
+export async function refinePlan(slug: string, instruction: string): Promise<RefineResult> {
+  try {
+    const res: any = await makeAPICall(`/itinerary/${encodeURIComponent(slug)}/refine`, {
+      method: 'POST',
+      body: JSON.stringify({ instruction }),
+      timeout: 90000,
+    });
+    const d = res?.data || {};
+    return { ok: !!res?.success, noChanges: !!d.noChanges, summary: d.summary || res?.message || '' };
+  } catch (e: any) {
+    return { ok: false, noChanges: true, summary: e?.data?.message || 'Isha could not change the plan just now. Please try again.' };
+  }
+}
+
+export interface Ticket {
+  id: string;
+  title: string;
+  image?: string;
+  price: number;
+  currency: string;
+  rating?: number;
+  reviews?: number;
+  source: string;
+  url: string;
+}
+
+const ticketCache = new Map<string, Promise<Record<string, Ticket[]>>>();
+/** GET /activities/itinerary-tickets — partner tickets for a day's stops. */
+export function fetchDayTickets(place: string, stops: string[]): Promise<Record<string, Ticket[]>> {
+  const key = `${place}|${stops.join('|')}`;
+  if (!ticketCache.has(key)) {
+    const q = `place=${encodeURIComponent(place)}&stops=${encodeURIComponent(stops.join('|'))}&limit=1`;
+    ticketCache.set(
+      key,
+      makeAPICall(`/activities/itinerary-tickets?${q}`, { timeout: 15000 })
+        .then((r: any) => (r?.success ? r.data || {} : {}))
+        .catch(() => {
+          ticketCache.delete(key);
+          return {};
+        }),
+    );
+  }
+  return ticketCache.get(key)!;
+}
+
+/** POST /destinations/place-images-batch — a photo per place name (best effort). */
+export async function fetchPlaceImages(names: string[], location: string): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  const unique = [...new Set(names.filter(Boolean))];
+  for (let i = 0; i < unique.length; i += 8) {
+    try {
+      const res: any = await makeAPICall('/destinations/place-images-batch', {
+        method: 'POST',
+        body: JSON.stringify({ places: unique.slice(i, i + 8).map((n) => ({ placeName: n, location, count: 1 })) }),
+        timeout: 20000,
+      });
+      for (const r of res?.data || []) {
+        const url = r?.data?.[0]?.url;
+        if (r?.ok && url) out[r.placeName] = url;
+      }
+    } catch {
+      /* those stops go without a photo */
+    }
+  }
+  return out;
+}

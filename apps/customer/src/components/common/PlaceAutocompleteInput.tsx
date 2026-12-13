@@ -22,6 +22,7 @@ import {
   ActivityIndicator,
   Keyboard,
   StyleProp,
+  TextStyle,
   ViewStyle,
 } from 'react-native';
 // This input is rendered inside a gesture-handler ScrollView. A plain RN
@@ -269,6 +270,10 @@ interface Props {
    */
   onDropdownVisibilityChange?: (visible: boolean) => void;
   accessibilityLabel?: string;
+  /** Extra style for the text itself (size, weight). */
+  inputStyle?: StyleProp<TextStyle>;
+  /** Hide the leading icon (the caller draws its own). */
+  hideIcon?: boolean;
 }
 
 export const PlaceAutocompleteInput: React.FC<Props> = ({
@@ -284,6 +289,8 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
   containerStyle,
   onDropdownVisibilityChange,
   accessibilityLabel,
+  inputStyle,
+  hideIcon,
 }) => {
   const { themeColors, isDarkMode } = useTheme();
 
@@ -414,7 +421,7 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
     // elevation — set both.
     <View style={[styles.container, showDropdown && styles.containerOpen, containerStyle]}>
       <View style={fieldStyle}>
-        <Ionicons name={icon} size={17} color={iconColor} />
+        {!hideIcon && <Ionicons name={icon} size={17} color={iconColor} />}
         <TextInput
           value={value}
           onChangeText={handleChangeText}
@@ -426,7 +433,7 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
           autoCorrect={false}
           autoCapitalize="words"
           accessibilityLabel={accessibilityLabel}
-          style={[styles.input, { color: themeColors.text }]}
+          style={[styles.input, { color: themeColors.text }, inputStyle]}
         />
         {loading ? (
           <ActivityIndicator size="small" color={accentColor} />

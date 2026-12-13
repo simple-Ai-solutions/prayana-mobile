@@ -1,0 +1,198 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { buildGuide, parseMeta, parseTips, routeHref, directionsHref, icsFor, legText, stopNames } from '../lib/tripPlan/guide';
+import {
+  transportFor, missingField, buildRequest, picksFor, upcomingMonths, hintLines, monthNumber, PERSONA_DEFAULTS,
+} from '../lib/tripPlan/form';
+import { errorOutcome, generatePlan, fetchProgress, fetchStructuredPlan } from '../lib/tripPlan/api';
+
+const plan = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'goaPlan.json'), 'utf8'));
+
+test('header facts come from the plan header', () => {
+  const m = parseMeta(plan.markdown);
+  assert.equal(m.title, 'Goa Getaway: Beaches, Culture, and Coastal Delights');
+  assert.equal(m.from, 'Mangalore');
+  assert.equal(m.transport, 'Car / bus');
+  assert.equal(m.bestTime, 'October to March');
+  assert.match(m.budget || '', /₹6,300/);
+  assert.match(m.tagline || '', /exploration of Goa/);
+});
+
+test('days parse into slots and stops; tips come from after the last day', () => {
+  const g = buildGuide(plan.markdown);
+  assert.ok(g.days.length >= 3);
+  const d1 = g.days[0];
+  assert.equal(d1.dayNumber, 1);
+  assert.match(d1.title, /Mangalore to Palolem/);
+  const names = stopNames(d1);
+  assert.ok(names.includes('Panambur Beach'));
+  assert.ok(names.includes('Udupi Sri Krishna Temple'));
+  // markdown alone has no coordinates
+  assert.equal(d1.route.length, 0);
+  const tips = parseTips(plan.markdown);
+  const titles = tips.map((t) => t.title);
+  assert.ok(titles.includes('Getting Around'));
+  assert.ok(titles.includes('Budget'));
+  assert.ok(!titles.some((t) => /^Day /.test(t)));
+});
+
+test('the structured record adds pins and a route', () => {
+  const g = buildGuide(plan.markdown, plan);
+  const d1 = g.days[0];
+  assert.ok(d1.route.length >= 2, 'day 1 has a route');
+  const href = routeHref(d1.route)!;
+  assert.match(href, /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1&origin=/);
+  const pan = d1.slots.flatMap((s) => s.places).find((p) => p.name === 'Panambur Beach')!;
+  assert.ok(pan.coordinates);
+  assert.match(directionsHref(pan, 'Goa'), /destination=12\.93/);
+  assert.match(directionsHref({ name: 'Somewhere' }, 'Goa'), /search\/\?api=1&query=Somewhere%2C%20Goa/);
+});
+
+test('calendar events need timed stops and a start date', () => {
+  const g = buildGuide(plan.markdown, plan);
+  assert.equal(icsFor(g.days, 'not a date', 'Goa trip'), null);
+  const timed = [{ ...g.days[0], slots: [{ ...g.days[0].slots[0], places: [{ name: 'Fort', time: '09:30', duration: '2 hours' }] }] }];
+  const ics = icsFor(timed as any, '2027-01-10', 'Goa trip')!;
+  assert.match(ics, /BEGIN:VCALENDAR/);
+  assert.match(ics, /DTSTART:20270110T093000/);
+  assert.match(ics, /DTEND:20270110T113000/);
+  assert.match(ics, /SUMMARY:Day 1: Fort/);
+});
+
+test('legText', () => {
+  assert.equal(legText(40), '40 min');
+  assert.equal(legText(135), '2h 15m');
+  assert.equal(legText(120), '2h');
+  assert.equal(legText(0), null);
+});
+
+test('the way there: road by default, flight only when abroad, the choice otherwise', () => {
+  assert.deepEqual(transportFor('', '', ''), { mode: '', flightOnly: false });
+  assert.deepEqual(transportFor('Bengaluru', 'Goa', ''), { mode: 'car_bus', flightOnly: false });
+  assert.deepEqual(transportFor('Bengaluru', 'Goa', 'bike'), { mode: 'bike', flightOnly: false });
+  const abroad = transportFor('Bengaluru', 'Bali', 'car_bus');
+  assert.equal(abroad.mode, 'flight');
+  assert.equal(abroad.flightOnly, true);
+});
+
+test('missing fields in order', () => {
+  assert.equal(missingField('', 'Goa', 'car_bus'), 'from');
+  assert.equal(missingField('Pune', ' ', 'car_bus'), 'to');
+  assert.equal(missingField('Pune', 'Goa', ''), 'transport');
+  assert.equal(missingField('Pune', 'Goa', 'flight'), null);
+});
+
+test('request body matches the website', () => {
+  const base = { from: ' Pune ', to: 'Goa ', days: 5, month: 3, mode: 'car_bus' as const, ...PERSONA_DEFAULTS };
+  const r = buildRequest(base);
+  assert.deepEqual(r, {
+    destination: 'Goa', duration: 5, startingPoint: 'Pune', transportMode: 'car_bus', travelMonth: '03',
+    preferences: { groupType: 'general', budget: 'moderate', pace: 'balanced', travelStyle: 'balanced', vibes: [], diet: null, interests: [] },
+  });
+  const r2 = buildRequest({ ...base, month: null, vibe: 'food', diet: 'jain', days: 40 }, { forceRegenerate: true });
+  assert.equal(r2.travelMonth, null);
+  assert.equal(r2.duration, 14);
+  assert.deepEqual(r2.preferences.vibes, ['food']);
+  assert.equal(r2.preferences.diet, 'jain');
+  assert.equal(r2.forceRegenerate, true);
+  assert.equal(buildRequest(base, { skipSeason: true }).travelMonth, null);
+});
+
+test('months start this month and run twelve', () => {
+  const m = upcomingMonths(new Date(2026, 11, 13));
+  assert.equal(m.length, 12);
+  assert.deepEqual(m[0], { month: 12, year: 2026, short: 'Dec' });
+  assert.deepEqual(m[1], { month: 1, year: 2027, short: 'Jan' });
+});
+
+test('place picks follow the season calendar', () => {
+  const plain = picksFor(null, null);
+  assert.equal(plain.title, 'Popular picks');
+  assert.equal(plain.picks[0].name, 'Goa');
+  assert.match(plain.picks[0].image, /^https:\/\/prayanaai\.com\/images\//);
+  const cal = { goa: { peak: [12], avoid: [7] }, kerala: { peak: [12], avoid: [] }, manali: { peak: [6], avoid: [12] } };
+  const dec = picksFor(12, cal);
+  assert.equal(dec.title, 'Good in December');
+  assert.ok(dec.picks.some((p) => p.id === 'goa'));
+  assert.ok(!dec.picks.some((p) => p.id === 'manali'), 'manali is avoided in December');
+  assert.ok(dec.picks.length <= 8);
+});
+
+test('season hint lines', () => {
+  assert.equal(hintLines(null, 5), null);
+  const good = hintLines({ severity: 'ok', known: true, climate: { highC: 32.4, lowC: 21, rainMm: 2 }, festivals: [] }, 12)!;
+  assert.equal(good.tone, 'good');
+  assert.equal(good.title, 'December is a good time to go');
+  assert.deepEqual(good.facts, ['21–32°C', 'Mostly dry']);
+  const bad = hintLines({ severity: 'block', reason: 'Monsoon closes the beaches', known: true, climate: null, festivals: [{ name: 'Ganesh Chaturthi' }] }, 7)!;
+  assert.equal(bad.tone, 'bad');
+  assert.equal(bad.title, 'Monsoon closes the beaches');
+  assert.deepEqual(bad.facts, ['Ganesh Chaturthi']);
+  const unknown = hintLines({ severity: 'ok', known: false, climate: { highC: 30, lowC: 20, rainMm: 200 } }, 7)!;
+  assert.equal(unknown.tone, 'plain');
+  assert.deepEqual(unknown.facts, ['20–30°C', 'Heavy rain']);
+});
+
+test('monthNumber', () => {
+  assert.equal(monthNumber('October'), 10);
+  assert.equal(monthNumber('oct'), 10);
+  assert.equal(monthNumber('nope'), null);
+});
+
+test('server errors become what the form shows', () => {
+  const season = errorOutcome({ status: 422, data: { error: 'SEASON_INFEASIBLE', message: 'Monsoon', suggestedMonths: ['October'], travelMonth: '07' } });
+  assert.equal(season.kind, 'season');
+  assert.deepEqual((season as any).advice.suggestedMonths, ['October']);
+  assert.equal(errorOutcome({ status: 402, data: { error: 'INSUFFICIENT_CREDITS', message: 'Need 5' } }).kind, 'noCredits');
+  assert.equal(errorOutcome({ status: 500, data: null }).kind, 'error');
+});
+
+test('generatePlan: success, low quality, cancel', async () => {
+  const calls: any[] = [];
+  (globalThis as any).__api = async (endpoint: string, options: any) => {
+    calls.push({ endpoint, body: JSON.parse(options.body) });
+    return { success: true, data: { markdown: '# T\n## Day 1: A', title: 'T', aiCredits: { balance: 95 }, seasonAdvice: { severity: 'warn', reason: 'Hot' } } };
+  };
+  const req = buildRequest({ from: 'Pune', to: 'Goa', days: 3, month: null, mode: 'car_bus', ...PERSONA_DEFAULTS });
+  const ok = await generatePlan(req, 'pid-1', new AbortController());
+  assert.equal(ok.kind, 'ok');
+  assert.equal((ok as any).creditsLeft, 95);
+  assert.equal((ok as any).seasonAdvice.reason, 'Hot');
+  assert.equal(calls[0].endpoint, '/itinerary/generate-markdown');
+  assert.equal(calls[0].body.progressId, 'pid-1');
+
+  (globalThis as any).__api = async () => ({ success: true, data: { isLowQuality: true, warnings: ['thin'] } });
+  assert.equal((await generatePlan(req, 'p', new AbortController())).kind, 'lowQuality');
+
+  const ctrl = new AbortController();
+  (globalThis as any).__api = (_e: string, o: any) =>
+    new Promise((_r, reject) => o.signal.addEventListener('abort', () => reject(Object.assign(new Error('x'), { name: 'AbortError' }))));
+  const p = generatePlan(req, 'p', ctrl);
+  ctrl.abort();
+  assert.equal((await p).kind, 'cancelled');
+
+  (globalThis as any).__api = async () => { throw { status: 422, data: { error: 'SEASON_INFEASIBLE', message: 'Monsoon' } }; };
+  assert.equal((await generatePlan(req, 'p', new AbortController())).kind, 'season');
+});
+
+test('progress and structured plan', async () => {
+  (globalThis as any).__api = async (e: string) =>
+    e.startsWith('/itinerary/progress/') ? { success: true, data: { total: 3, days: [{ day: 1, title: 'Beaches' }], done: false } } : null;
+  const pr = await fetchProgress('abc');
+  assert.deepEqual(pr, { total: 3, days: [{ day: 1, title: 'Beaches' }], done: false });
+  (globalThis as any).__api = async () => ({ success: true, data: null });
+  assert.equal(await fetchProgress('abc'), null);
+
+  let polls = 0;
+  (globalThis as any).__api = async (e: string) => {
+    if (e === '/itinerary/generate') return { success: true, pollUrl: '/api/itinerary/status/j1', pollInterval: 1 };
+    polls++;
+    return polls < 2 ? { status: 'processing' } : { status: 'completed', data: { itinerary: { slug: 's', days: [{ dayNumber: 1 }] } } };
+  };
+  const req = buildRequest({ from: 'Pune', to: 'Goa', days: 3, month: null, mode: 'car_bus', ...PERSONA_DEFAULTS });
+  const it = await fetchStructuredPlan(req);
+  assert.equal(it.slug, 's');
+  assert.equal(polls, 2);
+});

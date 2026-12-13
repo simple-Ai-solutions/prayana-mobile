@@ -8,4 +8,9 @@ const call = (name) => async (arg) => {
 const holidayPackagesAPI = { calculatePrice: call('__calculatePrice'), search: call('__packageSearch') };
 const activityMarketplaceAPI = { searchActivities: call('__activitySearch') };
 const esimAPI = { getCatalogue: call('__esimCatalogue') };
-module.exports = { holidayPackagesAPI, activityMarketplaceAPI, esimAPI };
+// Any other endpoint: globalThis.__api(endpoint, options) answers it.
+const makeAPICall = async (endpoint, options) => {
+  if (typeof globalThis.__api !== 'function') throw new Error('no __api set by the test');
+  return globalThis.__api(endpoint, options || {});
+};
+module.exports = { holidayPackagesAPI, activityMarketplaceAPI, esimAPI, makeAPICall };

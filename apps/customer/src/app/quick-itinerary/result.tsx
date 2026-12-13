@@ -1,434 +1,632 @@
-// Quick Itinerary result — renders a generated (or fetched) itinerary using the
-// shared MarkdownItineraryView. Accepts either inline `data` (from generation),
-// or an `id` to fetch, plus graceful loading/error states.
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ActivityIndicator,
-  TouchableOpacity,
-  Share,
-  Alert,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { ChevronLeft, Share2, AlertCircle } from 'lucide-react-native';
+// 1-min trip plan — the guide. Cover, the trip's facts, day buttons that jump
+// to each day, every day with its route map, stops (why, travel time, hours,
+// Directions, tickets) and food; then book the trip, before you go, the tips,
+// "change something" with Isha, and Regenerate. Opens a plan just made (key),
+// a saved plan by its link (slug) or one from the phone's history (recentId).
+// The website's /itinerary/[slug] guide, in black and white.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, Image, Share, ActivityIndicator, Alert } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import {
-  useTheme,
-  colors,
-  spacing,
-  fontSize,
-  fontWeight,
-  borderRadius,
-  Button,
-} from '@prayana/shared-ui';
-import { itineraryAPI, makeAPICall } from '@prayana/shared-services';
-import { parseMarkdown } from '../../utils/markdownParser';
-import { MarkdownItineraryView } from '../../components/trip/MarkdownItineraryView';
-import { StructuredTimelineView } from '../../components/trip/StructuredTimelineView';
-import { TripEssentials } from '../../components/trip/TripEssentials';
-import { downloadItineraryPdf } from '../../utils/itineraryPdf';
-import { addRecentItinerary } from '../../utils/recentItineraries';
+import { fonts } from '@prayana/shared-ui';
+import { useAuth } from '@prayana/shared-hooks';
 import { goBack } from '../../lib/goBack';
+import { isGuest } from '../../lib/guestSession';
+import { usePlanColors } from '../../components/tripPlan/colors';
+import { DaySection } from '../../components/tripPlan/DaySection';
+import { BeforeYouGo } from '../../components/tripPlan/BeforeYouGo';
+import { CompleteYourTrip } from '../../components/tripPlan/CompleteYourTrip';
+import { RefineBox } from '../../components/tripPlan/RefineBox';
+import { PlanLoader } from '../../components/tripPlan/PlanLoader';
+import { buildGuide, transportLabel, type Guide } from '../../lib/tripPlan/guide';
+import {
+  fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, generatePlan, newProgressId, type PlanRequest,
+} from '../../lib/tripPlan/api';
+import { heldPlan, updateHeldPlan, pendingStructured, requestFor, rememberPlan, saveRequestFor } from '../../lib/tripPlan/store';
+import { getRecentItineraries, addRecentItinerary, setRecentItinerarySlug } from '../../utils/recentItineraries';
+import { downloadItineraryPdf } from '../../utils/itineraryPdf';
 
-type TabType = 'guide' | 'timeline' | 'essentials';
+const SITE = 'https://prayanaai.com';
+const COST = 5;
 
-// Pull a markdown string out of whatever shape the API returns.
-function extractMarkdown(result: any): string {
-  if (!result) return '';
-  if (typeof result === 'string') return result;
-  return (
-    result.content ||
-    result.markdown ||
-    result.markdownContent ||
-    result.data?.content ||
-    result.data?.markdown ||
-    result.itinerary?.content ||
-    ''
-  );
+const normMode = (t?: string | null): PlanRequest['transportMode'] => {
+  const v = String(t || '').toLowerCase();
+  return v.includes('flight') || v.includes('air') ? 'flight' : v.includes('bike') || v.includes('motor') ? 'bike' : 'car_bus';
+};
+
+/** A request good enough for the structured plan / Regenerate, from a saved record. */
+function requestFromRecord(r: { destination?: string; duration?: any; startingPoint?: string; transportMode?: string }): PlanRequest | null {
+  if (!r.destination) return null;
+  return {
+    destination: r.destination,
+    duration: Math.max(1, Math.min(14, parseInt(String(r.duration), 10) || 3)),
+    startingPoint: r.startingPoint || '',
+    transportMode: normMode(r.transportMode),
+    travelMonth: null,
+    preferences: { groupType: 'general', budget: 'moderate', pace: 'balanced', travelStyle: 'balanced', vibes: [], diet: null, interests: [] },
+  };
 }
 
-export default function QuickItineraryResultScreen() {
-  const { themeColors } = useTheme();
-  const params = useLocalSearchParams<{
-    data?: string;
-    id?: string;
-    destination?: string;
-    duration?: string;
-    startingPoint?: string;
-    transportMode?: string;
-    error?: string;
-  }>();
+export default function QuickPlanResult() {
+  const c = usePlanColors();
+  const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const guest = isGuest(user);
+  const params = useLocalSearchParams<{ key?: string; slug?: string; recentId?: string }>();
 
-  const destination = params.destination || 'Your Trip';
-  const duration = params.duration || '3';
-  // Prefer the params, but fall back to the guide's own header — an itinerary
-  // opened before those params existed (or restored from history) still has
-  // "**From:** Bangalore" and "**Transport:** flight" in its markdown, and
-  // without them the timeline silently regenerates a different trip.
-  const markdownForMeta = params.data ? (() => {
-    try { return JSON.parse(params.data)?.markdown || ''; } catch { return ''; }
-  })() : '';
-  const startingPoint =
-    params.startingPoint || markdownForMeta.match(/\*\*From:\*\*\s*([^\n*]+)/)?.[1]?.trim() || '';
-  const transportMode =
-    params.transportMode || markdownForMeta.match(/\*\*Transport:\*\*\s*([^\n*]+)/)?.[1]?.trim() || '';
+  const [markdown, setMarkdown] = useState('');
+  const [request, setRequest] = useState<PlanRequest | null>(null);
+  const [slug, setSlug] = useState<string | null>(null);
+  const [recentId, setRecentId] = useState<string | null>(null);
+  const [record, setRecord] = useState<any | null>(null);
+  const [recordLoading, setRecordLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [startDate, setStartDate] = useState<Date | null>(null);
+  const [regen, setRegen] = useState<{ pid: string; ctrl: AbortController } | null>(null);
+  const [regenMsg, setRegenMsg] = useState('');
 
-  const [markdown, setMarkdown] = useState<string>('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(params.error || null);
-  const [activeTab, setActiveTab] = useState<TabType>('guide');
-  const [structuredData, setStructuredData] = useState<any>(null);
-  const [structuredLoading, setStructuredLoading] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const dayY = useRef<Record<number, number>>({});
+  const daysTop = useRef(0);
+  const [activeDay, setActiveDay] = useState(1);
 
-  // Resolve content: inline data first, otherwise fetch by id.
-  useEffect(() => {
-    if (params.error) return;
-    if (params.data) {
-      try {
-        const parsedData = JSON.parse(params.data);
-        setMarkdown(extractMarkdown(parsedData));
-      } catch {
-        setMarkdown(String(params.data));
-      }
-      return;
+  // ---- load ----
+  const loadStructured = useCallback(async (req: PlanRequest, pending?: Promise<any> | null) => {
+    setRecordLoading(true);
+    const rec = (await (pending || fetchStructuredPlan(req)).catch(() => null)) || null;
+    setRecordLoading(false);
+    if (rec) {
+      setRecord(rec);
+      const s = rec.slug || rec.urlSlug || null;
+      if (s) setSlug((cur) => cur || s);
     }
-    if (params.id) {
-      let active = true;
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
       setLoading(true);
-      (async () => {
-        try {
-          const res = await itineraryAPI.getById(params.id!);
-          const item = res?.data?.[0] || res?.data || res;
-          const md =
-            extractMarkdown(item) ||
-            (item?.markdownItineraryId
-              ? extractMarkdown(await itineraryAPI.getMarkdown(item.markdownItineraryId))
-              : '');
-          if (active) setMarkdown(md);
-        } catch (e: any) {
-          if (active) setError(e?.message || 'Failed to load itinerary');
-        } finally {
-          if (active) setLoading(false);
+      setError('');
+      if (params.key) {
+        const held = heldPlan(params.key);
+        if (!held) {
+          setError('This plan is no longer open. Find it under Recent plans on Home.');
+          setLoading(false);
+          return;
         }
-      })();
-      return () => {
-        active = false;
-      };
-    }
-  }, [params.data, params.id, params.error]);
-
-  const parsed = useMemo(() => parseMarkdown(markdown || ''), [markdown]);
-
-  // Auto-save to local "Recent Itineraries" history once content is ready.
-  useEffect(() => {
-    if (!markdown || !destination) return;
-    addRecentItinerary({
-      title: parsed.title || `${destination} Trip`,
-      destination,
-      duration,
-      markdown,
-      startingPoint,
-      transportMode,
-      markdownItineraryId: params.id,
-    });
-  }, [markdown, destination, duration, parsed.title, params.id, startingPoint, transportMode]);
-
-  const handleShare = useCallback(async () => {
-    try {
-      await Share.share({
-        title: parsed.title || `${destination} Itinerary`,
-        message:
-          markdown || `Check out my ${duration}-day ${destination} itinerary on Prayana!`,
-      });
-    } catch (e) {
-      // user cancelled — ignore
-    }
-  }, [parsed.title, markdown, destination, duration]);
-
-  const handleDownloadPdf = useCallback(async () => {
-    const res = await downloadItineraryPdf({
-      markdown: markdown || '',
-      title: parsed.title || `${destination} Trip`,
-      destination,
-      duration,
-    });
-    if (!res.ok) {
-      Alert.alert('Download failed', res.error || 'Could not create the PDF. Please try again.');
-    }
-  }, [markdown, parsed.title, destination, duration]);
-
-  // Generate structured timeline data on first switch to the Timeline tab.
-  const handleGenerateStructured = useCallback(async (forceRegenerate = false) => {
-    setStructuredLoading(true);
-    try {
-      // This used to hardcode car_bus and omit the origin entirely, so a
-      // Bangalore->Manali flight came back as a road trip between two unrelated
-      // cities: the backend was told only "Manali, 5 days, by road" and filled
-      // in a plausible drive. Send the trip the user actually asked for.
-      // The mode decides the whole trip: 'car_bus' for Bangalore->Manali returns
-      // a 2000km overland drive via Nagpur, not the flight itinerary. Values can
-      // be free text recovered from the guide header ("Flight", "Car / Bus"), so
-      // normalise rather than silently falling back to road.
-      const VALID_MODES = ['car_bus', 'bike', 'flight'];
-      const norm = String(transportMode || '').trim().toLowerCase();
-      const rawMode =
-        norm.includes('flight') || norm.includes('plane') || norm.includes('air') ? 'flight'
-        : norm.includes('bike') || norm.includes('motorcycle') ? 'bike'
-        : norm.includes('car') || norm.includes('bus') || norm.includes('road') ? 'car_bus'
-        : norm;
-      const safeMode = VALID_MODES.includes(rawMode) ? rawMode : 'car_bus';
-      const response = await makeAPICall('/itinerary/generate', {
-        method: 'POST',
-        body: JSON.stringify({
-          destination,
-          duration: Number(duration),
-          transportMode: safeMode,
-          ...(startingPoint ? { startingPoint } : {}),
-          // Without this the server's reuse fast-path returns the SAME stored
-          // itinerary (one case was 11 weeks old), so Regenerate was a no-op
-          // that still cost the user credits.
-          ...(forceRegenerate ? { forceRegenerate: true } : {}),
-          preferences: { budget: 'moderate', interests: [], travelStyle: 'relaxed', groupType: 'general' },
-        }),
-        timeout: 60000,
-      });
-      const extractItinerary = (payload: any) =>
-        payload?.data?.data?.itinerary || payload?.data?.itinerary || payload?.itinerary || payload?.data;
-      const inline = extractItinerary(response);
-      if (inline && (inline.days || inline.itinerary)) {
-        setStructuredData(inline.itinerary || inline);
+        setMarkdown(held.markdown);
+        setRequest(held.request);
+        setSlug(held.slug);
+        setRecentId(held.recentId || null);
+        setLoading(false);
+        const pending = pendingStructured.get(params.key) || null;
+        pendingStructured.delete(params.key);
+        loadStructured(held.request, pending);
         return;
       }
-      const pollUrl: string | undefined = response?.pollUrl;
-      const interval = response?.pollInterval || 2000;
-      if (pollUrl) {
-        const endpoint = pollUrl.replace(/^\/api/, '');
-        for (let i = 0; i < 40; i++) {
-          await new Promise((r) => setTimeout(r, interval));
-          let poll: any;
-          try { poll = await makeAPICall(endpoint); } catch { continue; }
-          if (poll?.status === 'completed') {
-            const it = extractItinerary(poll);
-            setStructuredData(it?.days ? it : (it?.itinerary || it));
-            return;
-          }
-          if (poll?.status === 'failed') break;
+      if (params.slug) {
+        const rec = await fetchPlanBySlug(params.slug);
+        if (!alive) return;
+        if (!rec?.markdown) {
+          setError('Couldn’t open this plan. Check your internet and try again.');
+          setLoading(false);
+          return;
         }
+        setMarkdown(rec.markdown);
+        setRecord(rec);
+        setSlug(rec.slug || params.slug);
+        setRequest(requestFromRecord(rec));
+        setLoading(false);
+        return;
       }
-    } catch (e: any) {
-      // leave structuredData null — the Timeline view shows a generate prompt
-    } finally {
-      setStructuredLoading(false);
-    }
-  }, [destination, duration, startingPoint, transportMode]);
+      if (params.recentId) {
+        const list = await getRecentItineraries();
+        const it = list.find((x) => x.id === params.recentId);
+        if (!alive) return;
+        if (!it) {
+          setError('This plan isn’t on your phone any more.');
+          setLoading(false);
+          return;
+        }
+        setMarkdown(it.markdown);
+        setRecentId(it.id);
+        setSlug(it.slug || null);
+        const req = (await requestFor(it.id)) || requestFromRecord(it);
+        setRequest(req);
+        setLoading(false);
+        if (it.slug) {
+          const rec = await fetchPlanBySlug(it.slug);
+          if (alive && rec) setRecord(rec);
+        } else if (req) loadStructured(req);
+        return;
+      }
+      setError('No plan to show.');
+      setLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [params.key, params.slug, params.recentId, loadStructured]);
 
-  // Regenerate on demand. Without this the timeline generates exactly once and
-  // any wrong result — e.g. one produced before the origin/transport fix, or a
-  // stale cached trip — is stuck on screen with no way to retry.
-  const handleRegenerate = useCallback(() => {
-    setStructuredData(null);
-    handleGenerateStructured(true);
-  }, [handleGenerateStructured]);
+  // Keep the link with the saved plan once the server has made one.
+  useEffect(() => {
+    if (!slug) return;
+    if (recentId) setRecentItinerarySlug(recentId, slug);
+    if (params.key) updateHeldPlan(params.key, { slug });
+    if (request) rememberPlan({ destination: request.destination, days: request.duration, slug });
+  }, [slug, recentId, params.key, request]);
 
-  const handleTabChange = useCallback((tab: TabType) => {
-    setActiveTab(tab);
-    if (tab === 'timeline' && !structuredData && !structuredLoading) {
-      handleGenerateStructured();
+  const guide: Guide | null = useMemo(() => (markdown ? buildGuide(markdown, record) : null), [markdown, record]);
+  const destination = guide?.meta.destination || request?.destination || '';
+  const title = guide?.meta.title || `${request?.duration || ''}-day ${destination} trip`;
+
+  // A photo for stops the record has none for.
+  useEffect(() => {
+    if (!guide || !destination) return;
+    const missing = guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.image).map((p) => p.name).slice(0, 24);
+    if (!missing.length) return;
+    let alive = true;
+    fetchPlaceImages(missing, destination).then((m) => alive && setPhotos((cur) => ({ ...cur, ...m })));
+    return () => {
+      alive = false;
+    };
+    // once per plan, not per photo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [markdown, destination, !!record]);
+
+  // Each photo once: a stop whose photo already showed goes without one
+  // (the record sometimes gives two stops the same picture).
+  const days = useMemo(() => {
+    if (!guide) return [];
+    const used = new Set<string>();
+    const once = (url?: string | null) => {
+      if (!url || used.has(url)) return null;
+      used.add(url);
+      return url;
+    };
+    return guide.days.map((d) => {
+      const slots = d.slots.map((sl) => ({
+        ...sl,
+        places: sl.places.map((p) => ({ ...p, image: once(p.image || photos[p.name] || null) })),
+      }));
+      return { ...d, slots, image: slots.flatMap((sl) => sl.places).find((p) => p.image)?.image || null };
+    });
+  }, [guide, photos]);
+
+  // The cover is the place itself, not the first stop (on a road trip that's
+  // somewhere on the way, or the start city).
+  const [placePhoto, setPlacePhoto] = useState<string | null>(null);
+  useEffect(() => {
+    if (!destination) return;
+    let alive = true;
+    fetchPlaceImages([destination], destination).then((m) => alive && setPlacePhoto(m[destination] || null));
+    return () => {
+      alive = false;
+    };
+  }, [destination]);
+  const cover = placePhoto || days[days.length - 1]?.image || days[0]?.image || null;
+  const shownDays = guest ? days.slice(0, 1) : days;
+  const countryCode: string | null = record?.emergencyContacts?.countryCode ? String(record.emergencyContacts.countryCode).toUpperCase() : null;
+
+  // ---- actions ----
+  const share = useCallback(async () => {
+    try {
+      const link = slug ? `${SITE}/itinerary/${slug}` : null;
+      const lines = [
+        `${title}`,
+        guide?.meta.tagline || '',
+        ...days.map((d) => `Day ${d.dayNumber}: ${d.title}`),
+        link ? `\nOpen the full plan: ${link}` : '\nMade with Prayana — prayanaai.com',
+      ].filter(Boolean);
+      await Share.share({ title, message: lines.join('\n'), ...(link ? { url: link } : {}) });
+    } catch {
+      /* closed */
     }
-  }, [structuredData, structuredLoading, handleGenerateStructured]);
+  }, [slug, title, guide, days]);
+
+  const pdf = useCallback(async () => {
+    const res = await downloadItineraryPdf({ markdown, title, destination, duration: String(request?.duration || days.length) });
+    if (!res.ok) Alert.alert('Download failed', res.error || 'Could not make the PDF. Please try again.');
+  }, [markdown, title, destination, request, days.length]);
+
+  const newTrip = () => router.replace('/quick-itinerary' as any);
+  const openPlace = (name: string) => {
+    const stop = days.flatMap((d) => d.slots.flatMap((x) => x.places)).find((p) => p.name === name);
+    router.push({
+      pathname: '/destination/[location]/[place]',
+      params: {
+        location: encodeURIComponent(destination),
+        place: encodeURIComponent(name),
+        preview: JSON.stringify({ name, category: '', rating: stop?.rating ?? null, shortDescription: stop?.description || '', image: stop?.image || '', duration: stop?.duration || '' }),
+      },
+    } as any);
+  };
+
+  const regenerate = useCallback(async () => {
+    if (!request || regen) return;
+    if (guest) {
+      router.push('/(auth)/login' as any);
+      return;
+    }
+    const pid = newProgressId();
+    const ctrl = new AbortController();
+    setRegen({ pid, ctrl });
+    setRegenMsg('');
+    const req = { ...request, forceRegenerate: true };
+    const structured = fetchStructuredPlan(req);
+    const out = await generatePlan(req, pid, ctrl);
+    setRegen(null);
+    if (out.kind === 'ok') {
+      setMarkdown(out.markdown);
+      setRecord(null);
+      setPhotos({});
+      setSlug(out.slug);
+      const id = await addRecentItinerary({
+        title: out.title || title,
+        destination: request.destination,
+        duration: String(request.duration),
+        markdown: out.markdown,
+        startingPoint: request.startingPoint,
+        transportMode: request.transportMode,
+      });
+      if (id) {
+        setRecentId(id);
+        saveRequestFor(id, request);
+      }
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+      loadStructured(request, structured);
+    } else if (out.kind === 'noCredits') setRegenMsg(`${out.message} A new plan uses ${COST} credits.`);
+    else if (out.kind === 'cancelled') setRegenMsg('');
+    else if (out.kind === 'error') setRegenMsg(out.message);
+    else if (out.kind === 'timeout') setRegenMsg('This is taking longer than usual. Please try again.');
+    else setRegenMsg('Isha couldn’t write a better plan just now. Please try again.');
+  }, [request, regen, guest, title, loadStructured]);
+
+  const refetchAfterRefine = useCallback(async () => {
+    if (!slug) return;
+    const rec = await fetchPlanBySlug(slug);
+    if (rec?.markdown) {
+      setMarkdown(rec.markdown);
+      setRecord(rec);
+      if (recentId) {
+        // keep the phone's copy in step
+        addRecentItinerary({
+          title: rec.title || title,
+          destination: rec.destination || destination,
+          duration: String(rec.duration || request?.duration || ''),
+          markdown: rec.markdown,
+          startingPoint: rec.startingPoint || request?.startingPoint,
+          transportMode: rec.transportMode || request?.transportMode,
+          slug,
+        });
+      }
+    }
+  }, [slug, recentId, title, destination, request]);
+
+  const jumpTo = (n: number) => {
+    const y = dayY.current[n];
+    if (y == null) return;
+    setActiveDay(n);
+    scrollRef.current?.scrollTo({ y: Math.max(0, daysTop.current + y - 64), animated: true });
+  };
+  const onScroll = (y: number) => {
+    let cur = 1;
+    for (const d of shownDays) {
+      const top = dayY.current[d.dayNumber];
+      if (top != null && daysTop.current + top - 90 <= y) cur = d.dayNumber;
+    }
+    if (cur !== activeDay) setActiveDay(cur);
+  };
+
+  const dateFor = (n: number) => {
+    if (!startDate) return null;
+    const d = new Date(startDate);
+    d.setDate(d.getDate() + n - 1);
+    return d;
+  };
+
+  // ---- render ----
+  if (loading || error || !guide) {
+    return (
+      <SafeAreaView style={[s.root, { backgroundColor: c.bg }]}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <View style={s.topBar}>
+          <Pressable onPress={() => goBack()} accessibilityRole="button" accessibilityLabel="Back" style={[s.round, { borderColor: c.line, backgroundColor: c.bg }]}>
+            <Ionicons name="chevron-back" size={20} color={c.ink} />
+          </Pressable>
+        </View>
+        <View style={s.center}>
+          {loading ? (
+            <ActivityIndicator color={c.ink} />
+          ) : (
+            <>
+              <Text style={[s.errTitle, { color: c.ink }]}>{error || 'This plan is empty.'}</Text>
+              <Pressable onPress={newTrip} accessibilityRole="button" style={[s.primary, { backgroundColor: c.ink, marginTop: 16 }]}>
+                <Text style={[s.primaryText, { color: c.onInk }]}>Plan a new trip</Text>
+              </Pressable>
+            </>
+          )}
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const facts = [
+    { icon: 'calendar-outline' as const, label: 'Duration', value: guide.meta.duration || `${days.length} days` },
+    { icon: 'sunny-outline' as const, label: 'Best time', value: guide.meta.bestTime },
+    { icon: 'wallet-outline' as const, label: 'Budget', value: guide.meta.budget },
+    { icon: 'navigate-outline' as const, label: 'Getting there', value: guide.meta.transport || transportLabel(request?.transportMode) },
+  ].filter((f) => f.value);
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: themeColors.background }]}
-      edges={['top']}
-    >
+    <View style={[s.root, { backgroundColor: c.bg }]}>
       <Stack.Screen options={{ headerShown: false }} />
-
-      {/* Header */}
-      <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-        <TouchableOpacity onPress={() => goBack()} style={styles.iconBtn}>
-          <ChevronLeft size={26} color={themeColors.text} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: themeColors.text }]} numberOfLines={1}>
-          {destination}
-        </Text>
-        <TouchableOpacity onPress={handleDownloadPdf} style={styles.iconBtn} disabled={!markdown}>
-          <Ionicons
-            name="download-outline"
-            size={20}
-            color={markdown ? themeColors.text : themeColors.textTertiary}
-          />
-        </TouchableOpacity>
-        <TouchableOpacity onPress={handleShare} style={styles.iconBtn} disabled={!markdown}>
-          <Share2
-            size={22}
-            color={markdown ? themeColors.text : themeColors.textTertiary}
-          />
-        </TouchableOpacity>
-      </View>
-
-      {/* Body */}
-      {loading ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary[500]} size="large" />
-          <Text style={[styles.centerText, { color: themeColors.textSecondary }]}>
-            Loading your itinerary…
-          </Text>
-        </View>
-      ) : error ? (
-        <View style={styles.center}>
-          <AlertCircle size={48} color={colors.error} />
-          <Text style={[styles.centerTitle, { color: themeColors.text }]}>
-            Couldn’t generate itinerary
-          </Text>
-          <Text style={[styles.centerText, { color: themeColors.textSecondary }]}>
-            {error}
-          </Text>
-          <Button
-            title="Try Again"
-            onPress={() => goBack()}
-            variant="primary"
-            style={{ marginTop: spacing.lg }}
-          />
-        </View>
-      ) : !markdown ? (
-        <View style={styles.center}>
-          <ActivityIndicator color={colors.primary[500]} size="large" />
-          <Text style={[styles.centerText, { color: themeColors.textSecondary }]}>
-            Preparing your plan…
-          </Text>
-        </View>
-      ) : (
-        <>
-          {/* Tab Bar — Travel Guide · Timeline · Essentials */}
-          <View style={[styles.tabBar, { backgroundColor: themeColors.surface, borderBottomColor: themeColors.border }]}>
-            <TouchableOpacity
-              style={[styles.tab, activeTab === 'guide' && styles.tabActive]}
-              onPress={() => handleTabChange('guide')}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="book-outline" size={16} color={activeTab === 'guide' ? '#06B6D4' : themeColors.textSecondary} />
-              <Text style={[styles.tabText, { color: themeColors.textSecondary }, activeTab === 'guide' && styles.tabTextActive]}>
-                Travel Guide
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.tab, activeTab === 'timeline' && styles.tabActive]}
-              onPress={() => handleTabChange('timeline')}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="git-branch-outline" size={16} color={activeTab === 'timeline' ? '#06B6D4' : themeColors.textSecondary} />
-              <Text style={[styles.tabText, { color: themeColors.textSecondary }, activeTab === 'timeline' && styles.tabTextActive]}>
-                Timeline
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.tab, activeTab === 'essentials' && styles.tabActive]}
-              onPress={() => handleTabChange('essentials')}
-              activeOpacity={0.7}
-            >
-              <Ionicons name="briefcase-outline" size={16} color={activeTab === 'essentials' ? '#06B6D4' : themeColors.textSecondary} />
-              <Text style={[styles.tabText, { color: themeColors.textSecondary }, activeTab === 'essentials' && styles.tabTextActive]}>
-                Essentials
-              </Text>
-            </TouchableOpacity>
+      <ScrollView
+        ref={scrollRef}
+        stickyHeaderIndices={[2]}
+        onScroll={(e) => onScroll(e.nativeEvent.contentOffset.y)}
+        scrollEventThrottle={64}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingBottom: 40 + insets.bottom }}
+      >
+        {/* 0 — cover */}
+        <View style={[s.cover, { backgroundColor: '#111111' }]}>
+          {cover ? <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} resizeMode="cover" /> : null}
+          <LinearGradient colors={['rgba(0,0,0,0.45)', 'rgba(0,0,0,0.05)', 'rgba(0,0,0,0.85)']} locations={[0, 0.4, 1]} style={StyleSheet.absoluteFill} />
+          <View style={[s.coverBar, { paddingTop: insets.top + 8 }]}>
+            <Pressable onPress={() => goBack()} accessibilityRole="button" accessibilityLabel="Back" style={s.glass}>
+              <Ionicons name="chevron-back" size={20} color="#FFFFFF" />
+            </Pressable>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable onPress={pdf} accessibilityRole="button" accessibilityLabel="Download PDF" style={s.glass}>
+                <Ionicons name="download-outline" size={19} color="#FFFFFF" />
+              </Pressable>
+              <Pressable onPress={share} accessibilityRole="button" accessibilityLabel="Share plan" style={s.glass}>
+                <Ionicons name="share-outline" size={19} color="#FFFFFF" />
+              </Pressable>
+            </View>
           </View>
+          <View style={s.coverText}>
+            <View style={s.sticker}>
+              <Text style={s.stickerText}>
+                {days.length}-DAY TRIP{guide.meta.from ? ` · FROM ${guide.meta.from.toUpperCase()}` : ''}
+              </Text>
+            </View>
+            <Text style={s.coverTitle} numberOfLines={3}>{title}</Text>
+            {!!guide.meta.tagline && <Text style={s.coverTag} numberOfLines={2}>{guide.meta.tagline}</Text>}
+          </View>
+        </View>
 
-          {/* Tab Content */}
-          {activeTab === 'guide' ? (
-            <MarkdownItineraryView
-              parsed={parsed}
-              destination={destination}
-              duration={duration}
-              transportMode="mixed"
-            />
-          ) : activeTab === 'essentials' ? (
-            <TripEssentials destination={destination} />
-          ) : (
-            <View style={{ flex: 1 }}>
-              {structuredData && !structuredLoading ? (
-                <TouchableOpacity
-                  style={styles.regenerateBtn}
-                  onPress={handleRegenerate}
-                  accessibilityRole="button"
-                  accessibilityLabel="Regenerate timeline"
-                >
-                  <Ionicons name="refresh" size={14} color="#06B6D4" />
-                  <Text style={styles.regenerateText}>Regenerate timeline</Text>
-                </TouchableOpacity>
-              ) : null}
-              <StructuredTimelineView
-                structuredData={structuredData}
-                destination={destination}
-                loading={structuredLoading}
-                onGenerateStructured={handleRegenerate}
-              />
+        {/* 1 — facts + actions */}
+        <View style={s.pad}>
+          <View style={s.factGrid}>
+            {facts.map((f) => (
+              <View key={f.label} style={[s.fact, { borderColor: c.line, backgroundColor: c.card }]}>
+                <Ionicons name={f.icon} size={16} color={c.ink} />
+                <Text style={[s.factLabel, { color: c.muted }]}>{f.label}</Text>
+                <Text style={[s.factValue, { color: c.ink }]} numberOfLines={3}>{f.value}</Text>
+              </View>
+            ))}
+          </View>
+          <View style={s.actionRow}>
+            <Pressable onPress={share} accessibilityRole="button" style={[s.action, { backgroundColor: c.ink }]}>
+              <Ionicons name="share-social-outline" size={16} color={c.onInk} />
+              <Text style={[s.actionText, { color: c.onInk }]}>Share</Text>
+            </Pressable>
+            <Pressable onPress={pdf} accessibilityRole="button" style={[s.action, { borderColor: c.line, borderWidth: 1 }]}>
+              <Ionicons name="document-outline" size={16} color={c.ink} />
+              <Text style={[s.actionText, { color: c.ink }]}>PDF</Text>
+            </Pressable>
+            <Pressable onPress={newTrip} accessibilityRole="button" style={[s.action, { borderColor: c.line, borderWidth: 1 }]}>
+              <Ionicons name="add" size={17} color={c.ink} />
+              <Text style={[s.actionText, { color: c.ink }]}>New trip</Text>
+            </Pressable>
+          </View>
+          {recordLoading && (
+            <View style={s.loadingLine}>
+              <ActivityIndicator size="small" color={c.muted} />
+              <Text style={[s.loadingText, { color: c.muted }]}>Adding maps, photos and opening hours…</Text>
             </View>
           )}
-        </>
-      )}
-    </SafeAreaView>
+        </View>
+
+        {/* 2 — day buttons (sticky) */}
+        <View style={[s.pillsBar, { backgroundColor: c.bg, borderBottomColor: c.line, paddingTop: Math.max(16, insets.top + 6) }]}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.pills}>
+            {days.map((d) => {
+              const on = activeDay === d.dayNumber;
+              const locked = guest && d.dayNumber > 1;
+              return (
+                <Pressable
+                  key={d.dayNumber}
+                  onPress={() => (locked ? jumpTo(1) : jumpTo(d.dayNumber))}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                  accessibilityLabel={`Day ${d.dayNumber}: ${d.title}`}
+                  style={[s.pill, { borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card }]}
+                >
+                  {locked && <Ionicons name="lock-closed" size={11} color={c.muted} />}
+                  <Text style={[s.pillText, { color: on ? c.onInk : c.ink }]}>Day {d.dayNumber}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* 3 — the days */}
+        <View style={s.pad} onLayout={(e) => (daysTop.current = e.nativeEvent.layout.y)}>
+          {shownDays.map((d) => (
+            <View key={d.dayNumber} onLayout={(e) => (dayY.current[d.dayNumber] = e.nativeEvent.layout.y)}>
+              <DaySection
+                day={d}
+                place={destination}
+                weekday={dateFor(d.dayNumber)?.getDay() ?? null}
+                dateLabel={dateFor(d.dayNumber)?.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) || null}
+                c={c}
+                onOpenPlace={openPlace}
+              />
+            </View>
+          ))}
+
+          {guest && days.length > 1 && (
+            <View style={[s.gate, { borderColor: c.ink }]}>
+              <Ionicons name="lock-closed" size={22} color={c.ink} />
+              <Text style={[s.gateTitle, { color: c.ink }]}>See all {days.length} days</Text>
+              <Text style={[s.gateSub, { color: c.muted }]}>Sign in free to open the full plan, share it and get 100 Isha credits.</Text>
+              <Pressable onPress={() => router.push('/(auth)/login' as any)} accessibilityRole="button" style={[s.primary, { backgroundColor: c.ink, marginTop: 14, alignSelf: 'stretch' }]}>
+                <Text style={[s.primaryText, { color: c.onInk }]}>Sign in to continue</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {!guest && (
+            <>
+              {/* finale */}
+              <View style={[s.finale, { backgroundColor: c.ink }]}>
+                <Text style={[s.finaleKicker, { color: c.onInk }]}>THAT’S YOUR TRIP</Text>
+                <Text style={[s.finaleTitle, { color: c.onInk }]}>
+                  {days.length} days in {destination}, ready to go.
+                </Text>
+                <View style={s.finaleRow}>
+                  <Pressable onPress={share} accessibilityRole="button" style={[s.finaleBtn, { backgroundColor: c.onInk }]}>
+                    <Text style={[s.finaleBtnText, { color: c.ink }]}>Share with friends</Text>
+                  </Pressable>
+                  <Pressable onPress={newTrip} accessibilityRole="button" style={[s.finaleBtn, { borderColor: c.onInk, borderWidth: 1 }]}>
+                    <Text style={[s.finaleBtnText, { color: c.onInk }]}>Plan another</Text>
+                  </Pressable>
+                </View>
+              </View>
+
+              <CompleteYourTrip c={c} destination={destination} countryCode={countryCode} />
+
+              <BeforeYouGo c={c} destination={destination} days={days} record={record} startDate={startDate} onPickDate={setStartDate} />
+
+              {guide.tips.length > 0 && <Tips c={c} sections={guide.tips} />}
+
+              <RefineBox
+                c={c}
+                slug={slug}
+                enabled={!!slug}
+                disabledNote={recordLoading ? 'Isha is still saving this plan — you can change it in a moment.' : 'This plan can’t be edited. Regenerate it to get one Isha can change.'}
+                onChanged={refetchAfterRefine}
+              />
+
+              {request && (
+                <View style={[s.regen, { borderColor: c.line }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.regenTitle, { color: c.ink }]}>Not quite right?</Text>
+                    <Text style={[s.regenSub, { color: c.muted }]}>Isha writes a fresh plan with the same choices. Uses {COST} credits.</Text>
+                  </View>
+                  <Pressable onPress={regenerate} accessibilityRole="button" style={[s.regenBtn, { borderColor: c.ink }]}>
+                    <Ionicons name="refresh" size={15} color={c.ink} />
+                    <Text style={[s.regenBtnText, { color: c.ink }]}>Regenerate</Text>
+                  </Pressable>
+                </View>
+              )}
+              {!!regenMsg && <Text style={[s.regenMsg, { color: c.bad }]}>{regenMsg}</Text>}
+            </>
+          )}
+        </View>
+      </ScrollView>
+
+      <PlanLoader
+        visible={!!regen}
+        progressId={regen?.pid || null}
+        destination={destination}
+        days={request?.duration || days.length}
+        onCancel={() => regen?.ctrl.abort()}
+      />
+    </View>
   );
 }
 
-const styles = StyleSheet.create({
-  regenerateBtn: {
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-    marginHorizontal: spacing.lg, marginTop: spacing.md, paddingVertical: 10,
-    borderRadius: 999, borderWidth: 1, borderColor: '#06B6D4',
-  },
-  regenerateText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: '#06B6D4' },
-  container: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderBottomWidth: 1,
-  },
-  iconBtn: { padding: spacing.xs },
-  headerTitle: {
-    flex: 1,
-    textAlign: 'center',
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
-    marginHorizontal: spacing.sm,
-  },
-  tabBar: {
-    flexDirection: 'row',
-    borderBottomWidth: 1,
-  },
-  tab: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: spacing.md,
-    gap: 6,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
-  },
-  tabActive: { borderBottomColor: '#06B6D4' },
-  tabText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
-  tabTextActive: { color: '#06B6D4', fontWeight: fontWeight.semibold },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xl,
-  },
-  centerTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
-    marginTop: spacing.md,
-  },
-  centerText: {
-    fontSize: fontSize.sm,
-    textAlign: 'center',
-    marginTop: spacing.sm,
-  },
+function Tips({ c, sections }: { c: ReturnType<typeof usePlanColors>; sections: Guide['tips'] }) {
+  const [open, setOpen] = useState<string | null>(null);
+  return (
+    <View style={{ marginTop: 28 }}>
+      <Text style={[s.h2, { color: c.ink }]}>Good to know</Text>
+      <View style={[s.tipsCard, { borderColor: c.line }]}>
+        {sections.map((sec, i) => {
+          const on = open === sec.title;
+          return (
+            <View key={sec.title} style={i ? { borderTopWidth: 1, borderTopColor: c.line } : null}>
+              <Pressable onPress={() => setOpen(on ? null : sec.title)} accessibilityRole="button" accessibilityState={{ expanded: on }} style={s.tipHead}>
+                <Text style={[s.tipTitle, { color: c.ink }]}>{sec.title}</Text>
+                <Ionicons name={on ? 'chevron-up' : 'chevron-down'} size={18} color={c.ink} />
+              </Pressable>
+              {on && (
+                <View style={s.tipBody}>
+                  {sec.items.map((t, j) => (
+                    <View key={j} style={s.tipRow}>
+                      <View style={[s.bullet, { backgroundColor: c.ink }]} />
+                      <Text style={[s.tipText, { color: c.muted }]}>{t}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const s = StyleSheet.create({
+  root: { flex: 1 },
+  topBar: { paddingHorizontal: 16, paddingTop: 8 },
+  round: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  errTitle: { fontFamily: fonts.bold, fontSize: 16, textAlign: 'center', lineHeight: 22 },
+  cover: { height: 360, justifyContent: 'space-between' },
+  coverBar: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16 },
+  glass: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.45)', alignItems: 'center', justifyContent: 'center' },
+  coverText: { padding: 18, paddingBottom: 22 },
+  sticker: { alignSelf: 'flex-start', backgroundColor: '#FFFFFF', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 4, marginBottom: 10 },
+  stickerText: { fontFamily: fonts.extrabold, fontSize: 11, letterSpacing: 0.8, color: '#111111' },
+  coverTitle: { fontFamily: fonts.extrabold, fontSize: 26, lineHeight: 31, color: '#FFFFFF', letterSpacing: -0.4 },
+  coverTag: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: 'rgba(255,255,255,0.88)', marginTop: 6 },
+  pad: { paddingHorizontal: 16 },
+  factGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 16 },
+  fact: { width: '48.5%', flexGrow: 1, borderWidth: 1, borderRadius: 16, padding: 12, gap: 3 },
+  factLabel: { fontFamily: fonts.semibold, fontSize: 11.5, marginTop: 4 },
+  factValue: { fontFamily: fonts.bold, fontSize: 13.5, lineHeight: 18 },
+  actionRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  action: { flex: 1, height: 46, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  actionText: { fontFamily: fonts.bold, fontSize: 14 },
+  loadingLine: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 },
+  loadingText: { fontFamily: fonts.medium, fontSize: 12.5 },
+  pillsBar: { borderBottomWidth: 1, paddingBottom: 10 },
+  pills: { gap: 8, paddingHorizontal: 16 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 14, height: 36 },
+  pillText: { fontFamily: fonts.bold, fontSize: 13 },
+  gate: { borderWidth: 1.5, borderRadius: 22, padding: 20, marginTop: 28, alignItems: 'center' },
+  gateTitle: { fontFamily: fonts.extrabold, fontSize: 19, marginTop: 8 },
+  gateSub: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 6, textAlign: 'center' },
+  primary: { height: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 20 },
+  primaryText: { fontFamily: fonts.bold, fontSize: 15 },
+  finale: { borderRadius: 22, padding: 20, marginTop: 32 },
+  finaleKicker: { fontFamily: fonts.bold, fontSize: 11.5, letterSpacing: 1.2, opacity: 0.7 },
+  finaleTitle: { fontFamily: fonts.extrabold, fontSize: 22, lineHeight: 28, marginTop: 6 },
+  finaleRow: { flexDirection: 'row', gap: 8, marginTop: 16 },
+  finaleBtn: { flex: 1, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  finaleBtnText: { fontFamily: fonts.bold, fontSize: 14 },
+  h2: { fontFamily: fonts.extrabold, fontSize: 20 },
+  tipsCard: { borderWidth: 1, borderRadius: 18, marginTop: 12, overflow: 'hidden' },
+  tipHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14 },
+  tipTitle: { fontFamily: fonts.bold, fontSize: 14.5 },
+  tipBody: { paddingHorizontal: 14, paddingBottom: 14, gap: 8 },
+  tipRow: { flexDirection: 'row', gap: 10 },
+  bullet: { width: 5, height: 5, borderRadius: 3, marginTop: 7 },
+  tipText: { flex: 1, fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19 },
+  regen: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 20 },
+  regenTitle: { fontFamily: fonts.bold, fontSize: 15 },
+  regenSub: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 17, marginTop: 2 },
+  regenBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1.5, borderRadius: 999, paddingHorizontal: 12, height: 40 },
+  regenBtnText: { fontFamily: fonts.bold, fontSize: 13 },
+  regenMsg: { fontFamily: fonts.semibold, fontSize: 13, marginTop: 10 },
 });

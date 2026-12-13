@@ -96,6 +96,11 @@ export const RecentItineraries: React.FC = () => {
   );
 
   const open = useCallback((it: RecentItinerary) => {
+    // 1-min plans (day-by-day guide markdown) open in the guide screen.
+    if (/^## Day \d+:/m.test(it.markdown || '')) {
+      router.push({ pathname: '/quick-itinerary/result', params: { recentId: it.id } } as any);
+      return;
+    }
     router.push({
       pathname: '/trip/itinerary',
       params: {

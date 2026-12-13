@@ -1,1236 +1,746 @@
-// Quick Itinerary ("1 Min Plan") — the mobile port of the web's TripPlanningModal
-// (travel-ai-nextjs/components/modals/TripPlanningModal.jsx).
-//
-// This is a FORM, not a browse page. Field order mirrors the web exactly:
-//   1. Starting Point *          (text)
-//   2. Destination *             (text)
-//   3. Duration * / Travel month (2-up row of pickers)
-//   4. Personalize this trip (optional)  — collapsed: group, budget, pace, vibe, diet
-//   5. How will you travel? *    — Car/Bus | Bike/Motorcycle | Flight
-//   6. AI-Powered Itinerary callout (NEW badge)
-//   7. Cancel / Create Guide
-//
-// Submit mirrors the web: POST /itinerary/generate-markdown via
-// itineraryAPI.generateMarkdown(), then navigate to ./result.
-//
-// Presented as a full screen (not an RN <Modal>): on a phone the web's centered
-// card is effectively full-bleed anyway, and a screen gives us the back gesture,
-// keyboard avoidance and a real route for free.
-//
-// NOTE: this screen previously padded itself with four hardcoded fake itinerary
-// templates (Goa/Manali/Kerala/Ladakh with invented rating/reviews/booked counts)
-// and a hardcoded CATEGORIES array. All of it is gone — nothing here is invented.
+// 1-min trip plan — the form. Same questions, rules and server calls as the
+// website's planner (TripPlanningModal): From / To (with "Use my location" and
+// month-aware picks), how many days, when (with the month's weather and
+// festivals), the way there (worked out for you; Flight only abroad) and
+// "Make it yours". Isha writes the plan while the loader shows each day as it
+// is written; Cancel stops it before any credit is spent. Black and white.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  KeyboardAvoidingView,
-  Platform,
-  Modal,
-  Dimensions,
-} from 'react-native';
-// Nested inside a gesture-handler ScrollView, plain RN Touchables silently drop
-// taps — import both from gesture-handler.
+import { View, Text, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator, Image } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
-// RN's own touchables, NOT gesture-handler's: this renders inside a React
-// Native <Modal>, which mounts in a separate native view hierarchy outside
-// the GestureHandlerRootView, so gesture-handler touchables get no taps.
-import { TouchableOpacity, Pressable } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Pressable } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import { router, Stack } from 'expo-router';
+import * as Location from 'expo-location';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { fonts, useTheme } from '@prayana/shared-ui';
+import { useAuth } from '@prayana/shared-hooks';
+import { makeAPICall } from '@prayana/shared-services';
 import { goBack } from '../../lib/goBack';
-import {
-  useTheme, colors, spacing, fontSize, fontWeight, borderRadius, shadow,
-} from '@prayana/shared-ui';
-import { itineraryAPI } from '@prayana/shared-services';
-import { PremiumTravelLoading } from '../../components/trip/PremiumTravelLoading';
+import { isGuest } from '../../lib/guestSession';
 import { PlaceAutocompleteInput } from '../../components/common/PlaceAutocompleteInput';
+import { PlanLoader } from '../../components/tripPlan/PlanLoader';
+import {
+  generatePlan, newProgressId, fetchSeasonHint, loadSeasonCalendar, fetchStructuredPlan,
+  type SeasonAdvice, type SeasonCalendar, type SeasonHint, type TransportMode,
+} from '../../lib/tripPlan/api';
+import {
+  GROUP_OPTIONS, BUDGET_OPTIONS, PACE_OPTIONS, VIBE_OPTIONS, DIET_OPTIONS, PERSONA_DEFAULTS, MONTH_NAMES,
+  DAY_CHOICES, MIN_DAYS, MAX_DAYS, upcomingMonths, transportFor, missingField, MISSING_LABEL, buildRequest,
+  picksFor, hintLines, monthNumber, countryOfPlace, type Option,
+} from '../../lib/tripPlan/form';
+import {
+  holdPlan, getLastFrom, setLastFrom, guestPlansUsed, countGuestPlan, GUEST_FREE_PLANS, rememberPlan, recentPlan,
+  pendingStructured, saveRequestFor, type RecentPlan,
+} from '../../lib/tripPlan/store';
+import { addRecentItinerary } from '../../utils/recentItineraries';
 
-// Brand teal — the logo's primary (PRAYANA_DESIGN_SYSTEM.pdf). The web modal's
-// header/accents are teal, and the old orange (#F97316) hardcodes are dropped.
-const TEAL = '#0d9488';
-const TEAL_DARK = '#115e59';
+const COST = 5;
 
-const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
-] as const;
-
-const MAX_DAYS = 14;
-
-// Month chips were sized with width:'30.5%'. A percentage resolves against the
-// parent, and monthGrid has no width of its own — so it sized to its content
-// and the chips collapsed to one letter per line ("J a n" stacked vertically).
-// Measure off the screen instead: sheet padding (2x lg) + two 8px gaps.
-const MONTH_CELL_W = Math.floor((Dimensions.get('window').width - 24 * 2 - 8 * 2) / 3);
-
-type TransportMode = 'car_bus' | 'bike' | 'flight';
-
-const TRANSPORT_MODES: Array<{
-  id: TransportMode;
-  name: string;
-  icon: keyof typeof Ionicons.glyphMap;
-}> = [
-  { id: 'car_bus', name: 'Car/Bus', icon: 'car-outline' },
-  { id: 'bike', name: 'Bike/Motorcycle', icon: 'bicycle-outline' },
-  { id: 'flight', name: 'Flight', icon: 'airplane-outline' },
+const TRANSPORTS: { mode: TransportMode; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
+  { mode: 'car_bus', label: 'Car / bus', icon: 'car-outline' },
+  { mode: 'bike', label: 'Motorbike', icon: 'bicycle-outline' },
+  { mode: 'flight', label: 'Flight', icon: 'airplane-outline' },
 ];
 
-type Option = { value: string; label: string };
+async function locateCity(): Promise<string | null> {
+  const perm = await Location.requestForegroundPermissionsAsync();
+  if (perm.status !== 'granted') return null;
+  const pos =
+    (await Location.getLastKnownPositionAsync({ maxAge: 30 * 60 * 1000 }).catch(() => null)) ||
+    (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
+  const places = await Location.reverseGeocodeAsync({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }).catch(() => []);
+  const p = places?.[0];
+  return p?.city || p?.subregion || p?.region || null;
+}
 
-const GROUP_OPTIONS: Option[] = [
-  { value: 'general', label: 'Anyone' },
-  { value: 'solo', label: 'Solo' },
-  { value: 'couple', label: 'Couple' },
-  { value: 'family-with-kids', label: 'Family + kids' },
-  { value: 'friends', label: 'Friends' },
-  { value: 'parents', label: 'Senior parents' },
-];
+export default function QuickPlanForm() {
+  const { isDarkMode } = useTheme();
+  const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+  const guest = isGuest(user);
+  const params = useLocalSearchParams<{ to?: string; days?: string }>();
 
-const BUDGET_OPTIONS: Option[] = [
-  { value: 'frugal', label: 'Frugal' },
-  { value: 'moderate', label: 'Moderate' },
-  { value: 'premium', label: 'Premium' },
-  { value: 'luxury', label: 'Luxury' },
-];
-
-const PACE_OPTIONS: Option[] = [
-  { value: 'relaxed', label: 'Relaxed' },
-  { value: 'balanced', label: 'Balanced' },
-  { value: 'packed', label: 'Packed' },
-];
-
-const VIBE_OPTIONS: Option[] = [
-  { value: '', label: 'No preference' },
-  { value: 'cultural', label: 'Cultural' },
-  { value: 'nature', label: 'Nature' },
-  { value: 'food', label: 'Food' },
-  { value: 'adventure', label: 'Adventure' },
-  { value: 'spiritual', label: 'Spiritual' },
-  { value: 'nightlife', label: 'Nightlife' },
-];
-
-const DIET_OPTIONS: Option[] = [
-  { value: '', label: 'Any' },
-  { value: 'vegetarian', label: 'Vegetarian' },
-  { value: 'vegan', label: 'Vegan' },
-  { value: 'jain', label: 'Jain' },
-  { value: 'halal', label: 'Halal' },
-  { value: 'non-veg', label: 'Non-veg' },
-];
-
-type SeasonAdvice = {
-  severity: 'block' | 'warn' | 'info' | 'ok';
-  reason?: string;
-  suggestedMonths?: string;
-};
-
-export default function QuickItineraryScreen() {
-  const { themeColors } = useTheme();
-
-  // ---- form state (mirrors the web modal's defaults) ----
-  const [startingPoint, setStartingPoint] = useState('');
-  const [destination, setDestination] = useState('');
-  // Which autocomplete currently owns an open dropdown. Both rows share a
-  // zIndex, so without this the row declared LAST paints over the other's
-  // suggestion list — the labels and the list collide on screen.
-  const [openField, setOpenField] = useState<'start' | 'destination' | null>(null);
-  const [days, setDays] = useState(5);
-  // 0-indexed month string, "" = flexible. Web defaults to the *next* month.
-  const [travelMonth, setTravelMonth] = useState<string>(() =>
-    String((new Date().getMonth() + 1) % 12)
+  const c = useMemo(
+    () => ({
+      ink: isDarkMode ? '#FFFFFF' : '#111111',
+      onInk: isDarkMode ? '#111111' : '#FFFFFF',
+      bg: isDarkMode ? '#0B0B0C' : '#FFFFFF',
+      card: isDarkMode ? '#17171A' : '#FFFFFF',
+      soft: isDarkMode ? 'rgba(255,255,255,0.07)' : '#F4F4F5',
+      line: isDarkMode ? 'rgba(255,255,255,0.14)' : '#E4E4E7',
+      muted: isDarkMode ? '#A1A1AA' : '#52525B',
+      faint: isDarkMode ? '#71717A' : '#A1A1AA',
+    }),
+    [isDarkMode],
   );
 
-  const [showPersona, setShowPersona] = useState(false);
-  const [groupType, setGroupType] = useState('general');
-  const [budgetTier, setBudgetTier] = useState('moderate');
-  const [pace, setPace] = useState('balanced');
-  const [vibe, setVibe] = useState('');
-  const [diet, setDiet] = useState('');
+  // ---- form state ----
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState(params.to ? String(params.to) : '');
+  const [days, setDays] = useState(() => {
+    const n = Number(params.days);
+    return n >= MIN_DAYS && n <= MAX_DAYS ? n : 5;
+  });
+  const months = useMemo(() => upcomingMonths(), []);
+  const [month, setMonth] = useState<number | null>(months[0].month);
+  const [chosen, setChosen] = useState<TransportMode | ''>('');
+  const [groupType, setGroupType] = useState(PERSONA_DEFAULTS.groupType);
+  const [budget, setBudget] = useState(PERSONA_DEFAULTS.budget);
+  const [pace, setPace] = useState(PERSONA_DEFAULTS.pace);
+  const [vibe, setVibe] = useState(PERSONA_DEFAULTS.vibe);
+  const [diet, setDiet] = useState(PERSONA_DEFAULTS.diet);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [openField, setOpenField] = useState<'from' | 'to' | null>(null);
+  const [nudge, setNudge] = useState<'from' | 'to' | 'transport' | null>(null);
 
-  const [transportMode, setTransportMode] = useState<TransportMode | ''>('');
+  // ---- helpers loaded on open ----
+  const [calendar, setCalendar] = useState<SeasonCalendar | null>(null);
+  const [hint, setHint] = useState<{ key: string; data: SeasonHint | null } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [credits, setCredits] = useState<number | null>(null);
+  const [guestUsed, setGuestUsed] = useState(0);
+  const [recent, setRecent] = useState<RecentPlan | null>(null);
 
-  // ---- picker sheets ----
-  const [showDaysPicker, setShowDaysPicker] = useState(false);
-  const [showMonthPicker, setShowMonthPicker] = useState(false);
-
-  // ---- submission ----
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [progress, setProgress] = useState(0);
+  // ---- generation ----
+  const [busy, setBusy] = useState(false);
+  const [progressId, setProgressId] = useState<string | null>(null);
+  const ctrlRef = useRef<AbortController | null>(null);
+  const [seasonBlock, setSeasonBlock] = useState<SeasonAdvice | null>(null);
+  const [lowQuality, setLowQuality] = useState(false);
+  const [noCredits, setNoCredits] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [seasonAdvice, setSeasonAdvice] = useState<SeasonAdvice | null>(null);
-  const submittingRef = useRef(false);
-  const progressTimer = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const stopProgress = useCallback(() => {
-    if (progressTimer.current) {
-      clearInterval(progressTimer.current);
-      progressTimer.current = null;
+  useEffect(() => {
+    let alive = true;
+    getLastFrom().then((f) => alive && f && setFrom((cur) => cur || f));
+    loadSeasonCalendar().then((cal) => alive && setCalendar(cal));
+    guestPlansUsed().then((n) => alive && setGuestUsed(n));
+    recentPlan().then((p) => alive && setRecent(p));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (guest) return;
+    let alive = true;
+    (makeAPICall as any)('/auth/profile', { timeout: 10000 })
+      .then((r: any) => {
+        const p = r?.data?.profile || r?.data;
+        const bal = p?.aiCredits?.balance;
+        if (alive && typeof bal === 'number') setCredits(bal);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [guest]);
+
+  // The month's verdict + weather for the place, debounced while typing.
+  const hintKey = to.trim().length >= 3 && month ? `${to.trim()}|${month}` : null;
+  useEffect(() => {
+    if (!hintKey || !month) return;
+    const place = to.trim();
+    const ctrl = new AbortController();
+    const t = setTimeout(async () => {
+      const data = await fetchSeasonHint(place, month, countryOfPlace(place), ctrl.signal);
+      if (!ctrl.signal.aborted) setHint({ key: hintKey, data });
+    }, 450);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+    // hintKey covers place + month
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hintKey]);
+  const seasonHint = hint && hint.key === hintKey ? hint.data : null;
+  const hintView = hintLines(seasonHint, month);
+
+  const { mode, flightOnly } = transportFor(from, to, chosen);
+  const missing = missingField(from, to, mode);
+  const picks = useMemo(() => picksFor(month, calendar), [month, calendar]);
+  const guestLeft = Math.max(0, GUEST_FREE_PLANS - guestUsed);
+  const guestBlocked = guest && guestLeft === 0;
+  const notEnough = !guest && credits != null && credits < COST;
+
+  const personaSummary = [
+    groupType !== PERSONA_DEFAULTS.groupType && GROUP_OPTIONS.find((o) => o.value === groupType)?.label,
+    budget !== PERSONA_DEFAULTS.budget && BUDGET_OPTIONS.find((o) => o.value === budget)?.label,
+    pace !== PERSONA_DEFAULTS.pace && PACE_OPTIONS.find((o) => o.value === pace)?.label,
+    vibe !== PERSONA_DEFAULTS.vibe && VIBE_OPTIONS.find((o) => o.value === vibe)?.label,
+    diet !== PERSONA_DEFAULTS.diet && DIET_OPTIONS.find((o) => o.value === diet)?.label,
+  ].filter(Boolean) as string[];
+
+  const clearNotes = () => {
+    setError('');
+    setSeasonBlock(null);
+    setLowQuality(false);
+    setNoCredits(null);
+  };
+
+  const useMyLocation = useCallback(async () => {
+    setLocating(true);
+    try {
+      const city = await locateCity();
+      if (city) {
+        setFrom(city);
+        setNudge(null);
+      } else setError('Allow location to fill your city, or type it in.');
+    } catch {
+      setError("Couldn't find your location. Type your city instead.");
+    } finally {
+      setLocating(false);
     }
   }, []);
 
-  // Mirrors the web's simulateProgress(): tick up by a random 5–20% every 600ms,
-  // but CAP AT 90% — the bar only completes when the real response lands.
-  const startProgress = useCallback(() => {
-    stopProgress();
-    setProgress(0);
-    progressTimer.current = setInterval(() => {
-      setProgress((p) => {
-        const next = p + Math.random() * 15 + 5;
-        if (next >= 90) {
-          stopProgress();
-          return 90;
-        }
-        return next;
-      });
-    }, 600);
-  }, [stopProgress]);
+  const swap = () => {
+    setFrom(to);
+    setTo(from);
+  };
 
-  useEffect(() => () => stopProgress(), [stopProgress]);
-
-  const canSubmit =
-    !!startingPoint.trim() && !!destination.trim() && !!transportMode && !!days && !isGenerating;
-
-
-  const monthLabel = travelMonth === '' ? 'Flexible' : MONTHS[Number(travelMonth)];
-
-  const handleSubmit = useCallback(
-    async ({ skipSeasonValidation = false } = {}) => {
-      if (submittingRef.current || isGenerating) return;
-
-      // Validation order matches the web modal.
-      if (!startingPoint.trim()) return setError('Please enter a starting point');
-      if (!destination.trim()) return setError('Please enter a destination');
-      if (!transportMode) return setError('Please select a travel mode');
-
-      submittingRef.current = true;
-      setIsGenerating(true);
-      setError('');
-      setSeasonAdvice(null);
-      startProgress();
-
-      // Web converts the 0-based index to a 1-based, zero-padded string ("06").
-      const monthNum =
-        !skipSeasonValidation && travelMonth !== ''
-          ? String(parseInt(travelMonth, 10) + 1).padStart(2, '0')
-          : null;
-
-      const requestData = {
-        destination: destination.trim(),
-        duration: days,
-        startingPoint: startingPoint.trim() || null,
-        transportMode,
-        travelMonth: monthNum,
-        preferences: {
-          groupType: groupType || 'general',
-          budget: budgetTier || 'moderate',
-          pace: pace || 'balanced',
-          travelStyle: pace || 'balanced',
-          vibes: vibe ? [vibe] : [],
-          diet: diet || null,
-          interests: [] as string[],
-        },
-      };
-
-      try {
-        const response: any = await itineraryAPI.generateMarkdown(requestData);
-
-        if (response?.success && response.data) {
-          // The real response landed — only now may the bar reach 100%.
-          stopProgress();
-          setProgress(100);
-          // Let the completed bar register before we navigate (web waits 800ms).
-          await new Promise((r) => setTimeout(r, 400));
-
-          router.push({
-            pathname: '/quick-itinerary/result',
-            params: {
-              data: JSON.stringify(response.data),
-              destination: requestData.destination,
-              duration: String(days),
-              startingPoint: requestData.startingPoint || '',
-              transportMode: requestData.transportMode || '',
-            },
+  const create = useCallback(
+    async (opts: { skipSeason?: boolean; force?: boolean; monthOverride?: number | null } = {}) => {
+      if (busy) return;
+      if (missing) {
+        setNudge(missing);
+        return;
+      }
+      if (guestBlocked) {
+        router.push('/(auth)/login' as any);
+        return;
+      }
+      if (notEnough) {
+        setNoCredits(`A plan uses ${COST} Isha credits. You have ${credits}.`);
+        return;
+      }
+      clearNotes();
+      const m = opts.monthOverride !== undefined ? opts.monthOverride : month;
+      const req = buildRequest(
+        { from, to, days, month: m, mode: mode as TransportMode, groupType, budget, pace, vibe, diet },
+        { skipSeason: opts.skipSeason, forceRegenerate: opts.force },
+      );
+      const pid = newProgressId();
+      const ctrl = new AbortController();
+      ctrlRef.current = ctrl;
+      setProgressId(pid);
+      setBusy(true);
+      setLastFrom(from);
+      // The detailed plan (pins, hours, photos, the record's link) is free and
+      // takes as long: start it now, as the website does.
+      const structured = fetchStructuredPlan(req);
+      const out = await generatePlan(req, pid, ctrl);
+      ctrlRef.current = null;
+      setBusy(false);
+      setProgressId(null);
+      switch (out.kind) {
+        case 'ok': {
+          if (guest) {
+            countGuestPlan();
+            setGuestUsed((n) => n + 1);
+          }
+          if (out.creditsLeft != null) setCredits(out.creditsLeft);
+          rememberPlan({ destination: req.destination, days: req.duration, slug: out.slug });
+          const recentId = await addRecentItinerary({
+            title: out.title || `${req.duration}-day ${req.destination} trip`,
+            destination: req.destination,
+            duration: String(req.duration),
+            markdown: out.markdown,
+            startingPoint: req.startingPoint,
+            transportMode: req.transportMode,
+            ...(out.slug ? { slug: out.slug } : {}),
           });
-        } else {
-          throw new Error(response?.message || 'Failed to generate travel guide');
+          if (recentId) saveRequestFor(recentId, req);
+          const key = holdPlan({ request: req, markdown: out.markdown, title: out.title, slug: out.slug, seasonAdvice: out.seasonAdvice, recentId });
+          pendingStructured.set(key, structured);
+          router.push({ pathname: '/quick-itinerary/result', params: { key } } as any);
+          return;
         }
-      } catch (e: any) {
-        // The backend blocks seasonally-infeasible trips with a 422. Surface it
-        // as advice with an escape hatch, exactly as the web does.
-        const body = e?.body;
-        if (body?.error === 'SEASON_INFEASIBLE') {
-          setSeasonAdvice({
-            severity: 'block',
-            reason: body.message,
-            suggestedMonths: body.suggestedMonths,
-          });
-        } else {
-          setError(
-            e?.message?.includes('Failed to fetch') || e?.message?.includes('Network')
-              ? 'Network error. Please check your connection and try again.'
-              : e?.message || 'Failed to generate travel guide. Please try again.'
-          );
-        }
-      } finally {
-        stopProgress();
-        setProgress(0);
-        submittingRef.current = false;
-        setIsGenerating(false);
+        case 'season':
+          setSeasonBlock(out.advice);
+          return;
+        case 'lowQuality':
+          setLowQuality(true);
+          return;
+        case 'noCredits':
+          setNoCredits(out.message);
+          return;
+        case 'cancelled':
+          return;
+        case 'timeout':
+          setError('This is taking longer than usual. Please try again.');
+          return;
+        default:
+          setError(out.message);
       }
     },
-    [
-      startingPoint, destination, transportMode, days, travelMonth,
-      groupType, budgetTier, pace, vibe, diet, isGenerating,
-      startProgress, stopProgress,
-    ]
+    [busy, missing, guestBlocked, notEnough, credits, month, from, to, days, mode, groupType, budget, pace, vibe, diet, guest],
   );
 
-  // Jump to the first month named in the backend's suggestedMonths string.
-  const suggestedMonthIndex = useMemo(() => {
-    if (!seasonAdvice?.suggestedMonths) return -1;
-    const s = seasonAdvice.suggestedMonths.toLowerCase();
-    return MONTHS.findIndex((m) => s.includes(m.toLowerCase()));
-  }, [seasonAdvice]);
+  const cancel = () => ctrlRef.current?.abort();
 
-  // ---- small building blocks ----
-  const ChipRow = ({
-    icon,
-    label,
-    hint,
-    value,
-    onChange,
-    options,
-  }: {
-    icon: keyof typeof Ionicons.glyphMap;
-    label: string;
-    hint?: string;
-    value: string;
-    onChange: (v: string) => void;
-    options: Option[];
-  }) => (
-    <View style={styles.personaRow}>
-      <View style={styles.personaHead}>
-        <View style={styles.personaLabelWrap}>
-          <Ionicons name={icon} size={14} color={TEAL} />
-          <Text style={[styles.personaLabel, { color: themeColors.text }]}>{label}</Text>
-        </View>
-        {!!hint && (
-          <Text style={[styles.personaHint, { color: themeColors.textTertiary }]}>{hint}</Text>
-        )}
-      </View>
-      <View style={styles.chipWrap}>
-        {options.map((o) => {
-          const selected = value === o.value;
-          return (
-            <TouchableOpacity
-              key={o.value || 'none'}
-              onPress={() => onChange(o.value)}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityState={{ selected }}
-              style={[
-                styles.chip,
-                {
-                  backgroundColor: selected ? `${TEAL}1A` : themeColors.surface,
-                  borderColor: selected ? TEAL : themeColors.border,
-                },
-              ]}
-            >
-              {selected && <Ionicons name="checkmark" size={12} color={TEAL} />}
-              <Text
-                style={[
-                  styles.chipText,
-                  { color: selected ? TEAL : themeColors.textSecondary },
-                ]}
-              >
-                {o.label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </View>
-    </View>
-  );
+  const submitLabel = missing
+    ? MISSING_LABEL[missing]
+    : guestBlocked
+      ? 'Sign in to keep planning'
+      : `Create my ${days}-day ${to.trim()} plan`;
+  const costLine = guest
+    ? guestLeft > 0
+      ? `${guestLeft} of ${GUEST_FREE_PLANS} free plans left · sign in for 100 free credits`
+      : 'Sign in to get 100 free Isha credits'
+    : credits != null
+      ? `Uses ${COST} Isha credits · ${credits} left`
+      : `Uses ${COST} Isha credits`;
+
+  const toneColor = (tone: string) => (tone === 'bad' ? '#B91C1C' : tone === 'warn' ? '#92400E' : c.ink);
+  const toneIcon = (tone: string): keyof typeof Ionicons.glyphMap =>
+    tone === 'bad' ? 'close-circle' : tone === 'warn' ? 'alert-circle' : tone === 'good' ? 'checkmark-circle' : 'partly-sunny-outline';
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: themeColors.background }]}
-      edges={['top']}
-    >
+    <SafeAreaView style={[s.root, { backgroundColor: c.bg }]} edges={['top']}>
       <Stack.Screen options={{ headerShown: false }} />
 
-      {/* Teal gradient header — "Quick Itinerary" / "Powered by AI • Personalized for you" */}
-      <LinearGradient
-        colors={[TEAL, TEAL_DARK]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.header}
-      >
-        <View style={styles.headerLeft}>
-          <View style={styles.headerIcon}>
-            <Ionicons name="sparkles" size={20} color="#fff" />
+      {/* Header */}
+      <View style={s.header}>
+        <Pressable onPress={() => goBack()} hitSlop={10} accessibilityRole="button" accessibilityLabel="Back" style={[s.iconBtn, { borderColor: c.line }]}>
+          <Ionicons name="chevron-back" size={20} color={c.ink} />
+        </Pressable>
+        <Text style={[s.headerTitle, { color: c.ink }]}>1-min trip plan</Text>
+        {!guest && credits != null ? (
+          <View style={[s.creditPill, { borderColor: c.line }]} accessibilityLabel={`${credits} Isha credits left`}>
+            <Ionicons name="sparkles" size={13} color={c.ink} />
+            <Text style={[s.creditText, { color: c.ink }]}>{credits}</Text>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.headerTitle}>Quick Itinerary</Text>
-            <Text style={styles.headerSub}>Powered by AI • Personalized for you</Text>
-          </View>
-        </View>
-        <TouchableOpacity
-          onPress={() => goBack()}
-          disabled={isGenerating}
-          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-          style={[styles.headerClose, isGenerating && { opacity: 0.5 }]}
-        >
-          <Ionicons name="close" size={20} color="#fff" />
-        </TouchableOpacity>
-      </LinearGradient>
+        ) : (
+          <View style={{ width: 40 }} />
+        )}
+      </View>
 
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 8 : 0}
-      >
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView
-          contentContainerStyle={styles.body}
+          contentContainerStyle={[s.content, { paddingBottom: 140 + insets.bottom }]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          {/* Error banner */}
-          {!!error && (
-            <View style={styles.errorBox}>
-              <Ionicons name="alert-circle" size={18} color={colors.error} />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
+          <Text style={[s.h1, { color: c.ink }]}>Where to next?</Text>
+          <Text style={[s.lede, { color: c.muted }]}>Isha writes a day-by-day plan with places, food, tickets and directions.</Text>
+
+          {recent && !to && (
+            <Pressable
+              onPress={() =>
+                recent.slug
+                  ? router.push({ pathname: '/quick-itinerary/result', params: { slug: recent.slug } } as any)
+                  : setTo(recent.destination)
+              }
+              accessibilityRole="button"
+              style={[s.continueCard, { borderColor: c.line, backgroundColor: c.soft }]}
+            >
+              <Ionicons name="time-outline" size={18} color={c.ink} />
+              <View style={{ flex: 1 }}>
+                <Text style={[s.continueTitle, { color: c.ink }]}>Continue your {recent.destination} plan</Text>
+                <Text style={[s.continueSub, { color: c.muted }]}>{recent.days} days · made this week</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color={c.ink} />
+            </Pressable>
           )}
 
-          {/* 1. Starting Point — city autocomplete (Google Places -> OSM fallback),
-              matching the web modal's TripPlannerSearchInput. The field keeps its
-              own state: a suggestion tap just fills it, free text still submits. */}
-          <View style={[styles.field, styles.autocompleteField, openField === 'start' && styles.autocompleteFieldActive]}>
-            <Text style={[styles.label, { color: themeColors.text }]}>
-              Starting Point <Text style={styles.req}>*</Text>
-            </Text>
-            <PlaceAutocompleteInput
-              onDropdownVisibilityChange={(v) => setOpenField(v ? 'start' : (f) => (f === 'start' ? null : f))}
-              value={startingPoint}
-              onChangeText={(t) => { setStartingPoint(t); if (error) setError(''); }}
-              placeholder="Mangalore"
-              icon="navigate-outline"
-              iconColor={TEAL}
-              accentColor={TEAL}
-              editable={!isGenerating}
-              accessibilityLabel="Starting point"
-              fieldStyle={[
-                styles.input,
-                { backgroundColor: themeColors.surface, borderColor: themeColors.border },
-              ]}
-            />
-          </View>
-
-          {/* 2. Destination */}
-          <View style={[styles.field, styles.autocompleteField, openField === 'destination' && styles.autocompleteFieldActive]}>
-            <Text style={[styles.label, { color: themeColors.text }]}>
-              Destination <Text style={styles.req}>*</Text>
-            </Text>
-            <PlaceAutocompleteInput
-              onDropdownVisibilityChange={(v) => setOpenField(v ? 'destination' : (f) => (f === 'destination' ? null : f))}
-              value={destination}
-              onChangeText={(t) => { setDestination(t); if (error) setError(''); }}
-              placeholder="Bangalore"
-              icon="location-outline"
-              iconColor={TEAL}
-              accentColor={TEAL}
-              editable={!isGenerating}
-              accessibilityLabel="Destination"
-              fieldStyle={[
-                styles.input,
-                { backgroundColor: themeColors.surface, borderColor: themeColors.border },
-              ]}
-            />
-          </View>
-
-          {/* 3. Duration + Travel month */}
-          <View style={styles.row2}>
-            <View style={styles.col}>
-              <View style={styles.labelRow}>
-                <Ionicons name="calendar-outline" size={14} color={TEAL} />
-                <Text style={[styles.label, styles.labelInline, { color: themeColors.text }]}>
-                  Duration <Text style={styles.req}>*</Text>
-                </Text>
+          {/* From / To — one card, swap on the line between */}
+          <View style={[s.routeCard, { borderColor: c.line, backgroundColor: c.card }, openField ? { zIndex: 20 } : null]}>
+            <View style={[s.routeRow, openField === 'from' && { zIndex: 30 }]}>
+              <View style={[s.railDot, { borderColor: c.ink }]} />
+              <View style={{ flex: 1 }}>
+                <Text style={[s.routeLabel, { color: nudge === 'from' ? '#B91C1C' : c.muted }]}>From</Text>
+                <PlaceAutocompleteInput
+                  value={from}
+                  onChangeText={(t) => {
+                    setFrom(t);
+                    if (nudge === 'from') setNudge(null);
+                    if (error) setError('');
+                  }}
+                  onDropdownVisibilityChange={(v) => setOpenField(v ? 'from' : (f) => (f === 'from' ? null : f))}
+                  placeholder="Your city"
+                  hideIcon
+                  icon="navigate-outline"
+                  iconColor={c.ink}
+                  accentColor={c.ink}
+                  editable={!busy}
+                  accessibilityLabel="From"
+                  fieldStyle={s.input}
+                  inputStyle={s.inputText}
+                />
               </View>
-              <TouchableOpacity
-                onPress={() => !isGenerating && setShowDaysPicker(true)}
-                disabled={isGenerating}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={`Duration, ${days} days`}
-                style={[
-                  styles.select,
-                  { backgroundColor: themeColors.surface, borderColor: themeColors.border },
-                ]}
-              >
-                <Text style={[styles.selectText, { color: themeColors.text }]}>
-                  {days} {days === 1 ? 'Day' : 'Days'}
-                </Text>
-                <Ionicons name="chevron-down" size={16} color={TEAL} />
-              </TouchableOpacity>
+              <Pressable onPress={useMyLocation} disabled={locating} hitSlop={6} accessibilityRole="button" accessibilityLabel="Use my location" style={s.locBtn}>
+                {locating ? <ActivityIndicator size="small" color={c.ink} /> : <Ionicons name="locate" size={19} color={c.ink} />}
+              </Pressable>
             </View>
 
-            <View style={styles.col}>
-              <View style={styles.labelRow}>
-                <Ionicons name="calendar-outline" size={14} color={TEAL} />
-                <Text style={[styles.label, styles.labelInline, { color: themeColors.text }]}>
-                  Travel month
-                </Text>
+            <View style={s.divider}>
+              <View style={[s.dividerLine, { backgroundColor: c.line }]} />
+              <Pressable onPress={swap} accessibilityRole="button" accessibilityLabel="Swap from and to" style={[s.swapBtn, { borderColor: c.line, backgroundColor: c.card }]}>
+                <Ionicons name="swap-vertical" size={15} color={c.ink} />
+              </Pressable>
+            </View>
+
+            <View style={[s.routeRow, openField === 'to' && { zIndex: 30 }]}>
+              <View style={[s.railPin, { backgroundColor: c.ink }]} />
+              <View style={{ flex: 1 }}>
+                <Text style={[s.routeLabel, { color: nudge === 'to' ? '#B91C1C' : c.muted }]}>To</Text>
+                <PlaceAutocompleteInput
+                  value={to}
+                  onChangeText={(t) => {
+                    setTo(t);
+                    if (nudge === 'to') setNudge(null);
+                    clearNotes();
+                  }}
+                  onDropdownVisibilityChange={(v) => setOpenField(v ? 'to' : (f) => (f === 'to' ? null : f))}
+                  placeholder="Goa, Manali, Bali…"
+                  hideIcon
+                  icon="location-outline"
+                  iconColor={c.ink}
+                  accentColor={c.ink}
+                  editable={!busy}
+                  accessibilityLabel="To"
+                  fieldStyle={s.input}
+                  inputStyle={s.inputText}
+                />
               </View>
-              <TouchableOpacity
-                onPress={() => !isGenerating && setShowMonthPicker(true)}
-                disabled={isGenerating}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                accessibilityLabel={`Travel month, ${monthLabel}`}
-                style={[
-                  styles.select,
-                  { backgroundColor: themeColors.surface, borderColor: themeColors.border },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.selectText,
-                    { color: travelMonth === '' ? themeColors.textTertiary : themeColors.text },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {monthLabel}
-                </Text>
-                <Ionicons name="chevron-down" size={16} color={TEAL} />
-              </TouchableOpacity>
+              <View style={{ width: 36 }} />
             </View>
           </View>
 
-          {/* Season advice (from a 422 SEASON_INFEASIBLE) */}
-          {!!seasonAdvice && (
-            <View style={styles.seasonBox}>
-              <Text style={styles.seasonTitle}>Trip blocked</Text>
-              {!!seasonAdvice.reason && <Text style={styles.seasonText}>{seasonAdvice.reason}</Text>}
-              {!!seasonAdvice.suggestedMonths && (
-                <Text style={styles.seasonText}>
-                  <Text style={{ fontWeight: fontWeight.bold }}>Best: </Text>
-                  {seasonAdvice.suggestedMonths}
-                </Text>
-              )}
-              <View style={styles.seasonActions}>
-                {suggestedMonthIndex >= 0 && (
-                  <TouchableOpacity
-                    style={styles.seasonBtn}
+          {/* Picks while To is empty */}
+          {!to.trim() && (
+            <View style={s.picksWrap}>
+              <Text style={[s.picksTitle, { color: c.muted }]}>{picks.title}</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.picksRow}>
+                {picks.picks.map((p) => (
+                  <Pressable
+                    key={p.id}
                     onPress={() => {
-                      setTravelMonth(String(suggestedMonthIndex));
-                      setSeasonAdvice(null);
+                      setTo(p.name);
+                      setNudge(null);
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Plan ${p.name}`}
+                    style={[s.pick, { borderColor: c.line, backgroundColor: c.card }]}
                   >
-                    <Ionicons name="calendar-outline" size={13} color={colors.error} />
-                    <Text style={styles.seasonBtnText}>
-                      Switch to {MONTHS[suggestedMonthIndex]}
+                    <Image source={{ uri: p.image }} style={[s.pickImg, { backgroundColor: c.soft }]} />
+                    <Text style={[s.pickName, { color: c.ink }]} numberOfLines={1}>
+                      {p.name}
                     </Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity
-                  style={[styles.seasonBtn, styles.seasonBtnWarn]}
-                  onPress={() => handleSubmit({ skipSeasonValidation: true })}
-                >
-                  <Ionicons name="warning-outline" size={13} color="#fff" />
-                  <Text style={[styles.seasonBtnText, { color: '#fff' }]}>
-                    Generate without dates
-                  </Text>
-                </TouchableOpacity>
-              </View>
+                  </Pressable>
+                ))}
+              </ScrollView>
             </View>
           )}
 
-          {/* 4. Personalize this trip (optional) */}
-          <TouchableOpacity
-            onPress={() => setShowPersona((v) => !v)}
-            activeOpacity={0.7}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showPersona }}
-            style={styles.personaToggle}
-          >
-            <Ionicons
-              name={showPersona ? 'chevron-up' : 'chevron-down'}
-              size={14}
-              color={TEAL}
-            />
-            <Text style={styles.personaToggleText}>
-              {showPersona ? 'Hide personalization' : 'Personalize this trip (optional)'}
-            </Text>
-          </TouchableOpacity>
-
-          {showPersona && (
-            <View style={[styles.personaBox, { borderColor: themeColors.border }]}>
-              <ChipRow
-                icon="people-outline"
-                label="Who's traveling?"
-                value={groupType}
-                onChange={setGroupType}
-                options={GROUP_OPTIONS}
-              />
-              <ChipRow
-                icon="wallet-outline"
-                label="Budget"
-                value={budgetTier}
-                onChange={setBudgetTier}
-                options={BUDGET_OPTIONS}
-              />
-              <ChipRow
-                icon="speedometer-outline"
-                label="Pace"
-                value={pace}
-                onChange={setPace}
-                options={PACE_OPTIONS}
-              />
-              <ChipRow
-                icon="sparkles-outline"
-                label="Vibe"
-                hint="pick one"
-                value={vibe}
-                onChange={setVibe}
-                options={VIBE_OPTIONS}
-              />
-              <ChipRow
-                icon="restaurant-outline"
-                label="Diet"
-                value={diet}
-                onChange={setDiet}
-                options={DIET_OPTIONS}
-              />
-            </View>
-          )}
-
-          <View style={[styles.divider, { backgroundColor: themeColors.border }]} />
-
-          {/* 5. How will you travel? */}
-          <Text style={[styles.label, { color: themeColors.text, marginBottom: spacing.md }]}>
-            How will you travel? <Text style={styles.req}>*</Text>
-          </Text>
-          <View style={styles.modeRow}>
-            {TRANSPORT_MODES.map((mode) => {
-              const selected = transportMode === mode.id;
-              return (
-                // The flex lives on this View, not on the Touchable: a
-                // gesture-handler TouchableOpacity does not stretch to flex:1 the
-                // way RN's does, so the three cards sized to their own labels and
-                // bunched up on the left instead of splitting the row.
-                <View key={mode.id} style={styles.modeSlot}>
-                <TouchableOpacity
-                  onPress={() => { setTransportMode(mode.id); if (error) setError(''); }}
-                  disabled={isGenerating}
-                  activeOpacity={0.85}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  style={[
-                    styles.modeCard,
-                    {
-                      backgroundColor: selected ? `${TEAL}14` : themeColors.surface,
-                      borderColor: selected ? TEAL : themeColors.border,
-                    },
-                    selected && shadow.md,
-                    isGenerating && { opacity: 0.5 },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.modeIcon,
-                      { backgroundColor: selected ? `${TEAL}1F` : themeColors.backgroundSecondary },
-                    ]}
-                  >
-                    <Ionicons
-                      name={mode.icon}
-                      size={22}
-                      color={selected ? TEAL : themeColors.textTertiary}
-                    />
-                  </View>
-                  <Text
-                    style={[
-                      styles.modeName,
-                      { color: selected ? TEAL : themeColors.textSecondary },
-                    ]}
-                    numberOfLines={2}
-                  >
-                    {mode.name}
-                  </Text>
-                  {selected && (
-                    <View style={styles.modeCheck}>
-                      <Ionicons name="checkmark" size={11} color="#fff" />
-                    </View>
-                  )}
-                </TouchableOpacity>
-                </View>
-              );
-            })}
-          </View>
-
-          {/* 6. AI-Powered Itinerary callout */}
-          <View style={[styles.aiBanner, { borderColor: `${TEAL}33` }]}>
-            <View style={styles.aiIcon}>
-              <Ionicons name="sparkles" size={16} color={TEAL} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <View style={styles.aiTitleRow}>
-                <Text style={[styles.aiTitle, { color: themeColors.text }]}>
-                  AI-Powered Itinerary
-                </Text>
-                <View style={styles.aiBadge}>
-                  <Text style={styles.aiBadgeText}>NEW</Text>
-                </View>
-              </View>
-              <Text style={[styles.aiSub, { color: themeColors.textSecondary }]}>
-                Personalized recommendations & insider tips
+          {/* Days — one row, quick picks under it */}
+          <Section c={c} title="How many days?">
+            <View style={[s.daysRow, { borderColor: c.line }]}>
+              <Text style={[s.daysValue, { color: c.ink }]}>
+                {days} {days === 1 ? 'day' : 'days'}
               </Text>
-            </View>
-          </View>
-
-          {/* 7. Actions */}
-          <View style={styles.actions}>
-            {/* The flex lives on these wrapper Views, not on the Touchables — a
-                gesture-handler TouchableOpacity ignores flex, so the buttons
-                collapsed to their labels ("Cancel" became a vertical sliver). */}
-            <View style={styles.cancelSlot}>
-              <TouchableOpacity
-                onPress={() => goBack()}
-                disabled={isGenerating}
-                activeOpacity={0.8}
-                accessibilityRole="button"
-                style={[
-                  styles.cancelBtn,
-                  { borderColor: themeColors.border },
-                  isGenerating && { opacity: 0.5 },
-                ]}
-              >
-                <Text style={[styles.cancelText, { color: themeColors.textSecondary }]}>Cancel</Text>
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.submitSlot}>
-              <TouchableOpacity
-                onPress={() => handleSubmit()}
-                disabled={!canSubmit}
-                activeOpacity={0.9}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: !canSubmit }}
-                // An enabled button must not read as greyed out. Users reported
-                // tapping this and it working while it still looked disabled,
-                // so make the enabled state explicit (full opacity + lift)
-                // rather than relying on the absence of a dim style.
-                style={[
-                  styles.submitBtn,
-                  canSubmit ? styles.submitBtnEnabled : { opacity: 0.4 },
-                ]}
-              >
-                <LinearGradient
-                  colors={canSubmit ? [TEAL, TEAL_DARK] : [colors.gray[300], colors.gray[400]]}
-                  start={{ x: 0, y: 0 }}
-                  end={{ x: 1, y: 0 }}
-                  style={styles.submitGradient}
+              <View style={s.stepper}>
+                <Pressable
+                  onPress={() => setDays((d) => Math.max(MIN_DAYS, d - 1))}
+                  disabled={days <= MIN_DAYS}
+                  accessibilityRole="button"
+                  accessibilityLabel="One day fewer"
+                  style={[s.stepBtn, { borderColor: c.line, opacity: days <= MIN_DAYS ? 0.35 : 1 }]}
                 >
-                  <Text style={styles.submitText} numberOfLines={1}>Create Guide</Text>
-                  <Ionicons name="chevron-forward" size={16} color="#fff" />
-                </LinearGradient>
-              </TouchableOpacity>
+                  <Ionicons name="remove" size={18} color={c.ink} />
+                </Pressable>
+                <Pressable
+                  onPress={() => setDays((d) => Math.min(MAX_DAYS, d + 1))}
+                  disabled={days >= MAX_DAYS}
+                  accessibilityRole="button"
+                  accessibilityLabel="One day more"
+                  style={[s.stepBtn, { borderColor: c.ink, backgroundColor: c.ink, opacity: days >= MAX_DAYS ? 0.35 : 1 }]}
+                >
+                  <Ionicons name="add" size={18} color={c.onInk} />
+                </Pressable>
+              </View>
             </View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.chipRow, { marginTop: 10 }]}>
+              {DAY_CHOICES.map((n) => (
+                <Chip c={c} key={n} label={`${n} days`} on={days === n} onPress={() => setDays(n)} />
+              ))}
+            </ScrollView>
+          </Section>
+
+          {/* When */}
+          <Section c={c} title="When are you going?">
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
+              <Chip c={c} label="Flexible" on={month === null} onPress={() => setMonth(null)} a11y="Flexible dates" />
+              {months.map((m) => (
+                <Chip
+                  c={c}
+                  key={`${m.year}-${m.month}`}
+                  label={m.month === 1 || m === months[0] ? `${m.short} ${m.year}` : m.short}
+                  on={month === m.month}
+                  onPress={() => setMonth(m.month)}
+                  a11y={`${MONTH_NAMES[m.month - 1]} ${m.year}`}
+                />
+              ))}
+            </ScrollView>
+            {hintView && (
+              <View style={[s.hint, { borderColor: hintView.tone === 'bad' ? '#FCA5A5' : hintView.tone === 'warn' ? '#FCD34D' : c.line, backgroundColor: c.soft }]}>
+                <Ionicons name={toneIcon(hintView.tone)} size={17} color={toneColor(hintView.tone)} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[s.hintTitle, { color: toneColor(hintView.tone) }]}>{hintView.title}</Text>
+                  {hintView.facts.length > 0 && <Text style={[s.hintFacts, { color: c.muted }]}>{hintView.facts.join('  ·  ')}</Text>}
+                </View>
+              </View>
+            )}
+          </Section>
+
+          {/* Getting there — one segmented control */}
+          <Section c={c} title="How will you get there?">
+            <View style={[s.segment, { borderColor: nudge === 'transport' ? '#B91C1C' : c.line, backgroundColor: c.soft }]}>
+              {TRANSPORTS.map((t) => {
+                const on = mode === t.mode;
+                const off = flightOnly && t.mode !== 'flight';
+                return (
+                  <Pressable
+                    key={t.mode}
+                    onPress={() => {
+                      if (off) return;
+                      setChosen(t.mode);
+                      if (nudge === 'transport') setNudge(null);
+                    }}
+                    disabled={off}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: on, disabled: off }}
+                    style={[s.segBtn, on && { backgroundColor: c.ink }, { opacity: off ? 0.35 : 1 }]}
+                  >
+                    <Ionicons name={t.icon} size={16} color={on ? c.onInk : c.ink} />
+                    <Text style={[s.segText, { color: on ? c.onInk : c.ink }]} numberOfLines={1}>{t.label}</Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {flightOnly && <Text style={[s.small, { color: c.muted }]}>{to.trim()} is across the border, so the plan starts with a flight.</Text>}
+          </Section>
+
+          {/* Make it yours */}
+          <View style={[s.moreCard, { borderColor: c.line }]}>
+            <Pressable onPress={() => setMoreOpen((o) => !o)} accessibilityRole="button" accessibilityState={{ expanded: moreOpen }} style={s.moreHead}>
+              <View style={{ flex: 1 }}>
+                <Text style={[s.sectionTitle, { color: c.ink }]}>Make it yours</Text>
+                <Text style={[s.small, { color: c.muted, marginTop: 2 }]} numberOfLines={1}>
+                  {personaSummary.length ? personaSummary.join(' · ') : 'Who’s coming, budget, pace, vibe, food'}
+                </Text>
+              </View>
+              <Ionicons name={moreOpen ? 'chevron-up' : 'chevron-down'} size={20} color={c.ink} />
+            </Pressable>
+            {moreOpen && (
+              <View style={{ gap: 16, marginTop: 6 }}>
+                <ChipRow c={c} label="Who’s coming" options={GROUP_OPTIONS} value={groupType} onChange={setGroupType} />
+                <ChipRow c={c} label="Budget" options={BUDGET_OPTIONS} value={budget} onChange={setBudget} />
+                <ChipRow c={c} label="Pace" options={PACE_OPTIONS} value={pace} onChange={setPace} />
+                <ChipRow c={c} label="Vibe" options={VIBE_OPTIONS} value={vibe} onChange={setVibe} />
+                <ChipRow c={c} label="Food" options={DIET_OPTIONS} value={diet} onChange={setDiet} />
+              </View>
+            )}
           </View>
+
+          {/* Outcomes the form handles in place */}
+          {seasonBlock && (
+            <View style={[s.notice, { borderColor: '#FCA5A5', backgroundColor: c.soft }]}>
+              <Text style={[s.noticeTitle, { color: '#B91C1C' }]}>Not the right time</Text>
+              {!!seasonBlock.reason && <Text style={[s.noticeBody, { color: c.ink }]}>{seasonBlock.reason}</Text>}
+              <View style={[s.wrap, { marginTop: 10 }]}>
+                {(seasonBlock.suggestedMonths || []).slice(0, 3).map((name) => {
+                  const n = monthNumber(name);
+                  if (!n) return null;
+                  return (
+                    <Pressable
+                      key={name}
+                      onPress={() => {
+                        setMonth(n);
+                        create({ monthOverride: n });
+                      }}
+                      accessibilityRole="button"
+                      style={[s.noticeBtn, { backgroundColor: c.ink }]}
+                    >
+                      <Text style={[s.noticeBtnText, { color: c.onInk }]}>Switch to {MONTH_NAMES[n - 1]}</Text>
+                    </Pressable>
+                  );
+                })}
+                <Pressable onPress={() => create({ skipSeason: true })} accessibilityRole="button" style={[s.noticeBtn, { borderColor: c.ink, borderWidth: 1 }]}>
+                  <Text style={[s.noticeBtnText, { color: c.ink }]}>Plan it without dates</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
+          {lowQuality && (
+            <View style={[s.notice, { borderColor: c.line, backgroundColor: c.soft }]}>
+              <Text style={[s.noticeTitle, { color: c.ink }]}>That plan didn’t come out well</Text>
+              <Text style={[s.noticeBody, { color: c.muted }]}>Isha can write a fresh one for {to.trim()}.</Text>
+              <Pressable onPress={() => create({ force: true })} accessibilityRole="button" style={[s.noticeBtn, { backgroundColor: c.ink, alignSelf: 'flex-start', marginTop: 10 }]}>
+                <Text style={[s.noticeBtnText, { color: c.onInk }]}>Try again</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {noCredits && (
+            <View style={[s.notice, { borderColor: c.line, backgroundColor: c.soft }]}>
+              <Text style={[s.noticeTitle, { color: c.ink }]}>You’re out of Isha credits</Text>
+              <Text style={[s.noticeBody, { color: c.muted }]}>{noCredits} VIP members plan without limits.</Text>
+              <View style={[s.wrap, { marginTop: 10 }]}>
+                <Pressable onPress={() => router.push('/profile/membership' as any)} accessibilityRole="button" style={[s.noticeBtn, { backgroundColor: c.ink }]}>
+                  <Text style={[s.noticeBtnText, { color: c.onInk }]}>See VIP</Text>
+                </Pressable>
+                <Pressable onPress={() => router.push('/profile/refer' as any)} accessibilityRole="button" style={[s.noticeBtn, { borderColor: c.ink, borderWidth: 1 }]}>
+                  <Text style={[s.noticeBtnText, { color: c.ink }]}>Invite friends</Text>
+                </Pressable>
+              </View>
+            </View>
+          )}
+
+          {!!error && (
+            <View style={[s.notice, { borderColor: '#FCA5A5', backgroundColor: c.soft, flexDirection: 'row', gap: 8 }]}>
+              <Ionicons name="alert-circle" size={18} color="#B91C1C" />
+              <Text style={[s.noticeBody, { color: c.ink, flex: 1, marginTop: 0 }]}>{error}</Text>
+            </View>
+          )}
         </ScrollView>
       </KeyboardAvoidingView>
 
-      {/* Duration picker */}
-      <Modal
-        visible={showDaysPicker}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={() => setShowDaysPicker(false)}
-      >
+      {/* Create */}
+      <View style={[s.footer, { paddingBottom: 12 + insets.bottom, borderTopColor: c.line, backgroundColor: c.bg }]}>
         <Pressable
-          style={styles.sheetBackdrop}
-          onPress={() => setShowDaysPicker(false)}
+          onPress={() => create()}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel={submitLabel}
+          style={[s.cta, { backgroundColor: missing ? c.soft : c.ink }]}
         >
-          {/* A Pressable here would become a responder over the whole sheet and
-              (on Android especially) claim taps before the rows underneath it,
-              so nothing could be selected. A plain View does not intercept, and
-              the backdrop's own onPress only fires for touches that reach IT —
-              a tap landing on this View is not a backdrop tap, so the sheet
-              still does not self-dismiss. */}
-          <View
-            style={[styles.sheet, { backgroundColor: themeColors.surface }]}
-            onStartShouldSetResponder={() => true}
-          >
-            <View style={styles.sheetHeader}>
-              <Text style={[styles.sheetTitle, { color: themeColors.text }]}>Trip duration</Text>
-              <TouchableOpacity
-                onPress={() => setShowDaysPicker(false)}
-                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <Ionicons name="close" size={22} color={themeColors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView style={{ maxHeight: 320 }}>
-              {Array.from({ length: MAX_DAYS }, (_, i) => i + 1).map((d) => {
-                const selected = d === days;
-                return (
-                  <TouchableOpacity
-                    key={d}
-                    onPress={() => { setDays(d); setShowDaysPicker(false); }}
-                    style={[styles.sheetRow, selected && { backgroundColor: `${TEAL}14` }]}
-                  >
-                    <Text
-                      style={[
-                        styles.sheetRowText,
-                        { color: selected ? TEAL : themeColors.text },
-                        selected && { fontWeight: fontWeight.semibold },
-                      ]}
-                    >
-                      {d} {d === 1 ? 'Day' : 'Days'}
-                    </Text>
-                    {selected && <Ionicons name="checkmark" size={18} color={TEAL} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
+          {!missing && <Ionicons name="sparkles" size={18} color={c.onInk} />}
+          <Text style={[s.ctaText, { color: missing ? c.muted : c.onInk }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>
+            {submitLabel}
+          </Text>
         </Pressable>
-      </Modal>
+        <Text style={[s.costLine, { color: c.muted }]}>{costLine}</Text>
+      </View>
 
-      {/* Travel-month picker */}
-      <Modal
-        visible={showMonthPicker}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={() => setShowMonthPicker(false)}
-      >
-        <Pressable
-          style={styles.sheetBackdrop}
-          onPress={() => setShowMonthPicker(false)}
-        >
-          {/* A Pressable here would become a responder over the whole sheet and
-              (on Android especially) claim taps before the rows underneath it,
-              so nothing could be selected. A plain View does not intercept, and
-              the backdrop's own onPress only fires for touches that reach IT —
-              a tap landing on this View is not a backdrop tap, so the sheet
-              still does not self-dismiss. */}
-          <View
-            style={[styles.sheet, { backgroundColor: themeColors.surface }]}
-            onStartShouldSetResponder={() => true}
-          >
-            <View style={styles.sheetHeader}>
-              <Text style={[styles.sheetTitle, { color: themeColors.text }]}>Travel month</Text>
-              <TouchableOpacity
-                onPress={() => setShowMonthPicker(false)}
-                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-                accessibilityRole="button"
-                accessibilityLabel="Close"
-              >
-                <Ionicons name="close" size={22} color={themeColors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <TouchableOpacity
-              onPress={() => { setTravelMonth(''); setShowMonthPicker(false); }}
-              style={[styles.sheetRow, travelMonth === '' && { backgroundColor: `${TEAL}14` }]}
-            >
-              <Text
-                style={[
-                  styles.sheetRowText,
-                  { color: travelMonth === '' ? TEAL : themeColors.text },
-                ]}
-              >
-                Skip — flexible dates
-              </Text>
-              {travelMonth === '' && <Ionicons name="checkmark" size={18} color={TEAL} />}
-            </TouchableOpacity>
-
-            <View style={[styles.divider, { backgroundColor: themeColors.border }]} />
-
-            <View style={styles.monthGrid}>
-              {MONTHS.map((m, i) => {
-                const selected = travelMonth === String(i);
-                const isCurrent = i === new Date().getMonth();
-                return (
-                  <TouchableOpacity
-                    key={m}
-                    onPress={() => { setTravelMonth(String(i)); setShowMonthPicker(false); }}
-                    accessibilityLabel={m}
-                    style={[
-                      styles.monthCell,
-                      {
-                        backgroundColor: selected ? TEAL : themeColors.backgroundSecondary,
-                        borderColor: selected ? TEAL : themeColors.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.monthText,
-                        { color: selected ? '#fff' : themeColors.textSecondary },
-                      ]}
-                    >
-                      {m.slice(0, 3)}
-                    </Text>
-                    {isCurrent && !selected && <View style={styles.monthDot} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
-          </View>
-        </Pressable>
-      </Modal>
-
-      {/* Generating overlay — the branded compass loader.
-          Not dismissible: onRequestClose is a no-op and there is no backdrop
-          press target, mirroring the web (close disabled, backdrop ignored). */}
-      <Modal
-        visible={isGenerating}
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => { /* blocked mid-generation, as on web */ }}
-      >
-        <View style={[styles.genScreen, { backgroundColor: themeColors.background }]}>
-          <PremiumTravelLoading
-            message={
-              destination.trim()
-                ? `Planning your ${days}-day trip to ${destination.trim()}...`
-                : 'Planning your perfect journey...'
-            }
-            progress={progress}
-          />
-        </View>
-      </Modal>
+      <PlanLoader visible={busy} progressId={progressId} destination={to.trim()} days={days} onCancel={cancel} />
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
+type Colors = { ink: string; onInk: string; card: string; line: string; muted: string };
 
-  // Header
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.lg,
-  },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flex: 1 },
-  headerIcon: {
-    padding: spacing.sm,
-    borderRadius: borderRadius.lg,
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  headerTitle: { color: '#fff', fontSize: fontSize.xl, fontWeight: fontWeight.bold },
-  headerSub: { color: 'rgba(255,255,255,0.75)', fontSize: fontSize.xs, marginTop: 2 },
-  headerClose: { padding: spacing.sm, borderRadius: borderRadius.lg },
+function Section({ c, title, children }: { c: Colors; title: string; children: React.ReactNode }) {
+  return (
+    <View style={s.section}>
+      <View style={s.sectionHead}>
+        <Text style={[s.sectionTitle, { color: c.ink }]}>{title}</Text>
+      </View>
+      {children}
+    </View>
+  );
+}
 
-  // Body
-  body: { padding: spacing.lg, paddingBottom: spacing['4xl'] },
+function Chip({ c, label, on, onPress, a11y }: { c: Colors; label: string; on: boolean; onPress: () => void; a11y?: string }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityState={{ selected: on }}
+      accessibilityLabel={a11y || label}
+      style={[s.chip, { borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card }]}
+    >
+      <Text style={[s.chipText, { color: on ? c.onInk : c.ink }]}>{label}</Text>
+    </Pressable>
+  );
+}
 
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    backgroundColor: colors.errorLight,
-    marginBottom: spacing.lg,
-  },
-  errorText: { flex: 1, color: colors.error, fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+function ChipRow({ c, label, options, value, onChange }: { c: Colors; label: string; options: Option[]; value: string; onChange: (v: string) => void }) {
+  return (
+    <View style={s.prefRow}>
+      <Text style={[s.prefLabel, { color: c.muted }]}>{label}</Text>
+      <View style={s.wrap}>
+        {options.map((o) => (
+          <Chip c={c} key={o.value || 'none'} label={o.label} on={value === o.value} onPress={() => onChange(o.value)} a11y={`${label}: ${o.label}`} />
+        ))}
+      </View>
+    </View>
+  );
+}
 
-  field: { marginBottom: spacing.lg },
-  // The two autocomplete fields overflow a dropdown downward. RN has no
-  // `overflow: visible` escape from a parent's paint order — a later sibling
-  // simply paints on top — so the field wrappers must outrank every row below
-  // them. iOS honours zIndex, Android honours elevation; set both, and give the
-  // rows underneath an explicit low rank (see row2/personaToggle) so the
-  // Duration / Travel-month selects can never cover the suggestions.
-  // Rank only while a dropdown is actually open. A permanently-elevated field
-  // keeps outranking the Duration / Travel-month row even when closed, and on
-  // Android elevation also grows the touch target — so the closed Destination
-  // box swallowed taps aimed at the selects underneath it and neither picker
-  // would open.
-  autocompleteField: { zIndex: 1, elevation: 0 },
-  // The row whose dropdown is open must out-rank every sibling, otherwise the
-  // later-declared row wins on equal zIndex and overlaps the list.
-  autocompleteFieldActive: { zIndex: 60, elevation: 60 },
-  label: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, marginBottom: spacing.sm },
-  labelRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: spacing.sm },
-  labelInline: { marginBottom: 0 },
-  req: { color: TEAL },
-
-  input: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-  },
-
-  // Everything below the autocompletes sits beneath their dropdowns.
-  row2: { flexDirection: 'row', gap: spacing.md, zIndex: 0, elevation: 0 },
-  col: { flex: 1 },
-  select: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-  },
-  selectText: { fontSize: fontSize.sm, flex: 1 },
-
-  // Season advice
-  seasonBox: {
-    marginTop: spacing.lg,
-    padding: spacing.md,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    borderColor: colors.error,
-    backgroundColor: colors.errorLight,
-    gap: 4,
-  },
-  seasonTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.error },
-  seasonText: { fontSize: fontSize.sm, color: colors.error },
-  seasonActions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.sm },
-  seasonBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.md,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: colors.error,
-  },
-  seasonBtnWarn: { backgroundColor: colors.warning, borderColor: colors.warning },
-  seasonBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: colors.error },
-
-  // Persona
-  personaToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    paddingVertical: spacing.md,
-    marginTop: spacing.xs,
-  },
-  personaToggleText: { color: TEAL, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
-  personaBox: {
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
-  personaRow: { gap: spacing.sm },
-  personaHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  personaLabelWrap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  personaLabel: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
-  personaHint: { fontSize: fontSize.xs },
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: borderRadius.full,
-    borderWidth: 1,
-  },
-  chipText: { fontSize: fontSize.xs, fontWeight: fontWeight.medium },
-
-  divider: { height: 1, marginVertical: spacing.lg },
-
-  // Transport modes
-  modeRow: { flexDirection: 'row', gap: spacing.md, marginBottom: spacing.lg },
-  // Layout slot: each takes exactly one third of the row. The flex must live
-  // here rather than on the Touchable — see the note at the render site.
-  modeSlot: { flex: 1, flexBasis: 0, minWidth: 0 },
-  modeCard: {
-    width: '100%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-    paddingVertical: spacing.lg,
-    paddingHorizontal: spacing.sm,
-    borderRadius: borderRadius.xl,
-    borderWidth: 1,
-  },
-  modeIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: borderRadius.lg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  modeName: {
-    // The card centres its children, so without an explicit width this Text
-    // shrinks to fit and clips ("Car/Bus" rendered as "Car/") instead of
-    // wrapping onto its second allowed line.
-    alignSelf: 'stretch',
-    fontSize: fontSize.xs,
-    fontWeight: fontWeight.semibold,
-    textAlign: 'center',
-    lineHeight: 14,
-  },
-  modeCheck: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    backgroundColor: TEAL,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#fff',
-  },
-
-  // AI banner
-  aiBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.lg,
-    borderRadius: borderRadius.xl,
-    borderWidth: 1,
-    backgroundColor: `${TEAL}0D`,
-    marginBottom: spacing.lg,
-  },
-  aiIcon: {
-    padding: spacing.sm,
-    borderRadius: borderRadius.lg,
-    backgroundColor: `${TEAL}1F`,
-  },
-  aiTitleRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  aiTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold },
-  aiBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: borderRadius.full,
-    backgroundColor: TEAL,
-  },
-  aiBadgeText: {
-    color: '#fff',
-    fontSize: 8,
-    fontWeight: fontWeight.bold,
-    letterSpacing: 0.8,
-  },
-  aiSub: { fontSize: fontSize.xs, marginTop: 3 },
-
-  // Actions
-  actions: { flexDirection: 'row', gap: spacing.md, alignItems: 'stretch' },
-  // Layout slots carry the flex (the Touchables inside them cannot — see the
-  // note at the render site). Cancel takes a third, Create Guide the rest.
-  cancelSlot: { flex: 1, flexBasis: 0, minWidth: 0 },
-  submitSlot: { flex: 1.7, flexBasis: 0, minWidth: 0 },
-  cancelBtn: {
-    width: '100%',
-    paddingVertical: spacing.md + 2,
-    borderRadius: borderRadius.lg,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
-  submitBtn: { width: '100%', borderRadius: borderRadius.lg, overflow: 'hidden' },
-  submitBtnEnabled: {
-    opacity: 1,
-    shadowColor: TEAL_DARK,
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 4,
-  },
-  submitGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: spacing.md + 2,
-  },
-  submitText: {
-    color: '#fff',
-    fontSize: fontSize.md,
-    // Bumped from semibold: white on a mid-teal gradient was washing out at
-    // the smaller weight, which added to the button reading as disabled.
-    fontWeight: fontWeight.bold,
-    letterSpacing: 0.2,
-  },
-
-  // Bottom sheets
-  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: {
-    // Must be explicit: as a Pressable (not a plain View) this no longer
-    // stretches to the backdrop's cross-axis, and monthCell's '30.5%' width
-    // then resolves against an auto-width parent — the month chips collapsed
-    // to one letter per line.
-    width: '100%',
-    borderTopLeftRadius: borderRadius['2xl'],
-    borderTopRightRadius: borderRadius['2xl'],
-    padding: spacing.lg,
-    paddingBottom: spacing['3xl'],
-  },
-  // Row so the sheet carries an explicit close control: the backdrop alone is
-  // not a discoverable way out, and on a tall sheet it is barely reachable.
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: spacing.md,
-  },
-  sheetTitle: {
-    fontSize: fontSize.lg,
-    fontWeight: fontWeight.bold,
-  },
-  sheetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: spacing.md,
-    paddingHorizontal: spacing.md,
-    borderRadius: borderRadius.md,
-  },
-  sheetRowText: { fontSize: fontSize.md },
-  monthGrid: { flexDirection: 'row', flexWrap: 'wrap', alignSelf: 'stretch', gap: spacing.sm },
-  monthCell: {
-    width: MONTH_CELL_W,
-    paddingVertical: spacing.md,
-    borderRadius: borderRadius.md,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  monthText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
-  monthDot: {
-    position: 'absolute',
-    top: 5,
-    right: 5,
-    width: 5,
-    height: 5,
-    borderRadius: 2.5,
-    backgroundColor: TEAL,
-  },
-
-  // Generating overlay — full-bleed branded loader
-  genScreen: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+const s = StyleSheet.create({
+  root: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 8 },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  headerTitle: { fontFamily: fonts.bold, fontSize: 16 },
+  creditPill: { flexDirection: 'row', alignItems: 'center', gap: 4, borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, height: 32 },
+  creditText: { fontFamily: fonts.bold, fontSize: 13 },
+  content: { paddingHorizontal: 16, paddingTop: 6 },
+  h1: { fontFamily: fonts.extrabold, fontSize: 24, letterSpacing: -0.4 },
+  lede: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 4, marginBottom: 14 },
+  continueCard: { flexDirection: 'row', alignItems: 'center', gap: 12, borderWidth: 1, borderRadius: 16, padding: 14, marginBottom: 14 },
+  continueTitle: { fontFamily: fonts.bold, fontSize: 14 },
+  continueSub: { fontFamily: fonts.medium, fontSize: 12, marginTop: 2 },
+  routeCard: { borderWidth: 1, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 4 },
+  routeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 60 },
+  routeRail: { width: 22, alignItems: 'center', paddingTop: 34 },
+  railDot: { width: 10, height: 10, borderRadius: 5, borderWidth: 2.5 },
+  railLine: { width: 2, flex: 1, marginTop: 4, marginBottom: -26 },
+  railPin: { width: 10, height: 10, borderRadius: 2 },
+  routeLabel: { fontFamily: fonts.semibold, fontSize: 11.5, marginTop: 8 },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  input: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36 },
+  locBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  picksWrap: { marginTop: 16 },
+  picksTitle: { fontFamily: fonts.semibold, fontSize: 12.5, marginBottom: 8 },
+  picksRow: { gap: 8, paddingRight: 16 },
+  pick: { flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 999, paddingLeft: 4, paddingRight: 12, height: 40 },
+  pickImg: { width: 32, height: 32, borderRadius: 16 },
+  pickName: { fontFamily: fonts.semibold, fontSize: 13 },
+  section: { marginTop: 22 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  sectionTitle: { fontFamily: fonts.bold, fontSize: 15 },
+  stepper: { flexDirection: 'row', gap: 8 },
+  stepBtn: { width: 36, height: 36, borderRadius: 18, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  inputText: { fontFamily: fonts.semibold, fontSize: 16, paddingVertical: 0 },
+  divider: { height: 1, justifyContent: 'center', marginLeft: 22 },
+  dividerLine: { height: 1 },
+  swapBtn: { position: 'absolute', left: -32, top: -15, width: 30, height: 30, borderRadius: 15, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  daysRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderWidth: 1, borderRadius: 14, paddingLeft: 14, paddingRight: 8, height: 52 },
+  daysValue: { fontFamily: fonts.bold, fontSize: 16 },
+  chipRow: { gap: 8, paddingRight: 16 },
+  segment: { flexDirection: 'row', borderWidth: 1, borderRadius: 14, padding: 4, gap: 4 },
+  segBtn: { flex: 1, height: 40, borderRadius: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  segText: { fontFamily: fonts.semibold, fontSize: 13 },
+  stepMid: { flex: 1, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 6 },
+  stepNum: { fontFamily: fonts.extrabold, fontSize: 30 },
+  stepUnit: { fontFamily: fonts.semibold, fontSize: 15 },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, height: 34, justifyContent: 'center' },
+  chipText: { fontFamily: fonts.semibold, fontSize: 13 },
+  monthRow: { gap: 8, paddingRight: 16 },
+  monthChip: { width: 64, height: 64, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
+  monthName: { fontFamily: fonts.bold, fontSize: 16 },
+  monthYear: { fontFamily: fonts.medium, fontSize: 11.5 },
+  hint: { flexDirection: 'row', gap: 10, borderWidth: 1, borderRadius: 14, padding: 11, marginTop: 10 },
+  hintTitle: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
+  hintFacts: { fontFamily: fonts.medium, fontSize: 12, marginTop: 2 },
+  transportRow: { flexDirection: 'row', gap: 8 },
+  transport: { flex: 1, height: 76, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  transportText: { fontFamily: fonts.semibold, fontSize: 13 },
+  small: { fontFamily: fonts.medium, fontSize: 12.5, lineHeight: 18, marginTop: 8 },
+  moreCard: { borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 22 },
+  moreHead: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  prefRow: { gap: 8 },
+  prefLabel: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.4 },
+  notice: { borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 18 },
+  noticeTitle: { fontFamily: fonts.bold, fontSize: 15 },
+  noticeBody: { fontFamily: fonts.medium, fontSize: 13.5, lineHeight: 19, marginTop: 4 },
+  noticeBtn: { borderRadius: 999, paddingHorizontal: 14, height: 40, justifyContent: 'center' },
+  noticeBtnText: { fontFamily: fonts.bold, fontSize: 13.5 },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, paddingHorizontal: 16, paddingTop: 10, borderTopWidth: 1 },
+  cta: { height: 52, borderRadius: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 16 },
+  ctaText: { fontFamily: fonts.bold, fontSize: 15.5, flexShrink: 1 },
+  costLine: { fontFamily: fonts.medium, fontSize: 12, textAlign: 'center', marginTop: 7 },
 });
