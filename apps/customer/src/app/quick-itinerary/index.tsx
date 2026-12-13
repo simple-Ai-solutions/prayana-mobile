@@ -470,17 +470,32 @@ export default function QuickPlanForm() {
           {/* When */}
           <Section c={c} title="When are you going?">
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.chipRow}>
-              <Chip c={c} label="Flexible" on={month === null} onPress={() => setMonth(null)} a11y="Flexible dates" />
-              {months.map((m) => (
-                <Chip
-                  c={c}
-                  key={`${m.year}-${m.month}`}
-                  label={m.month === 1 || m === months[0] ? `${m.short} ${m.year}` : m.short}
-                  on={month === m.month}
-                  onPress={() => setMonth(m.month)}
-                  a11y={`${MONTH_NAMES[m.month - 1]} ${m.year}`}
-                />
-              ))}
+              <Pressable
+                onPress={() => setMonth(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Flexible dates"
+                accessibilityState={{ selected: month === null }}
+                style={[s.monthTile, { borderColor: month === null ? c.ink : c.line, backgroundColor: month === null ? c.ink : c.card }]}
+              >
+                <Text style={[s.monthName, { color: month === null ? c.onInk : c.ink }]}>Any</Text>
+                <Text style={[s.monthYear, { color: month === null ? c.onInk : c.muted }]}>Flexible</Text>
+              </Pressable>
+              {months.map((m) => {
+                const on = month === m.month;
+                return (
+                  <Pressable
+                    key={`${m.year}-${m.month}`}
+                    onPress={() => setMonth(m.month)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${MONTH_NAMES[m.month - 1]} ${m.year}`}
+                    accessibilityState={{ selected: on }}
+                    style={[s.monthTile, { borderColor: on ? c.ink : c.line, backgroundColor: on ? c.ink : c.card }]}
+                  >
+                    <Text style={[s.monthName, { color: on ? c.onInk : c.ink }]}>{m.short}</Text>
+                    <Text style={[s.monthYear, { color: on ? c.onInk : c.muted }]}>{m.year}</Text>
+                  </Pressable>
+                );
+              })}
             </ScrollView>
             {hintView && (
               <View style={[s.hint, { borderColor: hintView.tone === 'bad' ? '#FCA5A5' : hintView.tone === 'warn' ? '#FCD34D' : c.line, backgroundColor: c.soft }]}>
@@ -717,12 +732,12 @@ const s = StyleSheet.create({
   stepNum: { fontFamily: fonts.extrabold, fontSize: 30 },
   stepUnit: { fontFamily: fonts.semibold, fontSize: 15 },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, height: 34, justifyContent: 'center' },
+  chip: { borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, height: 34, justifyContent: 'center', flexShrink: 0 },
   chipText: { fontFamily: fonts.semibold, fontSize: 13 },
   monthRow: { gap: 8, paddingRight: 16 },
-  monthChip: { width: 64, height: 64, borderRadius: 16, borderWidth: 1, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  monthName: { fontFamily: fonts.bold, fontSize: 16 },
-  monthYear: { fontFamily: fonts.medium, fontSize: 11.5 },
+  monthTile: { minWidth: 60, height: 54, paddingHorizontal: 10, borderRadius: 14, borderWidth: 1, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  monthName: { fontFamily: fonts.bold, fontSize: 14.5 },
+  monthYear: { fontFamily: fonts.medium, fontSize: 11.5, marginTop: 1 },
   hint: { flexDirection: 'row', gap: 10, borderWidth: 1, borderRadius: 14, padding: 11, marginTop: 10 },
   hintTitle: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18 },
   hintFacts: { fontFamily: fonts.medium, fontSize: 12, marginTop: 2 },
