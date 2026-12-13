@@ -281,7 +281,7 @@ export interface AccountPlan {
 /** GET /itinerary/saved — the signed-in traveller's plans from any device, newest first. */
 export async function fetchSavedPlans(): Promise<AccountPlan[]> {
   try {
-    const res: any = await makeAPICall('/itinerary/saved', { timeout: 8000 });
+    const res: any = await makeAPICall('/itinerary/saved', { timeout: 15000 });
     const list: any[] = Array.isArray(res?.data) ? res.data : [];
     return list
       .filter((p) => p && typeof p.slug === 'string' && p.slug && p.destination)
@@ -303,7 +303,7 @@ export async function savePlanToAccount(slug: string): Promise<void> {
   if (!slug || savedOnce.has(slug)) return;
   savedOnce.add(slug);
   try {
-    await makeAPICall('/itinerary/saved', { method: 'POST', body: JSON.stringify({ slug }), timeout: 8000 });
+    await makeAPICall('/itinerary/saved', { method: 'POST', body: JSON.stringify({ slug }), timeout: 15000 });
   } catch {
     savedOnce.delete(slug); // try again next time it's opened
   }

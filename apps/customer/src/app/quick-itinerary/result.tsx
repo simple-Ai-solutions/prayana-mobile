@@ -438,7 +438,12 @@ export default function QuickPlanResult() {
       setFillMsg('');
       const res = await fillMissingDays(slug);
       if (res.ok && res.filled.length) await refetchAfterRefine();
-      else if (!res.ok) setFillMsg(res.message || `Isha couldn’t add Day ${n} just now. Please try again.`);
+      else if (!res.ok) {
+        setFillMsg(res.message || `Isha couldn’t add Day ${n} just now. Please try again.`);
+        // A slow write can outlast the gateway (504) and still be saved:
+        // look again shortly, which clears the card if the day arrived.
+        setTimeout(() => refetchAfterRefine(), 25000);
+      }
       setFilling(null);
     },
     [slug, filling, refetchAfterRefine],

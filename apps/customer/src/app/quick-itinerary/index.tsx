@@ -383,8 +383,10 @@ export default function QuickPlanForm() {
           )}
 
           {/* From / To — one card, swap on the line between */}
-          <View style={[s.routeCard, { borderColor: c.line, backgroundColor: c.card }, openField ? { zIndex: 20 } : null]}>
-            <View style={[s.routeRow, openField === 'from' && { zIndex: 30 }]}>
+          {/* collapsable={false}: these change zIndex as a list opens; on Fabric a view that
+              flips between flattened and real mid-update crashed the app ("Unable to find viewState"). */}
+          <View collapsable={false} style={[s.routeCard, { borderColor: c.line, backgroundColor: c.card }, openField ? { zIndex: 20 } : null]}>
+            <View collapsable={false} style={[s.routeRow, openField === 'from' && { zIndex: 30 }]}>
               <View style={[s.railDot, { borderColor: c.ink }]} />
               <View style={{ flex: 1 }}>
                 <Text style={[s.routeLabel, { color: nudge === 'from' ? '#B91C1C' : c.muted }]}>From</Text>
@@ -419,7 +421,7 @@ export default function QuickPlanForm() {
               </Pressable>
             </View>
 
-            <View style={[s.routeRow, openField === 'to' && { zIndex: 30 }]}>
+            <View collapsable={false} style={[s.routeRow, openField === 'to' && { zIndex: 30 }]}>
               <View style={[s.railPin, { backgroundColor: c.ink }]} />
               <View style={{ flex: 1 }}>
                 <Text style={[s.routeLabel, { color: nudge === 'to' ? '#B91C1C' : c.muted }]}>To</Text>

@@ -419,7 +419,9 @@ export const PlaceAutocompleteInput: React.FC<Props> = ({
     // form rows (Duration / Travel month), so the absolutely-positioned list
     // paints over them instead of behind them. iOS honours zIndex, Android needs
     // elevation — set both.
-    <View style={[styles.container, showDropdown && styles.containerOpen, containerStyle]}>
+    // collapsable={false}: its zIndex/elevation change as the list opens; a view
+    // Fabric flattens and then un-flattens mid-update crashed the app.
+    <View collapsable={false} style={[styles.container, showDropdown && styles.containerOpen, containerStyle]}>
       <View style={fieldStyle}>
         {!hideIcon && <Ionicons name={icon} size={17} color={iconColor} />}
         <TextInput
