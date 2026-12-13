@@ -56,13 +56,17 @@ const TILES: Tile[] = [
 const COLS = 4;
 const PAD = 16; // page edge to the card
 const INNER = 10; // card edge to the first circle
+const BORDER = 1; // the card's hairline border, on each side
 
 export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => void } = {}) {
   const { themeColors, isDarkMode } = useTheme();
   const { width } = useWindowDimensions();
   // Everything we sell in one white card: a round soft-coloured circle per
   // line with its 3D icon, the name underneath (2026-12-12 home redesign).
-  const cellW = Math.floor((width - PAD * 2 - INNER * 2) / COLS);
+  // Each tile is a quarter of the row ('25%'), so four always fit; cellW only
+  // sizes the circle. (Fixed pixel widths left out the border and wrapped the
+  // fourth tile on 360dp phones.)
+  const cellW = Math.floor((width - PAD * 2 - INNER * 2 - BORDER * 2) / COLS);
   const circle = Math.min(64, Math.round(cellW * 0.74));
   const iconSize = Math.round(circle * 0.78);
   const cardBg = isDarkMode ? '#15191C' : '#FFFFFF';
@@ -77,7 +81,7 @@ export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => vo
           key={t.id}
           scaleTo={0.92}
           onPress={() => (t.id === 'things' && onOpenCategories ? onOpenCategories() : router.push(t.route as any))}
-          wrapperStyle={{ width: cellW, alignItems: 'center' }}
+          wrapperStyle={{ width: `${100 / COLS}%`, alignItems: 'center' }}
           accessibilityRole="button"
           accessibilityLabel={t.label}
         >
