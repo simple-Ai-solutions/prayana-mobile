@@ -23,6 +23,7 @@ import { DaySection } from '../../components/tripPlan/DaySection';
 import { BeforeYouGo, ReminderSwitch } from '../../components/tripPlan/BeforeYouGo';
 import { CompleteYourTrip } from '../../components/tripPlan/CompleteYourTrip';
 import { RefineBox } from '../../components/tripPlan/RefineBox';
+import { StopEditSheet, type StopTarget } from '../../components/tripPlan/StopEditSheet';
 import { PlanLoader } from '../../components/tripPlan/PlanLoader';
 import { buildGuide, transportLabel, directionsHref, stopNames, type Guide } from '../../lib/tripPlan/guide';
 import { tripForecast, daysFromToday, ymd, type DayWeather } from '../../lib/tripPlan/weather';
@@ -30,6 +31,7 @@ import { dropCoordinateOutliers, dropStrayPins } from '../../lib/tripPlan/coordi
 import {
   fetchStructuredPlan, fetchPlanBySlug, fetchPlaceImages, geocodePlaces, generatePlan, newProgressId, savePlanToAccount,
   fillMissingDays, fetchDayTickets, type PlanRequest, type LatLng,
+  refinePlan,
 } from '../../lib/tripPlan/api';
 import { planReminderList, schedulePlanReminders, cancelPlanReminders, planRemindersOn } from '../../lib/tripPlan/reminders';
 import {
@@ -505,6 +507,21 @@ export default function QuickPlanResult() {
     }
   }, [slug, recentId, title, destination, request]);
 
+  // One-tap edits on a stop (swap, move, remove), through refine: saved
+  // plans only, and refine needs an account.
+  const [editTarget, setEditTarget] = useState<StopTarget | null>(null);
+  const onEditStop = useCallback((day: number, name: string) => setEditTarget({ day, name }), []);
+  const sendStopEdit = useCallback(
+    async (instruction: string) => {
+      if (!slug) return { ok: false, text: 'This plan can’t be edited.' };
+      const r = await refinePlan(slug, instruction);
+      const changed = r.ok && !r.noChanges;
+      if (changed) await refetchAfterRefine();
+      return { ok: changed, text: r.summary || (changed ? 'Done.' : 'Isha couldn’t make that change. Try “Change something” below.') };
+    },
+    [slug, refetchAfterRefine],
+  );
+
   // Old plans can skip a day: Isha writes the missing ones (free). Runs on
   // its own once per visit; the card's button tries again.
   const fillDay = useCallback(
@@ -864,6 +881,7 @@ export default function QuickPlanResult() {
                   isToday={todayDay === d.dayNumber}
                   c={c}
                   onOpenPlace={openPlace}
+                  onEditStop={slug && !guest ? onEditStop : undefined}
                 />
               </View>
             </View>
@@ -916,6 +934,8 @@ export default function QuickPlanResult() {
                 disabledNote={recordLoading ? 'Isha is still saving this plan — you can change it in a moment.' : 'This plan can’t be edited. Regenerate it to get one Isha can change.'}
                 onChanged={refetchAfterRefine}
               />
+
+              <StopEditSheet c={c} target={editTarget} days={days.map((d) => d.dayNumber)} onClose={() => setEditTarget(null)} onSend={sendStopEdit} />
 
               {request && (
                 <View style={[s.regen, { borderColor: c.line }]}>

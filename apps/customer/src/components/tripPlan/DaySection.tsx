@@ -116,9 +116,9 @@ function DayMap({ day, c }: { day: GuideDay; c: PlanColors }) {
 }
 
 const StopCard = memo(function StopCard({
-  stop, index, place, ticket, monument, dayIso, weekday, dateLabel, c, onOpenPlace,
+  stop, index, place, ticket, monument, dayIso, weekday, dateLabel, c, onOpenPlace, onEdit,
 }: {
-  stop: GuideStop; index: number; place: string; ticket: Ticket | null; monument: Monument | null; dayIso: string | null; weekday: number | null; dateLabel: string | null; c: PlanColors; onOpenPlace: (name: string) => void;
+  stop: GuideStop; index: number; place: string; ticket: Ticket | null; monument: Monument | null; dayIso: string | null; weekday: number | null; dateLabel: string | null; c: PlanColors; onOpenPlace: (name: string) => void; onEdit?: (name: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   // A saved photo link can be dead: then look the stop up afresh, and show
@@ -237,6 +237,11 @@ const StopCard = memo(function StopCard({
               <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={14} color={c.ink} />
             </Pressable>
           )}
+          {onEdit && (
+            <Pressable onPress={() => onEdit(stop.name)} accessibilityRole="button" accessibilityLabel={`Change ${stop.name}: swap, move or remove`} hitSlop={4} style={[s.action, s.more, { borderColor: c.line }]}>
+              <Ionicons name="ellipsis-horizontal" size={17} color={c.ink} />
+            </Pressable>
+          )}
         </View>
         {monument && !!dateLabel && (
           <Text style={[s.ticketFor, { color: c.muted }]}>
@@ -264,12 +269,15 @@ function SlotIntro({ text, c }: { text: string; c: PlanColors }) {
 }
 
 export function DaySection({
-  day, place, weekday, dateLabel, dayIso = null, weather, isToday, c, onOpenPlace,
+  day, place, weekday, dateLabel, dayIso = null, weather, isToday, c, onOpenPlace, onEditStop,
 }: {
   day: GuideDay; place: string; weekday: number | null; dateLabel: string | null; dayIso?: string | null; weather?: DayWeather | null; isToday?: boolean; c: PlanColors; onOpenPlace: (name: string) => void;
+  /** Swap, move or remove a stop (saved plans, signed in). */
+  onEditStop?: (dayNumber: number, name: string) => void;
 }) {
   const [tickets, setTickets] = useState<Record<string, Ticket[]>>({});
   const names = useMemo(() => stopNames(day), [day]);
+  const editStop = useMemo(() => (onEditStop ? (name: string) => onEditStop(day.dayNumber, name) : undefined), [onEditStop, day.dayNumber]);
   useEffect(() => {
     let alive = true;
     if (names.length) fetchDayTickets(place, names).then((t) => alive && setTickets(t || {}));
@@ -321,7 +329,7 @@ export function DaySection({
           {!!slot.description && <SlotIntro text={slot.description} c={c} />}
           {slot.places.map((p) => {
             const i = n++;
-            return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} monument={ours[p.name] || null} dayIso={dayIso} weekday={weekday} dateLabel={dateLabel} c={c} onOpenPlace={onOpenPlace} />;
+            return <StopCard key={`${p.name}-${i}`} stop={p} index={i} place={place} ticket={ticketFor(p.name)} monument={ours[p.name] || null} dayIso={dayIso} weekday={weekday} dateLabel={dateLabel} c={c} onOpenPlace={onOpenPlace} onEdit={editStop} />;
           })}
           {slot.foods.length > 0 && (
             <View style={[s.foodBox, { backgroundColor: c.soft }]}>
@@ -444,6 +452,7 @@ const s = StyleSheet.create({
   factText: { fontFamily: fonts.semibold, fontSize: 12.5, flexShrink: 1 },
   tip: { fontFamily: fonts.medium, fontSize: 14, lineHeight: 20 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 },
+  more: { paddingHorizontal: 0, width: 38, justifyContent: 'center' },
   action: { flexDirection: 'row', alignItems: 'center', gap: 5, borderWidth: 1, borderRadius: 999, paddingHorizontal: 13, height: 38 },
   actionText: { fontFamily: fonts.bold, fontSize: 13.5 },
   foodBox: { borderRadius: 14, padding: 12, gap: 8, marginTop: 10 },

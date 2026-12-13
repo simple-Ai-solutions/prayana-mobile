@@ -366,3 +366,25 @@ test('a lone far pin on a close-together day is dropped; a real long drive is ke
   const coast = [at('Mangalore', 12.87, 74.84), at('Udupi', 13.34, 74.74), at('Murudeshwar', 14.09, 74.48), at('Gokarna', 14.55, 74.31), at('Palolem', 15.01, 74.02)];
   assert.equal(dropStrayPins(coast).length, 5);
 });
+
+// ── One-tap stop edits ──────────────────────────────────────────────
+import { stopEditInstruction, moveTargets } from '../lib/tripPlan/stopEdits';
+
+test('stop edits: each edit names the stop and day and keeps the rest', () => {
+  const r = stopEditInstruction('Red Fort', 1, { kind: 'remove' });
+  assert.match(r, /^Remove "Red Fort" from Day 1\./);
+  assert.match(r, /Keep everything else/);
+  assert.match(stopEditInstruction('Red Fort', 1, { kind: 'swap' }), /Swap "Red Fort" on Day 1 .*same kind nearby/);
+  const m = stopEditInstruction('Red Fort', 1, { kind: 'move', toDay: 3 });
+  assert.match(m, /Move "Red Fort" from Day 1 to Day 3/);
+  assert.match(m, /remove it from Day 1 and add it to Day 3/);
+});
+
+test('stop edits: quotes in a name do not break the instruction', () => {
+  assert.match(stopEditInstruction('The "Blue" Café ', 2, { kind: 'remove' }), /^Remove "The 'Blue' Café" from Day 2/);
+});
+
+test('stop edits: move targets are the other days, in order, once', () => {
+  assert.deepEqual(moveTargets(2, [3, 1, 2, 3, 5]), [1, 3, 5]);
+  assert.deepEqual(moveTargets(1, [1]), []);
+});
