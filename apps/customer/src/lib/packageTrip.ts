@@ -188,3 +188,47 @@ export const rememberEmail = (email: string) => {
   const e = email.trim();
   if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) AsyncStorage.setItem(EMAIL_KEY, e).catch(() => {});
 };
+
+/* ─── Closed dates ─── */
+
+// The server reads a booking's "YYYY-MM-DD" start date as UTC midnight and
+// refuses it inside a blackout (pricing.blackoutDates, both ends included) or
+// after availability.availableTo (HolidayPackage.isAvailableForDate). Checkout
+// used to offer those dates anyway and fail at Pay with "Package is not
+// available for the selected date"; these mirror the rule so it never does.
+const utcDay = (ymd: string) => Date.parse(`${ymd}T00:00:00Z`);
+const ymdOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+export type ClosedDate = { reason: string; nextOpen: string | null };
+
+function closedAt(pkg: any, ms: number): { reason: string } | null {
+  for (const b of pkg?.pricing?.blackoutDates || []) {
+    const from = Date.parse(b?.startDate);
+    const to = Date.parse(b?.endDate);
+    if (Number.isFinite(from) && Number.isFinite(to) && ms >= from && ms <= to) {
+      return { reason: String(b?.reason || '').trim() || 'This trip is not running on these dates.' };
+    }
+  }
+  const until = Date.parse(pkg?.availability?.availableTo);
+  if (Number.isFinite(until) && ms > until) return { reason: 'This trip is not on sale for these dates yet.' };
+  return null;
+}
+
+/** Why the server would refuse `ymd` as a start date (blackout or past the sale window), and the next day it would take. */
+export function closedDate(pkg: any, ymd: string): ClosedDate | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const hit = closedAt(pkg, utcDay(ymd));
+  if (!hit) return null;
+  let ms = utcDay(ymd);
+  for (let i = 0; i < 400; i++) {
+    ms += DAY;
+    if (!closedAt(pkg, ms)) return { reason: hit.reason, nextOpen: ymdOf(ms) };
+  }
+  return { reason: hit.reason, nextOpen: null };
+}
+
+/** The first day on or after `ymd` the server would take (skipping blackouts). */
+export function firstOpenOnOrAfter(pkg: any, ymd: string): string {
+  const c = closedDate(pkg, ymd);
+  return c?.nextOpen || ymd;
+}

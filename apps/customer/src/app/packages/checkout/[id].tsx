@@ -47,6 +47,7 @@ import { openInApp, SITE_URL } from '../../../lib/openInApp';
 import { isPlaceholderName } from '../../../lib/userName';
 import {
   isSellableDeparture, seatsLeft, gstRate, loadSavedTravellers, rememberTravellers, ageNow, PLATFORM_FEE, indiaDay, loadSavedEmail, rememberEmail,
+  closedDate,
   type SavedPerson,
 } from '../../../lib/packageTrip';
 import { isGuest } from '../../../lib/guestSession';
@@ -99,12 +100,13 @@ type Variant = {
 type Pkg = {
   _id: string;
   title: string;
-  pricing?: { startingFrom: number; currency?: string; mrp?: number };
+  // blackoutDates: the server refuses a start date inside one (peak season).
+  pricing?: { startingFrom: number; currency?: string; mrp?: number; blackoutDates?: { startDate: string; endDate: string; reason?: string }[] };
   duration?: { days: number; nights: number };
   variants?: Variant[];
   addOns?: PackageAddOn[];
   // Operator notice period — the server rejects any start date inside it.
-  availability?: { advanceBookingDays?: number };
+  availability?: { advanceBookingDays?: number; availableTo?: string };
   // "fixed" packages run only on set departures; the server requires the start
   // date to match one exactly (HolidayPackage.isAvailableForDate).
   packageType?: string;
@@ -367,6 +369,13 @@ export default function PackageCheckoutScreen() {
     d.setDate(d.getDate() + notice);
     return d;
   }, [pkg]);
+
+  // A start date the server would refuse (peak-season blackout, or past the
+  // sale window): said under the date, with the next open day one tap away.
+  const closed = useMemo(
+    () => (!fixedDates && startDate ? closedDate(pkg, startDate) : null),
+    [pkg, startDate, fixedDates],
+  );
 
   // Step 3: contact
   const [name, setName] = useState('');
@@ -723,6 +732,14 @@ export default function PackageCheckoutScreen() {
       }
       if (new Date(startDate) >= new Date(endDate)) {
         Toast.show({ type: 'error', text1: 'End date must be after start' });
+        return false;
+      }
+      if (closed) {
+        Toast.show({
+          type: 'error',
+          text1: 'This trip is closed on that date',
+          text2: closed.nextOpen ? `Pick ${fmtDepDate(closed.nextOpen)} or later` : 'Pick another date',
+        });
         return false;
       }
       // Catch a start date below the operator's notice period before the user
@@ -1264,6 +1281,24 @@ export default function PackageCheckoutScreen() {
                       placeholder="Select start date"
                       minimumDate={minStartDate}
                     />
+                    {closed ? (
+                      <View style={styles.closedBox}>
+                        <Ionicons name="calendar-clear-outline" size={18} color="#B91C1C" />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.closedTitle}>Not open on {fmtDepDate(startDate)}</Text>
+                          <Text style={styles.closedText}>{closed.reason}</Text>
+                          {closed.nextOpen ? (
+                            <TouchableOpacity
+                              onPress={() => handleStartDateChange(closed.nextOpen!)}
+                              style={styles.closedBtn}
+                              accessibilityRole="button"
+                            >
+                              <Text style={styles.closedBtnText}>Start {fmtDepDate(closed.nextOpen)} instead</Text>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      </View>
+                    ) : null}
                     {fixedLength ? (
                       <Text style={styles.hint}>
                         {startDate && endDate
@@ -1980,6 +2015,11 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   counterValue: { width: 34, textAlign: 'center', fontSize: 16, fontFamily: fonts.bold, color: colors.text },
 
   hint: { fontSize: fontSize.sm, color: colors.textTertiary, lineHeight: 20 },
+  closedBox: { flexDirection: 'row', gap: 10, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA', marginBottom: 8 },
+  closedTitle: { fontSize: 14, fontWeight: '800', color: '#991B1B' },
+  closedText: { fontSize: 13, color: '#7F1D1D', lineHeight: 19, marginTop: 2 },
+  closedBtn: { alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: '#111827' },
+  closedBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
   // Fixed-departure picker
   depRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14, paddingHorizontal: 14, borderRadius: 16, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.cardBg },
   depRowActive: { borderColor: colors.bk.border, backgroundColor: colors.bk.tint },

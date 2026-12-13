@@ -18,7 +18,7 @@ import { useTheme } from '@prayana/shared-ui';
 import { normalizeImageUrl, sizedImageUrl } from '../../lib/imageUrl';
 import { FULL_W, TWO_UP_W } from '../../lib/railLayout';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
-import { isSellableDeparture, gstRate, gstNote } from '../../lib/packageTrip';
+import { isSellableDeparture, gstRate, gstNote, firstOpenOnOrAfter } from '../../lib/packageTrip';
 
 // Photos known to be taller than wide, so a re-mounted card frames them
 // right away instead of jumping after load.
@@ -294,7 +294,12 @@ export function firstBookable(pkg: any): { date: Date; fixed: boolean; left: num
     if (d) return { date: new Date(d.startDate), fixed: true, left: (Number(d.availableSlots) || 0) - (Number(d.bookedSlots) || 0) };
   }
   const from = pkg?.availability?.availableFrom ? new Date(pkg.availability.availableFrom) : null;
-  return { date: from && from > earliest ? from : earliest, fixed: false, left: null };
+  const start = from && from > earliest ? from : earliest;
+  // Past any peak-season blackout, which the server also refuses.
+  const ymd = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+  const open = firstOpenOnOrAfter(pkg, ymd);
+  const [y, m, d] = open.split('-').map(Number);
+  return { date: open === ymd ? start : new Date(y, m - 1, d), fixed: false, left: null };
 }
 
 const dayMonth = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
