@@ -67,7 +67,7 @@ export const FloatingChatFAB: React.FC<{
   const awayY = away.interpolate({ inputRange: [0, 1], outputRange: [0, 120] });
   const awayOpacity = away.interpolate({ inputRange: [0, 0.6, 1], outputRange: [1, 0.3, 0] });
   const label =
-    unreadCount > 0 ? `Open chat with Isha, ${unreadCount} new ${unreadCount === 1 ? 'reply' : 'replies'}` : 'Open Isha chat';
+    unreadCount > 0 ? `Open Plan with Isha, ${unreadCount} new ${unreadCount === 1 ? 'reply' : 'replies'}` : 'Open Plan with Isha';
 
   return (
     <Animated.View
@@ -87,7 +87,7 @@ export const FloatingChatFAB: React.FC<{
             },
           ]}
         >
-          <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={card === 'reply' ? `Isha replied: ${replyPreview}` : 'Open Isha chat'} style={styles.cardBody}>
+          <Pressable onPress={open} accessibilityRole="button" accessibilityLabel={card === 'reply' ? `Isha replied: ${replyPreview}` : 'Open Plan with Isha'} style={styles.cardBody}>
             <Image source={ISHA_AVATAR} style={[styles.cardAvatar, { backgroundColor: t.sunken }]} />
             <View style={{ flex: 1, minWidth: 0 }}>
               <Text style={[styles.cardTitle, { color: t.text }]}>{card === 'reply' ? 'Isha replied' : "Hi! I'm Isha"}</Text>

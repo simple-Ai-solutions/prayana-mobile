@@ -2,6 +2,7 @@
 // rating, places, hotel, meals, what's included, dates and refunds. The best
 // price and rating are marked green so the choice is quick. Every cell comes
 // from the package itself; a dash means the package doesn't say.
+import { hasGroupDates } from '../../lib/packageTrip';
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Image } from 'expo-image';
@@ -161,7 +162,7 @@ export default function ComparePackagesScreen() {
             const next = nextDeparture(p);
             return (
               <T>
-                {p.packageType === 'fixed' ? 'Fixed dates' : 'Any date'}
+                {hasGroupDates(p) ? 'Fixed dates' : 'Any date'}
                 {next ? `\nNext: ${next.label}` : ''}
               </T>
             );

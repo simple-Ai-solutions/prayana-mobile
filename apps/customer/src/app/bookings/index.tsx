@@ -152,6 +152,18 @@ interface EsimOrder {
   createdAt: string;
 }
 
+/** The next part of a package still to pay, for the card's "due" strip. */
+function packageDue(item: any): { amount: number; due?: string; started: boolean } | null {
+  if (['cancelled', 'refunded', 'completed', 'expired'].includes(String(item?.status))) return null;
+  const parts: any[] = item?.payment?.installments || [];
+  const open = parts.filter((x) => !['paid', 'waived', 'refunded'].includes(String(x?.status)));
+  if (!open.length) return null;
+  const started = parts.some((x) => x?.status === 'paid');
+  const next = [...open].sort((a, b) => (a.installmentNumber || 0) - (b.installmentNumber || 0))[0];
+  const amount = Math.round(Number(next?.amount) || 0);
+  return amount > 0 ? { amount, due: next?.dueDate, started } : null;
+}
+
 /** Holiday-package booking — mirrors web my-bookings' package card fields. */
 interface PackageBooking {
   _id: string;
@@ -167,6 +179,7 @@ interface PackageBooking {
   totalTravelers?: { adults?: number; children?: number };
   pricing?: { total?: number; totalAmount?: number };
   totalAmount?: number;
+  payment?: { installments?: { installmentNumber?: number; amount?: number; status?: string; dueDate?: string }[] };
   customerName?: string | null;
   customerPhone?: string | null;
   customerEmail?: string | null;
@@ -1055,6 +1068,33 @@ export default function MyBookingsScreen() {
             )}
           </View>
         </View>
+        {(() => {
+          // What's left to pay, right on the card: "₹5,404 due by 10 Dec · in 3 days".
+          const d = packageDue(item);
+          if (!d) return null;
+          const dueAt = d.due ? new Date(d.due) : null;
+          const days = dueAt ? Math.ceil((dueAt.getTime() - Date.now()) / 86400000) : null;
+          const when = !dueAt ? '' : ` by ${dueAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`;
+          const soon = days != null && days <= 3;
+          const label = d.started ? `${formatCurrency(d.amount)} due${when}` : 'Not booked yet — finish payment';
+          const sub = d.started && days != null ? (days < 0 ? 'Overdue' : days === 0 ? 'Due today' : `in ${days} day${days === 1 ? '' : 's'}`) : d.started ? '' : `${formatCurrency(d.amount)} to confirm your seats`;
+          return (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push(`/bookings/package/${item._id}` as any)}
+              accessibilityRole="button"
+              accessibilityLabel={`${label}. Pay now`}
+              style={[styles.dueStrip, (soon || !d.started) && styles.dueStripHot]}
+            >
+              <Ionicons name={d.started ? 'wallet-outline' : 'alert-circle-outline'} size={17} color={soon || !d.started ? '#B45309' : '#9A3412'} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.dueText}>{label}</Text>
+                {!!sub && <Text style={styles.dueSub}>{sub}</Text>}
+              </View>
+              <View style={styles.duePay}><Text style={styles.duePayText}>Pay</Text></View>
+            </TouchableOpacity>
+          );
+        })()}
         {item.status === 'completed' ? (
           <TouchableOpacity
             activeOpacity={0.85}
@@ -1373,6 +1413,12 @@ export default function MyBookingsScreen() {
 // ===== Styles =====
 
 const styles = StyleSheet.create({
+  dueStrip: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10, paddingVertical: 10, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#FFF7ED' },
+  dueStripHot: { backgroundColor: '#FEF3C7' },
+  dueText: { fontSize: 14, fontWeight: '800', color: '#7C2D12' },
+  dueSub: { fontSize: 12, color: '#9A3412', marginTop: 1 },
+  duePay: { backgroundColor: '#EA580C', paddingHorizontal: 16, paddingVertical: 8, borderRadius: 999 },
+  duePayText: { color: '#fff', fontSize: 13.5, fontWeight: '800' },
   container: {
     flex: 1,
     backgroundColor: colors.backgroundSecondary,

@@ -29,7 +29,7 @@ function iconFor(code: number, isDay: boolean): any {
 
 // One lookup per app session.
 let cached: Promise<Weather | null> | null = null;
-function loadWeather(): Promise<Weather | null> {
+export function loadWeather(): Promise<Weather | null> {
   if (!cached) {
     cached = (async () => {
       try {

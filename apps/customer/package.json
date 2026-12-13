@@ -6,7 +6,8 @@
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "npx --yes tsx@4 --require ./test/register.cjs --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@expo-google-fonts/anton": "^0.4.2",

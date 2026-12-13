@@ -13,7 +13,7 @@ import { PressableScale } from '../ui/PressableScale';
 
 const HINTS = ['Kedarnath', 'bungee jumping', 'Coorg weekend', 'Bali packages', 'Kodachadri trek', 'eSIM for Dubai'];
 const STEP_MS = 2600;
-const ORANGE = '#EA580C';
+const ACCENT = '#3FAE9C'; // the home teal (2026-12-12 look)
 
 function RotatingHint({ color, still }: { color: string; still: boolean }) {
   const [i, setI] = useState(0);
@@ -64,7 +64,7 @@ export function HomeSearchBar({ still = false }: { still?: boolean }) {
           <RotatingHint color={themeColors.text} still={still} />
         </View>
         <View style={[styles.divider, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.12)' : 'rgba(17,24,39,0.1)' }]} />
-        <Ionicons name="sparkles" size={18} color={ORANGE} />
+        <Ionicons name="sparkles" size={18} color={ACCENT} />
       </PressableScale>
     </View>
   );

@@ -112,10 +112,19 @@ export function useMonumentImages(monuments: Monument[]): Record<string, string>
 
   useEffect(() => { loadMonumentImages(monuments); }, [monuments]);
 
+  // No two monuments may show the same photo: the lookup sometimes answers
+  // two places with one picture (Ajanta and Ellora both got a Nashik cave).
+  // Catalogue photos are claimed first; a looked-up photo already shown for an
+  // earlier monument is dropped, so that row falls back to its placeholder.
   const out: Record<string, string> = {};
+  const used = new Set<string>();
   monuments.forEach((m) => {
-    const url = m.image || cache.get(m.name);
-    if (url) out[m.name] = url;
+    if (m.image) { out[m.name] = m.image; used.add(m.image); }
+  });
+  monuments.forEach((m) => {
+    if (m.image) return;
+    const url = cache.get(m.name);
+    if (url && !used.has(url)) { out[m.name] = url; used.add(url); }
   });
   return out;
 }

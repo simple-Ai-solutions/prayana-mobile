@@ -9,6 +9,7 @@ import { Image } from 'expo-image';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { holidayPackagesAPI } from '@prayana/shared-services';
+import { bookColors } from '../../lib/bookButton';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { isBlockedPhoto } from '../../data/photoBlocklist';
 import { track } from '../../lib/analytics';
@@ -47,7 +48,8 @@ export const sharedBasis = (vs: { name: string; displayName?: string }[]) => {
 /** Short name when the " · " part is a basis every option shares; full name otherwise. */
 export const optionLabel = (v: { name: string; displayName?: string }, all: { name: string; displayName?: string }[]) =>
   sharedBasis(all) || !optionBasis(v) ? optionTitle(v) : v.displayName || v.name;
-export const optionPrice = (v: StayVariant) => v.pricing?.display?.amount ?? v.pricing?.basePrice ?? 0;
+export const optionPrice = (v: StayVariant) => basePriceOf(v);
+const basePriceOf = (v: StayVariant) => v.pricing?.display?.amount ?? v.pricing?.basePrice ?? 0;
 const categoryLabel = (v: StayVariant) =>
   (v.hotelCategory && (CATEGORY_LABEL[v.hotelCategory] || v.hotelCategory)) || mealLabel(v.mealPlan) || 'Hotels';
 const inr = (n: number) => `₹${Math.round(n).toLocaleString('en-IN')}`;
@@ -154,11 +156,17 @@ type Props = {
   /** Optional: the page owns "Per person / For N" so its booking bar can follow it. */
   forGroup?: boolean;
   onForGroupChange?: (g: boolean) => void;
+  /** Trips priced by group size: each option's per-person price for this party. */
+  rateOf?: (v: StayVariant) => number | null;
 };
 
-export function StayPicker({ packageId, variants, selected, onPick, adults, date, colors, isDark, whatsappNumber, packageTitle, forGroup: forGroupProp, onForGroupChange }: Props) {
+export function StayPicker({ packageId, variants, selected, onPick, adults, date, colors, isDark, whatsappNumber, packageTitle, forGroup: forGroupProp, onForGroupChange, rateOf }: Props) {
+  const optionPrice = (v: StayVariant) => rateOf?.(v) || basePriceOf(v);
   const [forGroupOwn, setForGroupOwn] = useState(false);
-  const forGroup = forGroupProp ?? forGroupOwn;
+  // One traveller: "For 1" would repeat the per-person price, so the switch
+  // only shows from 2 people up.
+  const canGroup = adults >= 2;
+  const forGroup = canGroup && (forGroupProp ?? forGroupOwn);
   const setForGroup = (g: boolean) => { setForGroupOwn(g); onForGroupChange?.(g); };
   const [compareOpen, setCompareOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
@@ -183,22 +191,24 @@ export function StayPicker({ packageId, variants, selected, onPick, adults, date
           <Text style={[st.h2, { color: colors.text }]}>Choose your stay</Text>
           {basis ? <Text style={[st.basis, { color: colors.textSecondary }]}>Prices {basis}</Text> : null}
         </View>
-        <View style={[st.seg, { backgroundColor: isDark ? '#22222c' : '#f1f1f4' }]} accessibilityRole="tablist">
+        {canGroup ? (
+        <View style={[st.seg, { backgroundColor: bookColors(!!isDark).tint }]} accessibilityRole="tablist">
           {[false, true].map((g) => {
             const on = forGroup === g;
             return (
               <Pressable
                 key={String(g)}
                 onPress={() => { setForGroup(g); if (g) track('package_stay_for_group', { packageId }); }}
-                style={[st.segBtn, on && { backgroundColor: colors.surface, shadowOpacity: 0.12, elevation: 2 }]}
+                style={[st.segBtn, on && { backgroundColor: bookColors(!!isDark).bg }]}
                 accessibilityRole="tab"
                 accessibilityState={{ selected: on }}
               >
-                <Text style={[st.segText, { color: on ? colors.text : colors.textSecondary }]}>{g ? `For ${adults}` : 'Per person'}</Text>
+                <Text style={[st.segText, { color: on ? bookColors(!!isDark).fg : colors.textSecondary }]}>{g ? `For ${adults}` : 'Per person'}</Text>
               </Pressable>
             );
           })}
         </View>
+        ) : null}
       </View>
 
       <View style={st.grid}>
@@ -254,6 +264,7 @@ export function StayPicker({ packageId, variants, selected, onPick, adults, date
         loading={loading}
         adults={adults}
         cheapest={cheapest}
+        priceOf={optionPrice}
         whatsappNumber={whatsappNumber}
         packageTitle={packageTitle}
       />
@@ -288,8 +299,8 @@ function StayTile({
         style={[
           st.tile,
           {
-            backgroundColor: colors.surface,
-            borderColor: active ? colors.text : colors.border,
+            backgroundColor: active ? bookColors(!!isDark).tint : colors.surface,
+            borderColor: active ? bookColors(!!isDark).border : colors.border,
             borderWidth: active ? 2 : 1.5,
           },
         ]}
@@ -325,23 +336,18 @@ function StayTile({
             </Text>
           ) : null}
         </View>
-        {active ? (
-          <View style={[st.check, { backgroundColor: colors.text }]}>
-            <Ionicons name="checkmark" size={13} color={colors.surface} />
-          </View>
-        ) : null}
       </Pressable>
     </Animated.View>
   );
 }
 
 function CompareSheet({
-  open, onClose, variants, selected, onPick, photos, colors, isDark, basis, total, loading, adults, cheapest, whatsappNumber, packageTitle,
+  open, onClose, variants, selected, onPick, photos, colors, isDark, basis, total, loading, adults, cheapest, whatsappNumber, packageTitle, priceOf: optionPrice,
 }: {
   open: boolean; onClose: () => void; variants: StayVariant[]; selected: StayVariant | null; onPick: (v: StayVariant) => void;
   photos: Map<StayVariant, string> | null; colors: any; isDark: boolean; basis: string;
   total: (v: StayVariant) => number | null | undefined; loading: boolean;
-  adults: number; cheapest: number; whatsappNumber: string; packageTitle: string;
+  adults: number; cheapest: number; whatsappNumber: string; packageTitle: string; priceOf: (v: StayVariant) => number;
 }) {
   const insets = useSafeAreaInsets();
   // Row heights from the scrolling side, so the pinned labels line up.

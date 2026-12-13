@@ -82,11 +82,14 @@ export function orderCountries(countries: EsimCountry[]): EsimCountry[] {
 const NO_DECIMAL = ['JPY', 'KRW', 'VND', 'IDR', 'CLP', 'ISK', 'HUF'];
 const ROUND = ['INR', 'PKR', 'BDT', 'LKR', 'NPR', 'PHP', 'THB', 'MXN', 'RUB'];
 
-function group(n: number, fractionDigits = 0) {
+function group(n: number, fractionDigits = 0, currencyCode = '') {
   // toLocaleString with a locale is unreliable on Hermes; group manually.
   const fixed = n.toFixed(fractionDigits);
   const [whole, frac] = fixed.split('.');
-  const withSeps = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  // Rupees group the Indian way (₹1,00,000), as checkout's inr() does.
+  const withSeps = currencyCode === 'INR'
+    ? whole.replace(/(\d)(?=(\d\d)+\d$)/g, '$1,')
+    : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   return frac ? `${withSeps}.${frac}` : withSeps;
 }
 
@@ -102,9 +105,9 @@ export function formatEsimPrice(
   const rate = rates?.[currencyCode] ?? rates?.INR ?? 85;
   const converted = priceUSD * rate;
 
-  if (NO_DECIMAL.includes(currencyCode)) return `${currencySymbol}${group(Math.round(converted))}`;
+  if (NO_DECIMAL.includes(currencyCode)) return `${currencySymbol}${group(Math.round(converted), 0, currencyCode)}`;
   if (ROUND.includes(currencyCode) || converted >= 100) {
-    return `${currencySymbol}${group(Math.round(converted))}`;
+    return `${currencySymbol}${group(Math.round(converted), 0, currencyCode)}`;
   }
   return `${currencySymbol}${converted.toFixed(2)}`;
 }
@@ -130,7 +133,10 @@ export function formatInrPrice(
 // ---------------------------------------------------------------------------
 
 export function formatData(mb?: number): string {
-  if (!mb || mb === 0) return 'Unlimited';
+  // No figure at all means the provider sells it as unlimited; a real 0 is
+  // "0 MB" (a used-up eSIM read "Unlimited left").
+  if (mb == null || !Number.isFinite(mb)) return 'Unlimited';
+  if (mb <= 0) return '0 MB';
   if (mb >= 1000) return `${(mb / 1000).toFixed(mb % 1000 === 0 ? 0 : 1)} GB`;
   return `${mb} MB`;
 }

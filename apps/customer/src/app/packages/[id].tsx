@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePartySize, gstNote, gstRate } from '../../lib/packageTrip';
 import {
   View,
   Text,
@@ -31,6 +32,8 @@ import { holidayPackagesAPI, destinationAPI, makeAPICall } from '@prayana/shared
 import { useRequireAuth } from '../../lib/useRequireAuth';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { StayPicker, optionLabel } from '../../components/packages/StayPicker';
+import { GroupPrices } from '../../components/packages/GroupPrices';
+import { useGroupRates, useRatesAt } from '../../lib/groupRates';
 import { isBlockedPhoto } from '../../data/photoBlocklist';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { packageFaq } from '../../lib/packageFaq';
@@ -242,20 +245,23 @@ export default function PackageDetailScreen() {
   // question that matters: will this stack service the pop? Root-level checks
   // (router.canGoBack, useRootNavigationState) describe a different stack and
   // still let an unhandled GO_BACK through.
+  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
+  // Opened from Divya Darshana: show its strip, with the way back to the yatras
+  // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
+  const fromDarshana = from === 'darshana';
   const navigation = useNavigation();
   const goBackToPackages = useCallback(() => {
     if (navigation?.canGoBack?.()) {
       navigation.goBack();
       return;
     }
-    router.replace('/packages');
-  }, [navigation, router]);
+    // Nothing to go back to (opened from a link): back to where it came from.
+    router.replace(fromDarshana ? '/divya-darshana' : '/packages');
+  }, [navigation, router, fromDarshana]);
   const requireAuth = useRequireAuth();
   const { themeColors, isDarkMode } = useTheme();
-  const { id, from } = useLocalSearchParams<{ id: string; from?: string }>();
-  // Opened from Divya Darshana: show its strip, with the way back to the yatras
-  // and the Yatra Expert line, as the web's DarshanaThemeBanner does.
-  const fromDarshana = from === 'darshana';
+  // Same page ground as the monuments pages: warm off-white with white cards.
+  const pageBg = isDarkMode ? themeColors.background : '#F5F5F0';
   const [stripH, setStripH] = useState(0);
   const [pkg, setPkg] = useState<HolidayPackage | null>(null);
   const [loading, setLoading] = useState(true);
@@ -269,8 +275,10 @@ export default function PackageDetailScreen() {
   const [backfillImages, setBackfillImages] = useState<string[]>([]);
   const [similar, setSimilar] = useState<any[]>([]);
   // Travellers and departure chosen here carry into checkout.
-  // Checkout picks the date and party; the quote here is for two adults.
-  const adults = 2;
+  // The group size picked on the holidays list (1 until changed); checkout
+  // opens with it and can still change it.
+  const adults = usePartySize((st) => st.size);
+  const setAdults = usePartySize((st) => st.setSize);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const comparePicks = useComparePicks();
@@ -498,9 +506,34 @@ export default function PackageDetailScreen() {
     setShowBar((prev) => (prev === on ? prev : on));
   }, []);
 
+  // Trips priced by group size: the per-person price for this party, read
+  // off the same quote checkout charges (website: resolvePrice).
+  const chosenVariant = (pkg?.variants || []).find((v) => (variantId ? v._id === variantId : v.name === variantName)) || null;
+  const groupRates = useGroupRates(pkg?.pricing?.perPerson === false ? undefined : pkg?._id, chosenVariant, pickedDate);
+  const rateAt = useRatesAt(pkg?._id, pkg?.variants || [], pickedDate, adults, groupRates.slabbed);
+
+  // The big photo turns to the next one every few seconds and loops through
+  // all of them. A swipe holds it for a while; full screen stops it.
+  const heroRef = useRef<ScrollView>(null);
+  const heroCount = useRef(0);
+  const heroIdx = useRef(0);
+  const heroHeldUntil = useRef(0);
+  useEffect(() => {
+    if (viewer) return;
+    const t = setInterval(() => {
+      const n = heroCount.current;
+      if (n < 2 || Date.now() < heroHeldUntil.current) return;
+      const next = (heroIdx.current + 1) % n;
+      heroIdx.current = next;
+      heroRef.current?.scrollTo({ x: next * SCREEN_W, animated: true });
+      setActiveImageIdx(next);
+    }, 4000);
+    return () => clearInterval(t);
+  }, [viewer]);
+
   if (loading) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
         <DetailSkeleton />
       </SafeAreaView>
     );
@@ -508,7 +541,7 @@ export default function PackageDetailScreen() {
 
   if (!pkg) {
     return (
-      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
           <Text style={[styles.errorTitle, { color: themeColors.text }]}>Package not found</Text>
@@ -576,13 +609,14 @@ export default function PackageDetailScreen() {
 
   // Show the chosen variant's per-person price (else the "from" price).
   const ctaPrice = selectedVariant && !selectedVariant.pricing?.isOnRequest
-    ? (variantPrice(selectedVariant) || price)
+    ? (groupRates.rateFor(adults) || variantPrice(selectedVariant) || price)
     : price;
   const mrp = pkg.pricing?.mrp;
   const off = mrp && mrp > ctaPrice ? Math.round(((mrp - ctaPrice) / mrp) * 100) : 0;
 
   // ---- Values for the page layout ----
   const photoUrls = images.map((i) => i.url).filter(Boolean) as string[];
+  heroCount.current = images.length;
   const openPhotos = (index: number) => {
     if (photoUrls.length) setViewer({ images: photoUrls, index: Math.min(index, photoUrls.length - 1) });
   };
@@ -644,8 +678,8 @@ export default function PackageDetailScreen() {
   // Bookable departures (fixed-date trips), and helpers for the picked one.
   const deps = upcomingDepartures(pkg);
   const shortDate = (d: Date) => d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-  // A fixed-date trip with no open departure can't be booked online yet.
-  const noDates = pkg.packageType === 'fixed' && deps.length === 0;
+  // Every trip is bookable: a group trip without open dates books any day.
+  const noDates = false;
 
   // The trip's stops in order, for the route map row.
   const mapStops: RouteStop[] = [...(pkg.destinations || [])]
@@ -857,10 +891,13 @@ export default function PackageDetailScreen() {
     return `₹${partyTotal.toLocaleString('en-IN')} ${who} incl. taxes`;
   })();
   // Added meals/activities the server priced (before tax).
+  // Meals can be for just some of the party, so extras are shown as one
+  // amount next to the per-person price (not split per head).
   const extrasTotal = Math.round(Number(live?.customizationSurcharge) || 0);
-  // The party's total is the headline when "For 2" is picked, or once
-  // extras are added (they're priced for the party, not per head).
-  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && (forParty || extrasTotal > 0);
+  // The bar follows the Per person / For N switch and shows only that basis:
+  // "For N" → the party's total incl. taxes (extras included);
+  // "Per person" → the per-person price with each person's share of the extras.
+  const barShowsTotal = partyTotal > 0 && pkg.pricing?.perPerson !== false && forParty && adults >= 2;
 
   // Tapping the "included" icons opens that row and brings it into view.
   const openKnow = (id: string) => {
@@ -871,7 +908,7 @@ export default function PackageDetailScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: pageBg }]} edges={['top']}>
       {fromDarshana ? (
         <View onLayout={(e) => setStripH(e.nativeEvent.layout.height)}>
           <DarshanaStrip topInset={0} onBack={goBackToPackages} />
@@ -889,11 +926,15 @@ export default function PackageDetailScreen() {
             save sit on it and scroll away with it; the compact bar takes over. */}
         <View style={ns.hero} onLayout={(e) => { heroH.current = e.nativeEvent.layout.height; }}>
           <ScrollView
+            ref={heroRef}
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
+            onScrollBeginDrag={() => { heroHeldUntil.current = Date.now() + 8000; }}
             onMomentumScrollEnd={(e) => {
-              setActiveImageIdx(Math.round(e.nativeEvent.contentOffset.x / SCREEN_W));
+              const i = Math.round(e.nativeEvent.contentOffset.x / SCREEN_W);
+              heroIdx.current = i;
+              setActiveImageIdx(i);
             }}
           >
             {images.map((img, idx) =>
@@ -1063,12 +1104,23 @@ export default function PackageDetailScreen() {
             date={pickedDate}
             forGroup={forParty}
             onForGroupChange={setForParty}
+            rateOf={groupRates.slabbed ? rateAt : undefined}
             colors={themeColors}
             isDark={isDarkMode}
             whatsappNumber={WA_NUMBER}
           />
         ) : null}
-        {stayHotels.length > 0 || stayMeals ? (
+        {groupRates.slabbed ? (
+          <GroupPrices
+            rows={groupRates.rows}
+            adults={adults}
+            gst={gstRate(selectedVariant)}
+            onPick={(n) => { setAdults(n); track('package_group_size_pick', { packageId: pkg._id, size: n }); }}
+            colors={themeColors}
+            accent={packageColors.primary[600]}
+          />
+        ) : null}
+                {stayHotels.length > 0 || stayMeals ? (
           <View>
             {(pkg.variants || []).length <= 1 ? (
               <Text style={[ns.h2, { color: themeColors.text }]}>Where you&apos;ll stay</Text>
@@ -1200,6 +1252,7 @@ export default function PackageDetailScreen() {
                           day={dayNo}
                           city={(d as any).destination || pkg.primaryDestination}
                           meals={d.meals}
+                          party={adults}
                           variants={(pkg.variants || []).filter((v: any) => v.isActive !== false) as any}
                           currentVariant={variantName || undefined}
                           onPickVariant={pickVariantByName}
@@ -1335,7 +1388,7 @@ export default function PackageDetailScreen() {
 
       {/* Compact bar once the photo has scrolled away: back, name, save. */}
       {showBar ? (
-        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
+        <View style={[ns.miniBar, { top: insets.top + stripH, backgroundColor: pageBg, borderBottomColor: themeColors.border }]}>
           {!fromDarshana ? (
             <Pressable
               onPress={goBackToPackages}
@@ -1370,10 +1423,11 @@ export default function PackageDetailScreen() {
           {barShowsTotal ? (
             <>
               <Text style={[ns.ctaPrice, { color: themeColors.text }]}>₹{partyTotal.toLocaleString('en-IN')}</Text>
-              <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
-                ₹{ctaPrice.toLocaleString('en-IN')} per person + taxes & fees
-                {extrasTotal > 0 ? ` · incl. ₹${extrasTotal.toLocaleString('en-IN')} extras` : ''}
-              </Text>
+              {extrasTotal > 0 ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  incl. ₹{extrasTotal.toLocaleString('en-IN')} meals & extras
+                </Text>
+              ) : null}
             </>
           ) : (
             <>
@@ -1383,8 +1437,12 @@ export default function PackageDetailScreen() {
                   <Text style={[styles.mrpStrike, { color: themeColors.textTertiary }]}>₹{mrp.toLocaleString('en-IN')}</Text>
                 ) : null}
               </View>
-              {taxLine ? (
-                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text>
+              {pkg.pricing?.perPerson === false ? (
+                taxLine ? <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>{taxLine}</Text> : null
+              ) : ctaPrice > 0 ? (
+                <Text style={[ns.ctaSmall, { color: themeColors.textSecondary }]} numberOfLines={1}>
+                  {extrasTotal > 0 ? `+ ₹${extrasTotal.toLocaleString('en-IN')} meals & extras · ${gstNote(gstRate(selectedVariant))}` : gstNote(gstRate(selectedVariant))}
+                </Text>
               ) : null}
             </>
           )}

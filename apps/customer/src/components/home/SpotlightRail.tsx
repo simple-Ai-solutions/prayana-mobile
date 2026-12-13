@@ -14,7 +14,7 @@ import { View, Text, StyleSheet, ScrollView, Dimensions, Animated, Easing } from
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { spacing } from '@prayana/shared-ui';
+import { spacing, useTheme } from '@prayana/shared-ui';
 import { activityMarketplaceAPI, holidayPackagesAPI, cabAPI, esimAPI } from '@prayana/shared-services';
 import { retryOnce } from '../../lib/retryOnce';
 import { getBeachDeals } from '../../lib/beachDeals';
@@ -327,6 +327,11 @@ function LiveTag({ spot }: { spot: Spot }) {
 function SpotCard({ spot }: { spot: Spot }) {
   const panel = PANEL[spot.kind] || '#111827';
   const perUnit = spot.unit ?? ' /person';
+  // A white card under the photo (2026-12-12 calm look): the category keeps
+  // its colour only in the small label; the button is the home's dark teal.
+  const { themeColors, isDarkMode } = useTheme();
+  const ink = themeColors.text;
+  const sub2 = themeColors.textSecondary;
   return (
     <PressableScale
       onPress={() => router.push(spot.href as any)}
@@ -334,7 +339,7 @@ function SpotCard({ spot }: { spot: Spot }) {
       accessibilityRole="link"
       accessibilityLabel={`${spot.kind}: ${spot.name}. ${spot.line}${spot.price ? `, ${spot.price}` : ''}`}
     >
-      <View style={[s.card, { backgroundColor: panel }]}>
+      <View style={[s.card, { backgroundColor: isDarkMode ? '#15191C' : '#FFFFFF', borderColor: isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(17,24,39,0.06)' }]}>
         <View style={s.photo}>
           {spot.image ? (
             <Image source={{ uri: sizedImageUrl(spot.image, CARD_W) }} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition={spot.focus || 'center'} transition={250} cachePolicy="memory-disk" />
@@ -342,20 +347,20 @@ function SpotCard({ spot }: { spot: Spot }) {
             <LinearGradient colors={['#374151', '#111827']} style={StyleSheet.absoluteFill} />
           )}
           {/* A soft fade into the panel colour, so photo and panel feel like one piece */}
-          <LinearGradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)', `${panel}00`, `${panel}E6`]} locations={[0, 0.3, 0.7, 1]} style={StyleSheet.absoluteFill} pointerEvents="none" />
+          <LinearGradient colors={['rgba(0,0,0,0.25)', 'rgba(0,0,0,0)']} locations={[0, 0.35]} style={StyleSheet.absoluteFill} pointerEvents="none" />
           <View style={s.top} pointerEvents="none"><LiveTag spot={spot} /></View>
         </View>
         <View style={s.panel} pointerEvents="none">
-          <Text style={s.kind}>{spot.kind.toUpperCase()}</Text>
-          <Text style={s.name} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{spot.name}</Text>
-          {!!spot.line && <Text style={s.line} numberOfLines={1}>{spot.line}</Text>}
+          <Text style={[s.kind, { color: isDarkMode ? '#9FD9CC' : panel }]}>{spot.kind.toUpperCase()}</Text>
+          <Text style={[s.name, { color: ink }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{spot.name}</Text>
+          {!!spot.line && <Text style={[s.line, { color: sub2 }]} numberOfLines={1}>{spot.line}</Text>}
           <View style={s.row}>
             <View style={{ flexShrink: 1, flexDirection: 'row', alignItems: 'baseline', gap: 6 }}>
-              {spot.price ? <Text style={s.price}>{spot.price}<Text style={s.priceSub}>{perUnit}</Text></Text> : null}
-              {spot.strike ? <Text style={s.strike}>{spot.strike}</Text> : null}
+              {spot.price ? <Text style={[s.price, { color: ink }]}>{spot.price}<Text style={[s.priceSub, { color: sub2 }]}>{perUnit}</Text></Text> : null}
+              {spot.strike ? <Text style={[s.strike, { color: sub2 }]}>{spot.strike}</Text> : null}
             </View>
-            <View style={s.cta}>
-              <Text style={[s.ctaText, { color: panel }]}>{spot.cta} →</Text>
+            <View style={[s.cta, { backgroundColor: isDarkMode ? '#E5F3EF' : '#163A35' }]}>
+              <Text style={[s.ctaText, { color: isDarkMode ? '#163A35' : '#FFFFFF' }]}>{spot.cta} →</Text>
             </View>
           </View>
         </View>
@@ -435,7 +440,7 @@ export function SpotlightRail() {
         {spots.map((sp, i) => i === index ? (
           <View key={sp.key} style={s.bar}>
             <Animated.View
-              style={[s.barFill, { backgroundColor: sp.accent, width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]}
+              style={[s.barFill, { backgroundColor: '#3FAE9C', width: progress.interpolate({ inputRange: [0, 1], outputRange: ['0%', '100%'] }) }]}
             />
           </View>
         ) : (
@@ -448,7 +453,7 @@ export function SpotlightRail() {
 
 const s = StyleSheet.create({
   section: { paddingTop: 30, paddingBottom: 4 },
-  card: { height: CARD_H, borderRadius: 22, overflow: 'hidden' },
+  card: { height: CARD_H, borderRadius: 22, overflow: 'hidden', borderWidth: 1 },
   photo: { height: PHOTO_H, overflow: 'hidden', backgroundColor: '#1F2937' },
   top: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row' },
   tag: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },

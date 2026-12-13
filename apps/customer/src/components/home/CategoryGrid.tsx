@@ -26,6 +26,8 @@ type Tile = {
 };
 
 const TILES: Tile[] = [
+  // Row 1: what people come for. Holidays has its own big card above the
+  // grid, so its tile sits in row 2; Hotels is still "soon", so it is last.
   { id: 'treks', label: 'Treks', route: '/experiences/trekking', emoji: '🏔️',
     light: ['#E8F7EE', '#CDEFD9'], dark: ['#123222', '#0B2016'] },
   // Things to do opens the "All categories" panel, as the old home card did;
@@ -33,42 +35,49 @@ const TILES: Tile[] = [
   { id: 'things', label: 'Things to do', route: '/activities',
     icon: require('../../../assets/hero-icons/cutout/activities.png'),
     light: ['#FFF4E0', '#FDE4BA'], dark: ['#33250F', '#21180A'] },
-  { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
-    icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
-    light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
-  { id: 'divya', label: 'Divya Darshana', route: '/divya-darshana',
+  { id: 'divya', label: 'Yatras', route: '/divya-darshana',
     icon: require('../../../assets/hero-icons/cutout/divya-darshana.png'),
     light: ['#FFF0DF', '#FCDDBA'], dark: ['#36200E', '#231508'] },
-  // The hotels page is still a "coming soon" page, so the tile says so.
-  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
-    light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
+  { id: 'monuments', label: 'Monuments', route: '/monuments', emoji: '🏛️',
+    light: ['#FDE9EC', '#F9D0D7'], dark: ['#34141B', '#230D12'] },
   { id: 'esim', label: 'eSIM', route: '/esim',
     icon: require('../../../assets/hero-icons/cutout/esim.png'),
     light: ['#F1EBFE', '#E0D3FD'], dark: ['#22183A', '#171028'] },
-  { id: 'monuments', label: 'Monuments', route: '/monuments', emoji: '🏛️',
-    light: ['#FDE9EC', '#F9D0D7'], dark: ['#34141B', '#230D12'] },
   { id: 'cabs', label: 'Cabs', route: '/outstation-cabs', emoji: '🚕',
     light: ['#FFF9DB', '#FDEFAF'], dark: ['#302A10', '#211D0B'] },
+  { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
+    icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
+    light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
+  // The hotels page is still a "coming soon" page, so the tile says so.
+  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
+    light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
 ];
 
 const COLS = 4;
-const GAP = 10;
-const PAD = 16;
+const PAD = 16; // page edge to the card
+const INNER = 10; // card edge to the first circle
 
 export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => void } = {}) {
   const { themeColors, isDarkMode } = useTheme();
   const { width } = useWindowDimensions();
-  const tileW = Math.floor((width - PAD * 2 - GAP * (COLS - 1)) / COLS);
-  const iconSize = Math.round(tileW * 0.72);
+  // Everything we sell in one white card: a round soft-coloured circle per
+  // line with its 3D icon, the name underneath (2026-12-12 home redesign).
+  const cellW = Math.floor((width - PAD * 2 - INNER * 2) / COLS);
+  const circle = Math.min(64, Math.round(cellW * 0.74));
+  const iconSize = Math.round(circle * 0.78);
+  const cardBg = isDarkMode ? '#15191C' : '#FFFFFF';
 
   return (
-    <View style={styles.grid} accessibilityRole="menu">
+    <View
+      style={[styles.card, { backgroundColor: cardBg, borderColor: isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(17,24,39,0.05)' }]}
+      accessibilityRole="menu"
+    >
       {TILES.map((t) => (
         <PressableScale
           key={t.id}
           scaleTo={0.92}
           onPress={() => (t.id === 'things' && onOpenCategories ? onOpenCategories() : router.push(t.route as any))}
-          wrapperStyle={{ width: tileW }}
+          wrapperStyle={{ width: cellW, alignItems: 'center' }}
           accessibilityRole="button"
           accessibilityLabel={t.label}
         >
@@ -76,23 +85,20 @@ export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => vo
             colors={isDarkMode ? t.dark : t.light}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 1 }}
-            style={[
-              styles.tile,
-              { width: tileW, height: tileW, borderColor: isDarkMode ? 'rgba(255,255,255,0.07)' : 'rgba(17,24,39,0.05)' },
-            ]}
+            style={[styles.circle, { width: circle, height: circle, borderRadius: circle / 2 }]}
           >
             {t.icon ? (
               <Image source={t.icon} style={{ width: iconSize, height: iconSize }} resizeMode="contain" />
             ) : (
-              <Text style={{ fontSize: Math.round(tileW * 0.44), lineHeight: Math.round(tileW * 0.56) }}>{t.emoji}</Text>
+              <Text style={{ fontSize: Math.round(circle * 0.46), lineHeight: Math.round(circle * 0.6) }}>{t.emoji}</Text>
             )}
           </LinearGradient>
           {!!t.badge && (
-            <View style={[styles.badge, { borderColor: themeColors.background }, t.badge === 'SOON' && styles.badgeSoon]}>
+            <View style={[styles.badge, { borderColor: cardBg }, t.badge === 'SOON' && styles.badgeSoon]}>
               <Text style={styles.badgeText}>{t.badge}</Text>
             </View>
           )}
-          <Text style={[styles.label, { color: themeColors.text }]} numberOfLines={2}>{t.label}</Text>
+          <Text style={[styles.label, { color: themeColors.text }]} numberOfLines={1}>{t.label}</Text>
         </PressableScale>
       ))}
     </View>
@@ -100,21 +106,21 @@ export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => vo
 }
 
 const styles = StyleSheet.create({
-  grid: {
-    flexDirection: 'row', flexWrap: 'wrap', columnGap: GAP, rowGap: 14,
-    paddingHorizontal: PAD, paddingTop: 8,
+  card: {
+    flexDirection: 'row', flexWrap: 'wrap', rowGap: 16,
+    marginHorizontal: PAD, marginTop: 14, paddingHorizontal: INNER, paddingVertical: 16,
+    borderRadius: 26, borderWidth: 1,
+    shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 14, shadowOffset: { width: 0, height: 6 }, elevation: 2,
   },
-  tile: {
-    borderRadius: 20, borderWidth: 1, alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
-  },
+  circle: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   badge: {
-    position: 'absolute', top: -6, right: -4, backgroundColor: '#F59E0B', borderRadius: 8, borderWidth: 2,
+    position: 'absolute', top: -5, right: 2, backgroundColor: '#F59E0B', borderRadius: 8, borderWidth: 2,
     paddingHorizontal: 5, paddingVertical: 1,
   },
   badgeSoon: { backgroundColor: '#6B7280' },
   badgeText: { color: '#fff', fontSize: 8.5, fontFamily: fonts.extrabold, letterSpacing: 0.4 },
   label: {
     marginTop: 7, alignSelf: 'stretch', textAlign: 'center',
-    fontSize: 12, lineHeight: 15, fontFamily: fonts.semibold,
+    fontSize: 12, lineHeight: 15, fontFamily: fonts.bold,
   },
 });

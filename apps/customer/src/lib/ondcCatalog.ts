@@ -122,8 +122,14 @@ function tidy(name?: string) {
  * One entry per monument (per seller, provider and top ABSTRACT item).
  * nationality keeps only that nationality's passes and drops monuments with
  * none; cityCode ("std:011") drops monuments placed in another city.
+ * cityCodes: every city searched (a Madhya Pradesh town goes to its own code
+ * and Bhopal's, as ASI and MP Heritage answer in different ones): all count.
  */
-export function groupMonuments(searchResults: SearchResults, { nationality, cityCode }: { nationality?: Nationality; cityCode?: string } = {}): MonumentGroup[] {
+export function groupMonuments(
+  searchResults: SearchResults,
+  { nationality, cityCode, cityCodes }: { nationality?: Nationality; cityCode?: string; cityCodes?: string[] } = {},
+): MonumentGroup[] {
+  const searched = (cityCodes?.length ? cityCodes : cityCode ? [cityCode] : []).map((c) => String(c).toLowerCase());
   const monuments: MonumentGroup[] = [];
   for (const provider of searchResults?.providers || []) {
     const items = provider.items || [];
@@ -151,7 +157,7 @@ export function groupMonuments(searchResults: SearchResults, { nationality, city
     const keyOf = (id: string) => `${provider.bpp_id || ''}:${provider.id}:${id}`;
     const inOtherCity = (location?: OndcLocation) => {
       const where = location?.city?.code;
-      return Boolean(cityCode && where && where.toLowerCase() !== cityCode.toLowerCase());
+      return Boolean(searched.length && where && !searched.includes(String(where).toLowerCase()));
     };
 
     const groups = new Map<string, { parent: OndcItem; passes: OndcItem[]; addOns: OndcItem[]; categoryOf: Record<string, string> }>();
@@ -295,7 +301,11 @@ export function matchingMonuments(
   nationality: Nationality,
 ): MonumentGroup[] {
   const workbench = /workbench\.ondc\.tech/.test(transaction?.bppUri || '');
-  return groupMonuments(searchResults, { nationality, cityCode: transaction?.searchIntent?.cityCode })
+  return groupMonuments(searchResults, {
+    nationality,
+    cityCode: transaction?.searchIntent?.cityCode,
+    cityCodes: transaction?.searchIntent?.cityCodes,
+  })
     .map((m) => ({ m, score: matchScore(monumentName(m), searchQuery) }))
     .filter(({ score }) => workbench || score > 0)
     .sort((a, b) => b.score - a.score)

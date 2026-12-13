@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Animated, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Platform } from 'react-native';
 import * as Haptics from 'expo-haptics';
 import { Tabs } from 'expo-router';
 import Svg, { Path, Circle } from 'react-native-svg';
@@ -54,37 +54,22 @@ function ProfileIcon({ color, size, fill = 'none' }: { color: string; size: numb
 
 type IconProps = { color: string; size: number; fill?: string };
 
-/**
- * A tab icon that answers when it's chosen: a soft orange pill grows in
- * behind it, the outline fills in lightly, and the icon gives a small
- * spring bounce.
- */
+/** A tab icon that gives a small spring bounce when it's chosen; the circle
+ * behind the open tab is drawn by FloatingTabBar. */
 function TabIcon({ Icon, color, focused }: { Icon: React.FC<IconProps>; color: string; focused: boolean }) {
-  const on = useRef(new Animated.Value(focused ? 1 : 0)).current;
   const bounce = useRef(new Animated.Value(1)).current;
   useEffect(() => {
-    Animated.spring(on, { toValue: focused ? 1 : 0, useNativeDriver: true, speed: 20, bounciness: 6 }).start();
     if (focused) {
       bounce.setValue(0.82);
       Animated.spring(bounce, { toValue: 1, useNativeDriver: true, speed: 14, bounciness: 14 }).start();
     }
-  }, [focused, on, bounce]);
+  }, [focused, bounce]);
   return (
-    <View style={tabStyles.slot}>
-      <Animated.View
-        style={[tabStyles.pill, { opacity: on, transform: [{ scaleX: on.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) }] }]}
-      />
-      <Animated.View style={{ transform: [{ scale: bounce }] }}>
-        <Icon color={color} size={22} fill={focused ? `${colors.primary[500]}2E` : 'none'} />
-      </Animated.View>
-    </View>
+    <Animated.View style={{ transform: [{ scale: bounce }] }}>
+      <Icon color={color} size={22} />
+    </Animated.View>
   );
 }
-
-const tabStyles = StyleSheet.create({
-  slot: { width: 52, height: 28, alignItems: 'center', justifyContent: 'center', marginBottom: 2 },
-  pill: { ...StyleSheet.absoluteFillObject, borderRadius: 14, backgroundColor: `${colors.primary[500]}1F` },
-});
 
 export default function TabLayout() {
   return (

@@ -25,7 +25,7 @@ export function upcomingDepartures(pkg: any, limit = 8): Departure[] {
   first.setHours(0, 0, 0, 0);
   first.setDate(first.getDate() + notice);
   return ((pkg?.departures || []) as any[])
-    .filter((d) => d?.status !== 'closed' && d?.status !== 'cancelled' && d?.startDate)
+    .filter((d) => d?.startDate && ['open', 'filling_fast', undefined].includes(d?.status))
     .filter((d) => new Date(d.startDate).getTime() >= first.getTime())
     .map((d) => ({ d, left: Number(d.availableSlots ?? 0) - Number(d.bookedSlots ?? 0) }))
     .filter(({ d, left }) => !(Number(d.availableSlots) > 0) || left > 0)
