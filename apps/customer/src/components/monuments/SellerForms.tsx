@@ -89,6 +89,8 @@ export const keepable = (f: SellerField) => f.type !== 'hidden' && !/passport|id
 type Props = {
   forms: SellerForm[];
   nationality: Nationality;
+  /** A box got focus: the page scrolls it above the keyboard. */
+  onFieldFocus?: () => void;
   user: any;
   cardBg: string;
   remembered?: Remembered;
@@ -98,7 +100,7 @@ type Props = {
   noDetails?: string[];
 };
 
-export const SellerForms = forwardRef<SellerFormsHandle, Props>(function SellerForms({ forms, nationality, user, cardBg, remembered = {}, whoFor = {}, noDetails = [] }, ref) {
+export const SellerForms = forwardRef<SellerFormsHandle, Props>(function SellerForms({ forms, nationality, onFieldFocus, user, cardBg, remembered = {}, whoFor = {}, noDetails = [] }, ref) {
   const { themeColors, isDarkMode } = useTheme();
   const bk = bookColors(isDarkMode);
 
@@ -234,7 +236,7 @@ export const SellerForms = forwardRef<SellerFormsHandle, Props>(function SellerF
     borderColor: focused === id ? bk.bg : isDarkMode ? '#3F4657' : themeColors.border,
     borderWidth: focused === id ? 1.5 : 1,
   }];
-  const focusProps = (id: string) => ({ onFocus: () => setFocused(id), onBlur: () => setFocused((f) => (f === id ? null : f)) });
+  const focusProps = (id: string) => ({ onFocus: () => { setFocused(id); onFieldFocus?.(); }, onBlur: () => setFocused((f) => (f === id ? null : f)) });
 
   return (
     <View style={[s.card, { backgroundColor: cardBg }]}>
