@@ -116,18 +116,19 @@ function SmallTile({ icon, title, sub, bg, fg, onPress }: {
   );
 }
 
-function IshaBtn({ icon, label, onPress, primary }: {
-  icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void; primary?: boolean;
+// All three the same white box, one under the other: none looks picked.
+function IshaBtn({ icon, label, onPress }: {
+  icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void;
 }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ pressed }) => [s.ishaBtn, primary ? s.ishaBtnPrimary : null, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [s.ishaBtn, s.ishaBtnPrimary, pressed && { opacity: 0.8 }]}
     >
-      <Ionicons name={icon} size={16} color={primary ? TEAL_INK : '#FFFFFF'} />
-      <Text style={[s.ishaBtnText, { color: primary ? TEAL_INK : '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>{label}</Text>
+      <Ionicons name={icon} size={16} color={TEAL_INK} />
+      <Text style={[s.ishaBtnText, { color: TEAL_INK }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>{label}</Text>
     </Pressable>
   );
 }
@@ -162,7 +163,7 @@ export function HomeHeroCards() {
         <View style={s.glow} />
         <Image source={{ uri: ISHA_HERO }} style={s.isha} contentFit="contain" transition={200} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
         <Text style={s.cardTitle} numberOfLines={1} accessibilityRole="header">Plan with Isha</Text>
-        <IshaBtn primary icon="flash" label="1-min trip plan" onPress={() => router.push('/quick-itinerary' as any)} />
+        <IshaBtn icon="flash" label="1-min trip plan" onPress={() => router.push('/quick-itinerary' as any)} />
         <IshaBtn icon="people-outline" label="Plan with friends" onPress={() => router.push('/trip/setup' as any)} />
         <IshaBtn icon="chatbubble-ellipses-outline" label="Ask Isha anything" onPress={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any)} />
       </View>
