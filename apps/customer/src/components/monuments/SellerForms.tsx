@@ -16,6 +16,7 @@ import { useTheme, fonts } from '@prayana/shared-ui';
 import { bookColors } from '../../lib/bookButton';
 import DateField from '../common/DateField';
 import type { Nationality } from '../../lib/ondcCatalog';
+import { cleanPhone, indianPhoneInput } from '../../lib/phoneInput';
 
 export type SellerField = {
   name: string;
@@ -332,7 +333,11 @@ export const SellerForms = forwardRef<SellerFormsHandle, Props>(function SellerF
                   <Text style={[s.label, { color: themeColors.text }]}>{f === countryField ? 'Country' : label}</Text>
                   <TextInput
                     value={v[f.name] || ''}
-                    onChangeText={(t) => setValue(form.key, f.name, t)}
+                    onChangeText={(t) => setValue(form.key, f.name,
+                      // Age: up to 3 digits. Phone: digits only, 10 for an Indian number.
+                      isAgeField(f) ? t.replace(/\D/g, '').slice(0, 3)
+                        : kind === 'phone' ? (nationality === 'INDIAN' ? indianPhoneInput(t) : cleanPhone(t, { allowPlus: true }))
+                          : t)}
                     style={boxFor(`${form.key}:${f.name}`)}
                     {...focusProps(`${form.key}:${f.name}`)}
                     placeholder={
@@ -351,7 +356,9 @@ export const SellerForms = forwardRef<SellerFormsHandle, Props>(function SellerF
                     }
                     autoCapitalize={kind === 'email' || f.type === 'email' ? 'none' : kind === 'name' || f === countryField ? 'words' : isPassportField(f) ? 'characters' : 'sentences'}
                     autoCorrect={false}
-                    maxLength={f.type === 'textarea' ? 500 : 100}
+                    maxLength={isAgeField(f) ? 3 : f.type === 'textarea' ? 500 : 100}
+                    autoComplete={isAgeField(f) ? 'off' : kind === 'phone' ? 'tel-national' : undefined}
+                    importantForAutofill={isAgeField(f) ? 'no' : undefined}
                     multiline={f.type === 'textarea'}
                   />
                   {err ? <Text style={s.err}>{err}</Text> : null}
