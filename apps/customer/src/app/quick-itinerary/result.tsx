@@ -260,10 +260,14 @@ export default function QuickPlanResult() {
   // A photo for stops the record has none for.
   useEffect(() => {
     if (!guide || !destination) return;
-    const missing = guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.image).map((p) => p.name);
-    if (!missing.length) return;
+    // One request per day, all at once: Day 1's few stops come back first
+    // and show, instead of every photo waiting for the slowest of the trip.
+    const perDay = guide.days
+      .map((d) => d.slots.flatMap((s) => s.places).filter((p) => !p.image).map((p) => p.name))
+      .filter((names) => names.length);
+    if (!perDay.length) return;
     let alive = true;
-    fetchPlaceImages(missing, destination).then((m) => alive && setPhotos((cur) => ({ ...cur, ...m })));
+    perDay.forEach((names) => fetchPlaceImages(names, destination).then((m) => alive && setPhotos((cur) => ({ ...cur, ...m }))));
     return () => {
       alive = false;
     };
@@ -274,18 +278,19 @@ export default function QuickPlanResult() {
   // Map pins straight away: the structured plan (with coordinates) can take a
   // minute or more, so look the stops up by name as soon as the text is here —
   // the website does the same. Signed-in only (guests get Day 1's map later).
+  // Per day, so Day 1's map can draw as soon as its own stops are found.
   const missingCoords = useMemo(
-    () => (guide ? guide.days.flatMap((d) => d.slots.flatMap((s) => s.places)).filter((p) => !p.coordinates).map((p) => p.name) : []),
+    () => (guide ? guide.days.map((d) => d.slots.flatMap((s) => s.places).filter((p) => !p.coordinates).map((p) => p.name)).filter((n) => n.length) : []),
     [guide],
   );
   useEffect(() => {
     if (guest || !destination || !missingCoords.length) return;
     let alive = true;
-    geocodePlaces(missingCoords, destination).then((m) => alive && setCoords((cur) => ({ ...cur, ...m })));
+    missingCoords.forEach((names) => geocodePlaces(names, destination).then((m) => alive && setCoords((cur) => ({ ...cur, ...m }))));
     return () => {
       alive = false;
     };
-  }, [guest, destination, missingCoords.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [guest, destination, missingCoords.map((n) => n.join('|')).join('/')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Each photo once: a stop whose photo already showed goes without one
   // (the record sometimes gives two stops the same picture).
@@ -573,7 +578,12 @@ export default function QuickPlanResult() {
     setActiveDay(n);
     scrollRef.current?.scrollTo({ y: Math.max(0, daysTop.current + y - 64), animated: true });
   };
+  // Past the cover photo the page runs under the clock and battery icons;
+  // a strip of page colour behind them keeps text from writing over them.
+  const [underBar, setUnderBar] = useState(false);
   const onScroll = (y: number) => {
+    const past = y > 270 - insets.top;
+    if (past !== underBar) setUnderBar(past);
     let cur = 1;
     for (const d of shownDays) {
       const top = dayTop(d.dayNumber);
@@ -954,6 +964,7 @@ export default function QuickPlanResult() {
           )}
         </View>
       </ScrollView>
+      {underBar ? <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, height: insets.top, backgroundColor: c.bg }} /> : null}
 
       <PlanLoader
         visible={!!regen}

@@ -155,10 +155,17 @@ const StopCard = memo(function StopCard({
         </View>
       )}
       <View style={[s.stop, { borderColor: c.line, backgroundColor: c.card }]}>
+        {img ? (
+          // A wide photo of the place across the top of the card, its number on it
+          <Pressable onPress={() => onOpenPlace(stop.name)} accessibilityRole="button" accessibilityLabel={`Photo of ${stop.name}`} style={[s.stopPhotoWrap, { backgroundColor: c.soft }]}>
+            <Image source={{ uri: sizedImageUrl(img, 600) }} onError={onImgError} style={s.stopPhoto} contentFit="cover" transition={200} cachePolicy="memory-disk" />
+            <View style={s.stopPhotoNum}>
+              <Text style={s.stopPhotoNumText}>{index + 1}</Text>
+            </View>
+          </Pressable>
+        ) : null}
         <Pressable onPress={() => onOpenPlace(stop.name)} accessibilityRole="button" accessibilityLabel={`About ${stop.name}`} style={s.stopTop}>
-          {img ? (
-            <Image source={{ uri: sizedImageUrl(img, 64) }} onError={onImgError} style={[s.stopImg, { backgroundColor: c.soft }]} contentFit="cover" transition={150} cachePolicy="memory-disk" />
-          ) : (
+          {img ? null : (
             <View style={[s.stopNum, { backgroundColor: c.ink }]}>
               <Text style={[s.stopNumText, { color: c.onInk }]}>{index + 1}</Text>
             </View>
@@ -440,7 +447,10 @@ const s = StyleSheet.create({
   legText: { fontFamily: fonts.semibold, fontSize: 12.5 },
   stop: { borderWidth: 1, borderRadius: 16, padding: 12 },
   stopTop: { flexDirection: 'row', gap: 12 },
-  stopImg: { width: 64, height: 64, borderRadius: 12 },
+  stopPhotoWrap: { height: 150, borderRadius: 12, overflow: 'hidden', marginBottom: 12 },
+  stopPhoto: { width: '100%', height: '100%' },
+  stopPhotoNum: { position: 'absolute', left: 10, top: 10, minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 8, backgroundColor: '#111111', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  stopPhotoNumText: { color: '#FFFFFF', fontFamily: fonts.bold, fontSize: 12 },
   stopNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   stopNumText: { fontFamily: fonts.bold, fontSize: 13.5 },
   stopTime: { fontFamily: fonts.semibold, fontSize: 12.5, marginBottom: 2 },
