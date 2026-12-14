@@ -14,7 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { fonts } from '@prayana/shared-ui';
 import { holidayPackagesAPI } from '@prayana/shared-services';
 import {
-  DARSHANA_CIRCUITS, assignCovers, circuitHay, fromPriceOf, isGroupTour, upcomingDepartures,
+  DARSHANA_CIRCUITS, assignCovers, circuitHay, fromPriceOf, isGroupTour, upcomingDepartures, yatraMatches,
 } from '../../lib/darshana';
 import { useTheme } from '@prayana/shared-ui';
 import { useDDPalette, type DDPalette } from '../../lib/darshanaTheme';
@@ -42,7 +42,6 @@ type SortKey = (typeof SORTS)[number]['key'];
 
 const readList = (r: any): any[] =>
   Array.isArray(r?.data) ? r.data : Array.isArray(r?.data?.packages) ? r.data.packages : Array.isArray(r?.packages) ? r.packages : [];
-const tagsOf = (p: any) => (Array.isArray(p.tags) ? p.tags.join(',') : String(p.tags || '')).toLowerCase();
 const hasDates = (p: any) => isGroupTour(p) && upcomingDepartures(p).length > 0;
 const firstDate = (p: any) => new Date(upcomingDepartures(p)[0]?.startDate || 0).getTime();
 const priceKey = (p: any) => fromPriceOf(p) ?? Number.MAX_SAFE_INTEGER;
@@ -97,8 +96,7 @@ export default function DivyaDarshanaPackagesScreen() {
     const durTest = DURATIONS.find((d) => d.key === duration)?.test || (() => true);
     let list = all.filter((p) => durTest(nightsOf(p)));
     if (query) {
-      const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-      list = list.filter((p) => { const h = `${circuitHay(p)} ${tagsOf(p)}`.toLowerCase(); return words.every((w) => h.includes(w)); });
+      list = list.filter((p) => yatraMatches(p, query));
     }
     if (circuit === 'grouptour') list = list.filter(hasDates);
     else if (circuit !== 'all') {

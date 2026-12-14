@@ -20,7 +20,8 @@ import { fonts } from '@prayana/shared-ui';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import {
   DARSHANA_CIRCUITS, circuitHay, startCityOf, shortTitle, upcomingDepartures, seatNote, priceOf,
-  inclusionsOf, photosOf, photoKey, isWeakCover, inr, isGroupTour, nightsDays, MONTH, type Departure, type PackagePerk,
+  inclusionsOf, photosOf, photoKey, isWeakCover, inr, isGroupTour, nightsDays, MONTH, darshanaSuggestions,
+  type Departure, type PackagePerk, type DarshanaSuggestion,
 } from '../../lib/darshana';
 import { YatraRow } from '../../components/divya-darshana/YatraRow';
 import { indiaDay } from '../../lib/packageTrip';
@@ -138,6 +139,16 @@ export default function DivyaDarshanaScreen() {
     return { hero, tiles, cardPhoto };
   }, [pkgs, groups, more]);
 
+  // Live suggestions from the loaded yatras: circuits, temples/towns, yatras.
+  const suggestions = useMemo(() => darshanaSuggestions(pkgs, q), [pkgs, q]);
+  const pickSuggestion = (sg: DarshanaSuggestion) => {
+    Keyboard.dismiss();
+    setQ('');
+    if (sg.kind === 'yatra') openPkg(sg.pkg);
+    else if (sg.kind === 'circuit') router.push({ pathname: '/divya-darshana/packages', params: { filter: sg.key } } as any);
+    else router.push({ pathname: '/divya-darshana/packages', params: { q: sg.label } } as any);
+  };
+
   const search = () => {
     const s = q.trim();
     if (!s) return;
@@ -199,6 +210,7 @@ export default function DivyaDarshanaScreen() {
               returnKeyType="search"
               onSubmitEditing={search}
               autoCorrect={false}
+              autoComplete="off"
             />
             {q ? (
               <Pressable onPress={search} style={s.searchGo} accessibilityLabel="Search" hitSlop={6}>
@@ -206,6 +218,28 @@ export default function DivyaDarshanaScreen() {
               </Pressable>
             ) : null}
           </View>
+          {suggestions.length ? (
+            <View style={s.suggest}>
+              {suggestions.map((sg, i) => (
+                <Pressable
+                  key={`${sg.kind}-${sg.label}-${i}`}
+                  onPress={() => pickSuggestion(sg)}
+                  style={({ pressed }) => [s.suggestRow, i > 0 && s.suggestLine, pressed && { opacity: 0.6 }]}
+                  accessibilityRole="button"
+                >
+                  <Ionicons
+                    name={sg.kind === 'yatra' ? 'flower-outline' : sg.kind === 'circuit' ? 'git-network-outline' : 'location-outline'}
+                    size={17}
+                    color={C.MUTED}
+                  />
+                  <Text style={s.suggestText} numberOfLines={1}>{sg.label}</Text>
+                  <Text style={s.suggestMeta}>
+                    {sg.kind === 'yatra' ? 'Yatra' : `${sg.count} ${sg.count === 1 ? 'yatra' : 'yatras'}`}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
         </View>
 
         {/* An unfinished checkout: one tap back to it (in-app only, never a message). */}
@@ -440,6 +474,11 @@ const makeStyles = (C: DDPalette) => StyleSheet.create({
   searchWrap: { marginTop: -28, paddingHorizontal: 20 },
   search: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 56, borderRadius: 28, backgroundColor: C.CARD, paddingLeft: 18, paddingRight: 8, borderWidth: 1, borderColor: C.SAND, ...SHADOW },
   searchInput: { flex: 1, fontSize: 15.5, color: C.INK, fontFamily: fonts.medium, paddingVertical: 0 },
+  suggest: { marginTop: 8, borderRadius: 18, backgroundColor: C.CARD, borderWidth: 1, borderColor: C.SAND, paddingHorizontal: 16, ...SHADOW },
+  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48 },
+  suggestLine: { borderTopWidth: 1, borderTopColor: C.SAND },
+  suggestText: { flex: 1, fontSize: 15, color: C.INK, fontFamily: fonts.medium },
+  suggestMeta: { fontSize: 12.5, color: C.MUTED, fontFamily: fonts.medium },
   searchGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: C.BOOK, alignItems: 'center', justifyContent: 'center' },
 
   // Promises
