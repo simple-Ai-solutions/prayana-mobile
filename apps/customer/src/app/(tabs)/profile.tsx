@@ -30,8 +30,7 @@ import {
 import { useAuth } from '@prayana/shared-hooks';
 import { useAppStore } from '@prayana/shared-stores';
 import { fetchUserProfile, createTripAPI, membershipAPI, favoritesAPI, bookingAPI, holidayPackagesAPI, referralAPI } from '@prayana/shared-services';
-import { AppearanceRow, CompleteProfileCard, MenuGroup, NextTripCard, ReferCard, pickNextTrip, type NextTrip } from '../../components/profile/ProfileExtras';
-import { useSavedActivities, loadSaved } from '../../lib/savedActivities';
+import { AppearanceRow, MenuGroup, NextTripCard, ReferCard, pickNextTrip, type NextTrip } from '../../components/profile/ProfileExtras';
 import { ProfileHero } from '../../components/profile/ProfileHero';
 import Toast from 'react-native-toast-message';
 import { clearTickets } from '../../lib/ticketCache';
@@ -199,10 +198,7 @@ export default function ProfileScreen() {
   const [loggingOut, setLoggingOut] = useState(false);
   const [nextTrip, setNextTrip] = useState<NextTrip | null>(null);
   const [wallet, setWallet] = useState({ travel: 0, isha: 0 });
-  const [hasPrefs, setHasPrefs] = useState(true);
   const [refer, setRefer] = useState<{ code: string; reward: number; message: string } | null>(null);
-  const wishlistCount = useSavedActivities((st) => st.ids.length);
-  useEffect(() => { loadSaved(); }, []);
 
   // ============================================================
   // FETCH USER STATS
@@ -248,7 +244,6 @@ export default function ProfileScreen() {
         if (profile.name) setBackendName(profile.name);
         if (profile.email) setBackendEmail(profile.email);
         setWallet({ travel: profile.membership?.credits?.balance ?? 0, isha: profile.aiCredits?.balance ?? 0 });
-        setHasPrefs(!!(profile.preferences?.interests?.length || profile.preferences?.travelStyle));
         setStats({
           totalTrips: Math.max(profile.travelStats?.tripsCompleted ?? 0, planned),
           totalBookings: profile.membership?.bookingStats?.completedCount ?? 0,
@@ -611,45 +606,23 @@ export default function ProfileScreen() {
 
         {/* ====== YOU, YOUR LEVEL, VIP, COUNTS ====== */}
         <ProfileHero
-          loading={loading}
           data={{
             name: displayName,
             email: displayEmail,
             phone: stats.phone || (user as any)?.phoneNumber || null,
             photo: displayPhoto,
-            tier: stats.tier,
-            completedBookings: stats.totalBookings,
-            lifetimeSpend: stats.lifetimeSpend,
-            trips: stats.totalTrips,
-            cities: stats.cities,
-            daysPlanned: stats.daysPlanned,
-            credits: wallet.travel,
-            saved: stats.saved == null ? wishlistCount : stats.saved + wishlistCount,
             isVip: stats.isVip,
             vipDaysLeft: stats.vipDaysLeft,
           }}
           onEdit={() => router.push('/settings/edit-profile' as any)}
-          onLevel={() => handleMenuPress({ route: '/profile/membership' } as any)}
           onVip={() => router.push('/vip' as any)}
-          onBookings={() => router.push('/bookings' as any)}
-          onSaved={() => router.push('/wishlist' as any)}
-          onCredits={() => handleMenuPress({ route: '/profile/membership' } as any)}
         />
         <View style={{ height: 6 }} />
 
-        {/* ====== NEXT TRIP, WALLET, TO-DO, INVITE ====== */}
+        {/* ====== NEXT TRIP, INVITE ====== */}
         {!isGuest && (
           <View style={styles.blocks}>
             {nextTrip && <NextTripCard trip={nextTrip} onPress={() => router.push(nextTrip.route as any)} />}
-            {!loading && (
-              <CompleteProfileCard
-                todos={[
-                  { key: 'email', label: 'Add your email', done: !!displayEmail, onPress: () => router.push('/settings/edit-profile' as any) },
-                  { key: 'phone', label: 'Add your phone number', done: !!(stats.phone || (user as any)?.phoneNumber), onPress: () => router.push('/settings/edit-profile' as any) },
-                  { key: 'prefs', label: 'Tell us how you like to travel', done: hasPrefs, onPress: () => handleMenuPress({ route: '/profile/travel-preferences' } as any) },
-                ]}
-              />
-            )}
             {refer && <ReferCard code={refer.code} reward={refer.reward} message={refer.message} onMore={() => handleMenuPress({ route: '/profile/refer' } as any)} />}
           </View>
         )}
@@ -662,22 +635,14 @@ export default function ProfileScreen() {
               { label: 'Bookings', icon: 'receipt-outline', sub: 'Activities, eSIMs and holidays', onPress: () => router.push('/bookings' as any) },
               { label: 'Trips', icon: 'map-outline', sub: 'Plans you made with Isha', onPress: () => router.push('/(tabs)/trips' as any) },
               { label: 'Isha credits', icon: 'sparkles-outline', sub: `${wallet.isha.toLocaleString('en-IN')} left · used for AI trip plans`, onPress: () => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'profile' } } as any) },
-              { label: 'Saved activities', icon: 'bookmark-outline', onPress: () => router.push('/wishlist' as any) },
-              { label: 'Saved places', icon: 'heart-outline', onPress: () => handleMenuPress({ route: '/profile/favorites' } as any) },
-              { label: 'Expenses', icon: 'wallet-outline', sub: 'Split & settle trip costs with friends', onPress: () => router.push('/my-expenses' as any) },
-              { label: 'Community', icon: 'people-outline', onPress: () => router.push('/community' as any) },
+              { label: 'Saved', icon: 'bookmark-outline', sub: 'Activities you saved', onPress: () => router.push('/wishlist' as any) },
             ]}
           />
           <MenuGroup
             title="Account"
             rows={[
-              { label: 'Edit profile', icon: 'person-outline', onPress: () => router.push('/settings/edit-profile' as any) },
-              { label: 'Membership & rewards', icon: 'ribbon-outline', sub: `${stats.tier} Member`, onPress: () => handleMenuPress({ route: '/profile/membership' } as any) },
-              { label: 'Travel preferences', icon: 'options-outline', onPress: () => handleMenuPress({ route: '/profile/travel-preferences' } as any) },
               { label: 'Notifications', icon: 'notifications-outline', onPress: () => router.push('/settings/notifications' as any) },
               { label: 'Country & currency', icon: 'globe-outline', sub: `${userPreferences.countryName} (${userPreferences.currencySymbol}${userPreferences.currency})`, onPress: () => router.push('/settings/country' as any) },
-              { label: 'Saved payment methods', icon: 'card-outline', onPress: () => handleMenuPress({ route: '/profile/payment-methods' } as any) },
-              { label: 'Identity vault', icon: 'lock-closed-outline', sub: 'Passport, Aadhaar, PAN — encrypted', onPress: () => handleMenuPress({ route: '/profile/identity' } as any) },
               { label: 'Privacy choices', icon: 'shield-checkmark-outline', onPress: () => router.push('/settings/privacy' as any) },
             ]}
           />
@@ -685,7 +650,6 @@ export default function ProfileScreen() {
             title="Help"
             rows={[
               { label: 'Help & support', icon: 'help-circle-outline', onPress: () => router.push('/support' as any) },
-              { label: 'Send feedback', icon: 'chatbubble-ellipses-outline', onPress: () => handleMenuPress({ route: '/profile/feedback' } as any) },
               { label: 'About Prayana', icon: 'information-circle-outline', sub: 'Legal, careers and more', onPress: () => router.push('/about' as any) },
             ]}
           />
