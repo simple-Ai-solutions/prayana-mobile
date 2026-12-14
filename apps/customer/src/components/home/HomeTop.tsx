@@ -61,7 +61,7 @@ export function HomeTopBar() {
       <RoundBtn onPress={() => router.push('/search')} label="Search places">
         <Ionicons name="location" size={18} color={isDarkMode ? '#E5F3EF' : TEAL_INK} />
       </RoundBtn>
-      <View style={{ flex: 1 }}>
+      <View style={s.where}>
         {weather ? (
           <>
             <Text style={[s.city, { color: themeColors.text }]} numberOfLines={1}>{weather.city}</Text>
@@ -70,9 +70,11 @@ export function HomeTopBar() {
               <Text style={[s.wx, { color: themeColors.textSecondary }]} numberOfLines={1}>{weather.temp}° right now</Text>
             </View>
           </>
-        ) : (
-          <Text style={[s.city, { color: themeColors.text }]}>PrayanaAI</Text>
-        )}
+        ) : null}
+      </View>
+      {/* The wordmark as on the website: one word, in the logo's sky blue */}
+      <View style={s.brandBox} accessibilityRole="header" accessibilityLabel="PrayanaAI">
+        <Text style={s.brand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>PrayanaAI</Text>
       </View>
       <RoundBtn onPress={() => router.push('/notifications' as any)} label="Notifications">
         <Ionicons name="notifications-outline" size={19} color={themeColors.text} />
@@ -185,6 +187,10 @@ const SHADOW = { shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 14, 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6 },
   round: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center', ...SHADOW, shadowOpacity: 0.05 },
+  where: { flexShrink: 1, maxWidth: 112 },
+  brandBox: { flex: 1, alignItems: 'center' },
+  // #4AC0CC: the swoosh in the logo, the website's wordmark colour
+  brand: { fontSize: 19, fontFamily: fonts.extrabold, letterSpacing: -0.4, color: '#4AC0CC' },
   city: { fontSize: 16.5, fontFamily: fonts.extrabold },
   wxRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
   wx: { fontSize: 12, fontFamily: fonts.medium },
