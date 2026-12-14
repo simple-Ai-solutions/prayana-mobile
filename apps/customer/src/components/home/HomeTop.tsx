@@ -1,8 +1,7 @@
-// The top of home: where you are (city + live weather), the bell and your
-// avatar; a short "Hi Tejas, where to?"; and the two big doors — Holiday
+// The top of home: the PrayanaAI logo and name, the bell and your avatar; a short "Hi Tejas, where to?"; and the two big doors — Holiday
 // packages (photo) and Plan with AI (dark teal). Calm off-white ground, white
 // cards, one dark accent: the look the team picked on 2026-12-12.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -12,7 +11,8 @@ import { fonts, useTheme } from '@prayana/shared-ui';
 import { useAuth } from '@prayana/shared-hooks';
 import { useNotificationStore } from '../../lib/notifications';
 import { PressableScale } from '../ui/PressableScale';
-import { loadWeather } from './HomeGreeting';
+import * as Location from 'expo-location';
+import { PrayanaLogo } from '../brand/PrayanaLogo';
 
 /** The soft ground at the top of home; it fades into the page below. */
 export const homeTint = (dark: boolean) => (dark ? '#0E1917' : '#EEF4F1');
@@ -48,33 +48,21 @@ export function HomeTopBar() {
   const { themeColors, isDarkMode } = useTheme();
   const { user } = useAuth();
   const unread = useNotificationStore((st) => st.unread);
-  const [weather, setWeather] = useState<{ temp: number; icon: any; city: string } | null>(null);
+  // The city isn't shown any more, but nearby things (treks, monuments, Isha)
+  // need the location: ask once, the first time home opens.
   useEffect(() => {
-    let alive = true;
-    loadWeather().then((w) => alive && setWeather(w));
-    return () => { alive = false; };
+    Location.getForegroundPermissionsAsync()
+      .then((p) => (p.status === 'undetermined' && p.canAskAgain ? Location.requestForegroundPermissionsAsync() : null))
+      .catch(() => {});
   }, []);
   const name = firstName(user);
 
   return (
     <View style={[s.bar, { backgroundColor: homeTint(isDarkMode) }]}>
-      <RoundBtn onPress={() => router.push('/search')} label="Search places">
-        <Ionicons name="location" size={18} color={isDarkMode ? '#E5F3EF' : TEAL_INK} />
-      </RoundBtn>
-      <View style={s.where}>
-        {weather ? (
-          <>
-            <Text style={[s.city, { color: themeColors.text }]} numberOfLines={1}>{weather.city}</Text>
-            <View style={s.wxRow}>
-              <Ionicons name={weather.icon} size={12} color={isDarkMode ? '#FCD34D' : '#D97706'} />
-              <Text style={[s.wx, { color: themeColors.textSecondary }]} numberOfLines={1}>{weather.temp}° right now</Text>
-            </View>
-          </>
-        ) : null}
-      </View>
-      {/* The wordmark as on the website: one word, in the logo's sky blue */}
-      <View style={s.brandBox} accessibilityRole="header" accessibilityLabel="PrayanaAI">
-        <Text style={s.brand} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8}>PrayanaAI</Text>
+      {/* The logo and wordmark, as on the website */}
+      <View style={s.brandRow} accessibilityRole="header" accessibilityLabel="PrayanaAI">
+        <PrayanaLogo size={34} />
+        <Text style={s.brand} numberOfLines={1}>PrayanaAI</Text>
       </View>
       <RoundBtn onPress={() => router.push('/notifications' as any)} label="Notifications">
         <Ionicons name="notifications-outline" size={19} color={themeColors.text} />
@@ -187,13 +175,9 @@ const SHADOW = { shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 14, 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6 },
   round: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center', ...SHADOW, shadowOpacity: 0.05 },
-  where: { flexShrink: 1, maxWidth: 112 },
-  brandBox: { flex: 1, alignItems: 'center' },
+  brandRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   // #4AC0CC: the swoosh in the logo, the website's wordmark colour
-  brand: { fontSize: 19, fontFamily: fonts.extrabold, letterSpacing: -0.4, color: '#4AC0CC' },
-  city: { fontSize: 16.5, fontFamily: fonts.extrabold },
-  wxRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
-  wx: { fontSize: 12, fontFamily: fonts.medium },
+  brand: { fontSize: 22, fontFamily: fonts.extrabold, letterSpacing: -0.5, color: '#4AC0CC' },
   dot: { position: 'absolute', top: 10, right: 11, width: 9, height: 9, borderRadius: 5, backgroundColor: '#F97316', borderWidth: 1.5 },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 17, fontFamily: fonts.extrabold },
