@@ -1,8 +1,8 @@
 // The top of home: the PrayanaAI logo and name, the bell and your avatar; a short "Hi Tejas, where to?"; and the two big doors — Holiday
 // packages (photo) and Plan with AI (dark teal). Calm off-white ground, white
 // cards, one dark accent: the look the team picked on 2026-12-12.
-import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -116,20 +116,49 @@ function SmallTile({ icon, title, sub, bg, fg, onPress }: {
   );
 }
 
-// All three the same white box, one under the other: none looks picked.
-function IshaBtn({ icon, label, onPress }: {
-  icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void;
-}) {
+// The three ways to plan. A white highlight walks down them, 2 s on each,
+// so each gets its turn and none looks like the only choice. Still on the
+// first when the phone asks for reduced motion.
+const ISHA_CHOICES: { icon: keyof typeof Ionicons.glyphMap; label: string; go: () => void }[] = [
+  { icon: 'flash', label: '1-min trip plan', go: () => router.push('/quick-itinerary' as any) },
+  { icon: 'people-outline', label: 'Plan with friends', go: () => router.push('/trip/setup' as any) },
+  { icon: 'chatbubble-ellipses-outline', label: 'Ask Isha anything', go: () => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any) },
+];
+const BTN_H = 40;
+const BTN_GAP = 6;
+
+function IshaChoices() {
+  const [on, setOn] = useState(0);
+  const y = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (!alive || still) return;
+      timer = setInterval(() => setOn((i) => (i + 1) % ISHA_CHOICES.length), 2000);
+    });
+    return () => { alive = false; if (timer) clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    Animated.timing(y, { toValue: on * (BTN_H + BTN_GAP), duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [on, y]);
+
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [s.ishaBtn, s.ishaBtnPrimary, pressed && { opacity: 0.8 }]}
-    >
-      <Ionicons name={icon} size={16} color={TEAL_INK} />
-      <Text style={[s.ishaBtnText, { color: TEAL_INK }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>{label}</Text>
-    </Pressable>
+    <View style={{ gap: BTN_GAP }}>
+      <Animated.View pointerEvents="none" style={[s.ishaPill, { transform: [{ translateY: y }] }]} />
+      {ISHA_CHOICES.map((c, i) => (
+        <Pressable
+          key={c.label}
+          onPress={c.go}
+          accessibilityRole="button"
+          accessibilityLabel={c.label}
+          style={({ pressed }) => [s.ishaBtn, pressed && { opacity: 0.8 }]}
+        >
+          <Ionicons name={c.icon} size={16} color={i === on ? TEAL_INK : '#FFFFFF'} />
+          <Text style={[s.ishaBtnText, { color: i === on ? TEAL_INK : '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>{c.label}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -163,9 +192,7 @@ export function HomeHeroCards() {
         <View style={s.glow} />
         <Image source={{ uri: ISHA_HERO }} style={s.isha} contentFit="contain" transition={200} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
         <Text style={s.cardTitle} numberOfLines={1} accessibilityRole="header">Plan with Isha</Text>
-        <IshaBtn icon="flash" label="1-min trip plan" onPress={() => router.push('/quick-itinerary' as any)} />
-        <IshaBtn icon="people-outline" label="Plan with friends" onPress={() => router.push('/trip/setup' as any)} />
-        <IshaBtn icon="chatbubble-ellipses-outline" label="Ask Isha anything" onPress={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any)} />
+        <IshaChoices />
       </View>
     </View>
   );
@@ -198,9 +225,9 @@ const s = StyleSheet.create({
   isha: { position: 'absolute', right: -4, top: -2, width: 62, height: 62 },
   cardTitle: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontFamily: fonts.extrabold, marginBottom: 2 },
   ishaBtn: {
-    height: 40, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 9,
+    height: BTN_H, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 9,
     backgroundColor: 'rgba(255,255,255,0.14)',
   },
-  ishaBtnPrimary: { backgroundColor: '#FFFFFF' },
+  ishaPill: { position: 'absolute', left: 0, right: 0, top: 0, height: BTN_H, borderRadius: 12, backgroundColor: '#FFFFFF' },
   ishaBtnText: { flex: 1, fontSize: 13, fontFamily: fonts.bold },
 });
