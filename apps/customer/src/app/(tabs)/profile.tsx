@@ -34,6 +34,8 @@ import { AppearanceRow, MenuGroup, NextTripCard, ReferCard, pickNextTrip, type N
 import { ProfileHero } from '../../components/profile/ProfileHero';
 import Toast from 'react-native-toast-message';
 import { clearTickets } from '../../lib/ticketCache';
+import { clearAccountData } from '../../lib/signOutCleanup';
+import { useChatStore } from '../../components/chat/useChatStore';
 
 // ============================================================
 // TYPES
@@ -314,6 +316,12 @@ export default function ProfileScreen() {
               const uid = (user as any)?.uid;
               if (uid) await clearTickets(uid);
               await logout();
+              // The account's details stored on the phone, and Isha's chats
+              useChatStore.setState({
+                messages: [], conversationHistory: [], currentConversationId: null,
+                currentSessionId: null, currentSessionKey: null, inputMessage: '', queuedMessage: null,
+              });
+              await clearAccountData();
               Toast.show({
                 type: 'success',
                 text1: 'Signed out',

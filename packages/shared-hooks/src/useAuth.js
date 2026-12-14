@@ -345,6 +345,9 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     setError(null);
     try {
+      // Drop the old user first, so no request made after this point carries
+      // their token (the provider falls back to the user object's own token).
+      userRef.current = null;
       await signOut(auth);
       setUser(null);
       setBackendUser(null);
