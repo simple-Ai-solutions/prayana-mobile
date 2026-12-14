@@ -509,7 +509,7 @@ export default function ProfileScreen() {
           iconBg: '#f0f9ff',
         },
         {
-          label: 'About Prayana',
+          label: 'About PrayanaAI',
           icon: 'information-circle-outline',
           route: '/about',
           iconColor: colors.textSecondary,
@@ -658,7 +658,7 @@ export default function ProfileScreen() {
             title="Help"
             rows={[
               { label: 'Help & support', icon: 'help-circle-outline', onPress: () => router.push('/support' as any) },
-              { label: 'About Prayana', icon: 'information-circle-outline', sub: 'Legal, careers and more', onPress: () => router.push('/about' as any) },
+              { label: 'About PrayanaAI', icon: 'information-circle-outline', sub: 'Legal, careers and more', onPress: () => router.push('/about' as any) },
             ]}
           />
           <AppearanceRow />
@@ -694,7 +694,7 @@ export default function ProfileScreen() {
 
         {/* ====== APP VERSION ====== */}
         <View style={styles.versionSection}>
-          <Text style={[styles.versionText, { color: themeColors.textTertiary }]}>Prayana AI v1.0.0</Text>
+          <Text style={[styles.versionText, { color: themeColors.textTertiary }]}>PrayanaAI v1.0.0</Text>
           <Text style={[styles.versionSubtext, { color: themeColors.textTertiary }]}>
             Your Intelligent Journey Companion
           </Text>
