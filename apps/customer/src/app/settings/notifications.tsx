@@ -28,6 +28,7 @@ import {
 import { useAuth } from '@prayana/shared-hooks';
 import {
   saveNotificationPreferences,
+  fetchUserProfile,
   saveFcmToken,
   deleteFcmToken,
 } from '@prayana/shared-services';
@@ -55,11 +56,12 @@ interface NotificationPreferences {
   promotions: boolean;
 }
 
+// Every way of reaching the traveller is on until they turn one off.
 const DEFAULT_PREFS: NotificationPreferences = {
   push: true,
   email: true,
-  whatsapp: false,
-  sms: false,
+  whatsapp: true,
+  sms: true,
   bookingConfirmation: true,
   bookingReminder: true,
   bookingCancellation: true,
@@ -199,6 +201,32 @@ export default function NotificationsScreen() {
   const [saving, setSaving] = useState(false);
   const [tokenLoading, setTokenLoading] = useState(false);
 
+  // The account's saved choices (the screen used to show the defaults every
+  // time, whatever had been saved), and the rest of its preferences: the
+  // server replaces "preferences" whole, so a save sends them back with it.
+  const savedPrefs = useRef<Record<string, any>>({});
+  useEffect(() => {
+    if (!user?.uid || user.uid === 'guest-user') return;
+    let alive = true;
+    fetchUserProfile()
+      .then((r: any) => {
+        const profile = r?.data?.profile ?? r?.data ?? r?.profile;
+        const all = profile?.preferences;
+        if (!alive || !all || typeof all !== 'object') return;
+        savedPrefs.current = all;
+        const n = all.notifications || {};
+        setPrefs((cur) => {
+          const next = { ...cur };
+          (Object.keys(DEFAULT_PREFS) as Array<keyof NotificationPreferences>).forEach((k) => {
+            if (typeof n[k] === 'boolean') next[k] = n[k];
+          });
+          return next;
+        });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [user?.uid]);
+
   const notificationListener = useRef<ExpoNotifications.EventSubscription | null>(null);
   const responseListener = useRef<ExpoNotifications.EventSubscription | null>(null);
 
@@ -316,7 +344,8 @@ export default function NotificationsScreen() {
 
       setSaving(true);
       try {
-        await saveNotificationPreferences(updated);
+        await saveNotificationPreferences(updated, savedPrefs.current);
+        savedPrefs.current = { ...savedPrefs.current, notifications: { ...(savedPrefs.current.notifications || {}), ...updated } };
       } catch {
         setPrefs((prev) => ({ ...prev, [key]: !value }));
         Toast.show({ type: 'error', text1: 'Save failed', text2: 'Could not update preference.' });
@@ -367,7 +396,7 @@ export default function NotificationsScreen() {
         <View style={[styles.infoBanner, { backgroundColor: isDarkMode ? '#0d2424' : colors.primary[50], borderColor: colors.primary[200] }]}>
           <Ionicons name="information-circle-outline" size={20} color={colors.primary[500]} />
           <Text style={[styles.infoBannerText, { color: isDarkMode ? colors.primary[300] : colors.primary[700] }]}>
-            Manage how Prayana reaches you. Changes are saved instantly.
+            Manage how PrayanaAI reaches you. Changes are saved instantly.
           </Text>
         </View>
 

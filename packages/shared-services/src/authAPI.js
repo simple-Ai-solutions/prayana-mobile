@@ -67,11 +67,17 @@ export async function saveEmailPreference(data) {
  * @param {Object} preferences - Preferences matching User.preferences.notifications schema
  * @returns {Promise<Object>} Backend response
  */
-export async function saveNotificationPreferences(preferences) {
+export async function saveNotificationPreferences(preferences, allPreferences = {}) {
+  // The server sets "preferences" whole, so the account's other preferences
+  // (travel style, budget, interests) go back with the notification ones;
+  // sent alone, they were reset to their defaults by every toggle.
+  const rest = allPreferences && typeof allPreferences === 'object' ? allPreferences : {};
   return makeAPICall('/auth/profile', {
     method: 'PUT',
     headers: await getAuthHeaders(),
-    body: JSON.stringify({ preferences: { notifications: preferences } }),
+    body: JSON.stringify({
+      preferences: { ...rest, notifications: { ...(rest.notifications || {}), ...preferences } },
+    }),
   });
 }
 
