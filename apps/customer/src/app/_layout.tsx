@@ -35,7 +35,6 @@ import { ConsentSheet } from '../components/consent/ConsentSheet';
 import { setTrackingAllowed, identify } from '../lib/analytics';
 import { makeGuestUser, isGuest } from '../lib/guestSession';
 import { isPlaceholderName, isNameCompleteThisSession } from '../lib/userName';
-import { AnimatedSplash } from '../components/common/AnimatedSplash';
 
 // Initialize crash reporting before any other code can crash.
 initSentry();
@@ -263,10 +262,8 @@ function RootNavigator() {
   const { isLoading, user, isAuthenticated } = useAuth();
   const router = useRouter();
 
-  // Once resources are ready, hide the native (static) splash and hand off to
-  // the branded AnimatedSplash overlay — the mobile counterpart of the PWA's
-  // cinematic launch animation. It fades itself out and clears showSplash.
-  const [showSplash, setShowSplash] = useState(true);
+  // Once resources are ready, hide the launch screen and show the app straight
+  // away (no logo screen or launch animation: people want to get in).
   // Brand fonts (see `fonts` in shared-ui). They ship inside the app, so this
   // takes a moment; the splash stays up until then so no title is first drawn
   // in the fallback font and then jumps. A font that fails to load leaves the
@@ -399,10 +396,6 @@ function RootNavigator() {
       {/* First-launch privacy choice, the app's cookie banner. */}
       <ConsentSheet />
       <Toast config={toastConfig} topOffset={56} />
-      {/* Cinematic launch animation (web/PWA parity). Sits on top until it
-          fades itself out, then unmounts. Only after resources are ready so it
-          doesn't compete with the native splash. */}
-      {showSplash && !isLoading && <AnimatedSplash onDone={() => setShowSplash(false)} />}
     </>
   );
 }
