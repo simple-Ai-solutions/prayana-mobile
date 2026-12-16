@@ -130,6 +130,9 @@ export { feedbackAPI } from './api/feedbackAPI';
 // Hotel
 export { default as hotelAPI, setHotelSearchAPIURL, setHotelSupplierAPIURL } from './api/hotelAPI';
 
+// Hotel search and booking (/api/hotels): partner hotels on request, TBO hotels at once
+export { hotelBookingAPI } from './api/hotelBookingAPI';
+
 // Centralized API index (destinationAPI, tripPlanningAPI, userAPI)
 export { default as apiServices } from './api/index';
 

@@ -27,7 +27,7 @@ type Tile = {
 
 const TILES: Tile[] = [
   // Row 1: what people come for. Holidays has its own big card above the
-  // grid, so its tile sits in row 2; Hotels is still "soon", so it is last.
+  // grid, so its tile sits in row 2.
   { id: 'treks', label: 'Treks', route: '/experiences/trekking', emoji: '🏔️',
     light: ['#E8F7EE', '#CDEFD9'], dark: ['#123222', '#0B2016'] },
   // Things to do opens the "All categories" panel, as the old home card did;
@@ -48,8 +48,7 @@ const TILES: Tile[] = [
   { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
     icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
     light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
-  // The hotels page is still a "coming soon" page, so the tile says so.
-  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
+  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨',
     light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
 ];
 
@@ -94,7 +93,7 @@ export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => vo
             )}
           </LinearGradient>
           {!!t.badge && (
-            <View style={[styles.badge, { borderColor: cardBg }, t.badge === 'SOON' && styles.badgeSoon]}>
+            <View style={[styles.badge, { borderColor: cardBg }]}>
               <Text style={styles.badgeText}>{t.badge}</Text>
             </View>
           )}
@@ -117,7 +116,6 @@ const styles = StyleSheet.create({
     position: 'absolute', top: -5, right: 2, backgroundColor: '#F59E0B', borderRadius: 8, borderWidth: 2,
     paddingHorizontal: 5, paddingVertical: 1,
   },
-  badgeSoon: { backgroundColor: '#6B7280' },
   badgeText: { color: '#fff', fontSize: 8.5, fontFamily: fonts.extrabold, letterSpacing: 0.4 },
   label: {
     marginTop: 7, alignSelf: 'stretch', textAlign: 'center',

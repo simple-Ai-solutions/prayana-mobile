@@ -13,6 +13,7 @@
 //                                     ActivityTypeConfig.safetyConfig.requiresWaiver === true
 //   booking:package                 — accepted at holiday-package checkout
 //   booking:package_overseas        — additionally surfaces TCS disclosure
+//   booking:hotel                   — accepted at hotel checkout
 //   booking:transport_self_drive    — accepted at self-drive transport checkout
 //   booking:transport_chauffeur     — accepted at chauffeur transport checkout
 //   vendor_onboarding:activity      — vendor lists activities
@@ -31,6 +32,7 @@ export const LEGAL_DOCS = {
       "signup",
       "booking:activity",
       "booking:package",
+      "booking:hotel",
       "booking:transport_self_drive",
       "booking:transport_chauffeur",
       "vendor_onboarding:activity",
@@ -48,6 +50,7 @@ export const LEGAL_DOCS = {
     requiredFor: [
       "booking:activity",
       "booking:package",
+      "booking:hotel",
       "booking:transport_self_drive",
       "booking:transport_chauffeur",
     ],
@@ -62,6 +65,7 @@ export const LEGAL_DOCS = {
       "signup",
       "booking:activity",
       "booking:package",
+      "booking:hotel",
       "booking:transport_self_drive",
       "booking:transport_chauffeur",
     ],
@@ -75,6 +79,7 @@ export const LEGAL_DOCS = {
     requiredFor: [
       "booking:activity",
       "booking:package",
+      "booking:hotel",
       "booking:transport_self_drive",
       "booking:transport_chauffeur",
     ],

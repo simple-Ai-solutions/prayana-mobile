@@ -360,7 +360,7 @@ function RootNavigator() {
         <Stack.Screen name="esim/index" />
         <Stack.Screen name="esim/checkout/[bundle]" />
         <Stack.Screen name="esim/my-orders/index" />
-        <Stack.Screen name="hotels/index" />
+        <Stack.Screen name="hotels" />
         {/* packages/_layout.tsx owns this group (it scopes the blue brand
             ramp), so the root registers the group, not each screen. */}
         <Stack.Screen name="packages" />

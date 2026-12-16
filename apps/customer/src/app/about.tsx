@@ -75,7 +75,7 @@ const CHAPTERS: Array<{ n: string; title: string; icon: IconName; tint: string; 
     icon: 'trending-up',
     tint: '#f43f5e',
     paras: [
-      "**Hotels are next on the roadmap** — the last big primitive of travel to land on PrayanaAI's stack, so a complete trip can be planned, booked, and paid for end-to-end in one place. After that: deeper integrations with airlines and rail, sharper personalization that learns from real trips, and an AI that doesn't just know where to go but when, how, and with whom.",
+      "**Hotels have arrived** — the last big primitive of travel to land on PrayanaAI's stack, so a complete trip can be planned and booked in one place. Next: deeper integrations with airlines and rail, sharper personalization that learns from real trips, and an AI that doesn't just know where to go but when, how, and with whom.",
       'Our long-term bet is simple: **the best AI travel companion will replace the travel agent, the search engine, and the dozen apps you use today.** Not by being a chatbot bolted onto a search bar — but by being the product travelers reach for first, whether they\'re planning a weekend in Hampi, a Divya Darshan pilgrimage, or three months across Europe.',
       "Backed by **Simple AI Solutions Private Limited**, we're building the company we wished existed when we were planning our own trips. Try it, tell us what's broken, and help us shape what comes next.",
     ],
@@ -84,7 +84,7 @@ const CHAPTERS: Array<{ n: string; title: string; icon: IconName; tint: string; 
 
 const PILLARS: Array<{ title: string; desc: string; icon: IconName; g: Grad }> = [
   { title: 'AI that actually plans', icon: 'bulb-outline', g: ['#14b8a6', '#0891b2'], desc: 'Most trip apps give you search results. PrayanaAI gives you a complete day-by-day itinerary — with timing, transit, food, and hidden gems — in under 10 seconds.' },
-  { title: 'One app, full journey', icon: 'layers-outline', g: ['#8b5cf6', '#9333ea'], desc: 'Plan the trip, book the activities, grab a global eSIM, and (soon) book your hotel — all without leaving PrayanaAI.' },
+  { title: 'One app, full journey', icon: 'layers-outline', g: ['#8b5cf6', '#9333ea'], desc: 'Plan the trip, book the activities, grab a global eSIM, and book your hotel — all without leaving PrayanaAI.' },
   { title: 'Built for real travelers', icon: 'compass-outline', g: ['#f59e0b', '#ea580c'], desc: 'Solo backpackers, families on a budget, friends chasing adventure — the AI adapts to how you actually travel.' },
   { title: 'Smarter every trip', icon: 'sparkles-outline', g: ['#f43f5e', '#db2777'], desc: 'Every plan, booking and review teaches the AI more about Indian and global travel. Your next trip is better than your last.' },
 ];
@@ -94,7 +94,7 @@ const JOURNEY: Array<{ when: string; title: string; desc: string; icon: IconName
   { when: 'Nov 2025', title: 'Building in Stealth', icon: 'bulb-outline', desc: 'Platform development begins — AI-powered destination discovery, and smart itinerary planner' },
   { when: 'Mar 2026', title: 'Official Launch 🚀', icon: 'sparkles', highlight: true, desc: 'PrayanaAI went live on March 19th! AI-powered trip planning, instant itinerary generation, and best cuisine recommendations' },
   { when: 'May 2026', title: 'Full Travel Ecosystem Live', icon: 'phone-portrait-outline', desc: 'Activities marketplace, transport, holiday packages, global experiences, Divya Darshan spiritual journeys, and global eSIM data plans — all live in one app' },
-  { when: 'Coming Soon', title: 'Hotels & Beyond', icon: 'trending-up', desc: 'Hotel bookings, plus airline & rail integrations and deeper AI personalization across every journey' },
+  { when: 'Coming Soon', title: 'Flights, Trains & Beyond', icon: 'trending-up', desc: 'Airline & rail integrations and deeper AI personalization across every journey' },
 ];
 
 const VALUES: Array<{ title: string; desc: string; icon: IconName; g: Grad }> = [

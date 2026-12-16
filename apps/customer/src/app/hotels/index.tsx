@@ -1,518 +1,182 @@
-import React, { useRef, useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  Dimensions,
-  Animated,
-  TextInput,
-  Alert,
-  Platform,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { LinearGradient } from 'expo-linear-gradient';
+// Hotels: where, when and who, then search. Below it, searches made before on
+// this phone, places to start from, partner hotels with this weekend's real
+// prices, and how booking works. Replaces the "coming soon" page.
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as Haptics from 'expo-haptics';
-import Toast from 'react-native-toast-message';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { fonts } from '@prayana/shared-ui';
+import { hotelBookingAPI } from '@prayana/shared-services';
 import {
-  colors,
-  fontSize,
-  fontWeight,
-  spacing,
-  borderRadius,
-  shadow,
-  useTheme,
-} from '@prayana/shared-ui';
-import { makeAPICall } from '@prayana/shared-services';
-import { goBack } from '../../lib/goBack';
+  addDays, comingWeekend, fmtRange, guestsLabel, oneRoom, placeName, queryKey, queryParams, roomsParam, startPlaces, todayIST, type HotelQuery, type ListItem, type OwnHotel, type StartPlace,
+} from '../../lib/hotels';
+import { readRecent, saveRecent, useHotelsConfig } from '../../lib/hotelsConfig';
+import { normalizeImageUrl } from '../../lib/imageUrl';
+import { PressableScale } from '../../components/ui/PressableScale';
+import { Skeleton } from '../../components/ui/Skeleton';
+import { Card, Chip, HotelPhoto, HotelTopBar, PrimaryButton, SectionTitle, TestBanner, useHotelColors, type IconName } from '../../components/hotels/HotelBits';
+import { HotelMiniCard, itemKey } from '../../components/hotels/HotelCard';
+import { PlacePicker, type PickedPlace } from '../../components/hotels/PlacePicker';
+import { FieldRow, StayFields } from '../../components/hotels/StayFields';
 
-const HOTELS_WAITLIST_KEY = '@prayana/hotels-waitlist-email';
+// Where the weekend row starts; each has several partner hotels.
+const WEEKEND = ['Manali', 'Shimla', 'Dalhousie', 'Dharamshala', 'Port Blair', 'Havelock'];
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
-
-// ── Upcoming features ──────────────────────────────────────────
-const FEATURES = [
-  {
-    icon: 'search-outline' as const,
-    title: 'Smart Search',
-    desc: 'Find the perfect hotel with AI-powered recommendations tailored to your preferences.',
-    color: '#3B82F6',
-    bg: '#EFF6FF',
-  },
-  {
-    icon: 'star-outline' as const,
-    title: 'Curated Picks',
-    desc: 'Hand-picked hotels, resorts & boutique stays verified for quality and value.',
-    color: '#F59E0B',
-    bg: '#FFFBEB',
-  },
-  {
-    icon: 'pricetag-outline' as const,
-    title: 'Best Price Guarantee',
-    desc: 'We match any lower price you find. Pay less, get more.',
-    color: '#10B981',
-    bg: '#ECFDF5',
-  },
-  {
-    icon: 'shield-checkmark-outline' as const,
-    title: 'Secure Booking',
-    desc: 'Safe payment, instant confirmation, free cancellation on most hotels.',
-    color: '#8B5CF6',
-    bg: '#F5F3FF',
-  },
-  {
-    icon: 'map-outline' as const,
-    title: 'Location Intel',
-    desc: 'See distance to attractions, restaurants, transport — all on one map.',
-    color: '#EF4444',
-    bg: '#FEF2F2',
-  },
-  {
-    icon: 'headset-outline' as const,
-    title: '24/7 Concierge',
-    desc: 'Need help? Our AI concierge is available round the clock for any request.',
-    color: '#06B6D4',
-    bg: '#ECFEFF',
-  },
+const STEPS: { icon: IconName; title: string; text: string }[] = [
+  { icon: 'bed-outline', title: 'Pick a hotel', text: 'The price is for your dates and guests, with taxes in it.' },
+  { icon: 'chatbubbles-outline', title: 'Partner hotels: send a request', text: 'Nothing to pay. Our team checks the room with the hotel, usually within a few hours.' },
+  { icon: 'card-outline', title: 'Pay to confirm', text: 'We send you a secure payment link. The room is yours once it is paid.' },
 ];
 
-const HOTEL_TYPES = [
-  { emoji: '🏨', label: 'Hotels' },
-  { emoji: '🏖️', label: 'Resorts' },
-  { emoji: '🏡', label: 'Villas' },
-  { emoji: '🛖', label: 'Boutique' },
-  { emoji: '⛺', label: 'Camping' },
-  { emoji: '🚢', label: 'Cruises' },
-];
+export default function HotelsHomeScreen() {
+  const c = useHotelColors();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
+  const { tboOn, sandbox } = useHotelsConfig();
+  const today = todayIST();
 
-// ── Main Component ──────────────────────────────────────────────
-export default function HotelsScreen() {
-  const router = useRouter();
-  const { isDarkMode, themeColors } = useTheme();
-  const [email, setEmail] = useState('');
-  const [notified, setNotified] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [where, setWhere] = useState<PickedPlace | null>(null);
+  const [stay, setStay] = useState({ checkIn: addDays(today, 7), checkOut: addDays(today, 9) });
+  const [rooms, setRooms] = useState(oneRoom);
+  const [picking, setPicking] = useState(false);
+  const [recent, setRecent] = useState<HotelQuery[]>([]);
 
-  // Restore waitlist state from previous session — never re-prompt the user.
-  useEffect(() => {
-    AsyncStorage.getItem(HOTELS_WAITLIST_KEY)
-      .then((stored) => {
-        if (stored) {
-          setEmail(stored);
-          setNotified(true);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  useFocusEffect(useCallback(() => {
+    let alive = true;
+    readRecent().then((r) => { if (alive) setRecent(r); });
+    return () => { alive = false; };
+  }, []));
 
-  // Animations
-  const pulse = useRef(new Animated.Value(1)).current;
-  const float = useRef(new Animated.Value(0)).current;
-  const fadeIn = useRef(new Animated.Value(0)).current;
-  const badgeBounce = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    // Pulse animation for main icon
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1.08, duration: 1800, useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 1, duration: 1800, useNativeDriver: true }),
-      ])
-    ).start();
-
-    // Float animation
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(float, { toValue: 1, duration: 2500, useNativeDriver: true }),
-        Animated.timing(float, { toValue: 0, duration: 2500, useNativeDriver: true }),
-      ])
-    ).start();
-
-    // Fade in on mount
-    Animated.timing(fadeIn, { toValue: 1, duration: 600, useNativeDriver: true }).start();
-
-    // Badge bounce
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(badgeBounce, { toValue: -4, duration: 600, useNativeDriver: true }),
-        Animated.timing(badgeBounce, { toValue: 0, duration: 600, useNativeDriver: true }),
-      ])
-    ).start();
-  }, [pulse, float, fadeIn, badgeBounce]);
-
-  const floatY = float.interpolate({ inputRange: [0, 1], outputRange: [0, -10] });
-
-  const handleNotify = async () => {
-    const trimmed = email.trim();
-    if (!trimmed || !/^\S+@\S+\.\S+$/.test(trimmed)) {
-      Alert.alert('Invalid email', 'Please enter a valid email address.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      // Persist via the existing waitlist endpoint (uses the price-alert endpoint
-      // since it accepts a destination + email and is not auth-gated). When the
-      // hotels microservice ships, swap to a dedicated /hotels/waitlist route.
-      await makeAPICall('/auth/save-email-preference', {
-        method: 'POST',
-        body: JSON.stringify({
-          emailOptIn: true,
-          email: trimmed,
-          source: 'hotels-waitlist-mobile',
-        }),
-      }).catch(() => {
-        // Non-fatal: still mark the user as on the list locally.
-      });
-      await AsyncStorage.setItem(HOTELS_WAITLIST_KEY, trimmed);
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      Toast.show({
-        type: 'success',
-        text1: "You're on the list",
-        text2: 'We’ll email you the moment hotels go live.',
-      });
-      setNotified(true);
-    } finally {
-      setSubmitting(false);
-    }
+  const go = (q: HotelQuery) => {
+    saveRecent(q);
+    router.push({ pathname: '/hotels/results', params: queryParams(q) } as any);
   };
+  const search = () => {
+    if (!where) { setPicking(true); return; }
+    go({ ...where, ...stay, rooms });
+  };
+  const openPlace = (p: StartPlace) => go({ cityCode: p.code, cityName: p.name, place: null, near: null, ...stay, rooms });
+
+  // Three across: whole rows only.
+  const offered = startPlaces(tboOn);
+  const places = offered.slice(0, offered.length - (offered.length % 3));
+  const tileW = Math.floor((width - 32 - 20) / 3);
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
-      {/* Header */}
-      <View style={[styles.header, {
-        backgroundColor: themeColors.surface,
-        borderBottomColor: themeColors.border,
-      }]}>
-        <TouchableOpacity
-          onPress={() => goBack()}
-          style={styles.backBtn}
-          activeOpacity={0.7}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-        >
-          <Ionicons name="arrow-back" size={22} color={themeColors.textSecondary} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, { color: themeColors.text }]}>Hotels</Text>
-        <View style={styles.backBtn} />
-      </View>
-
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scroll}>
-        {/* ── Hero Section ─────────────────────────────────── */}
-        <LinearGradient
-          colors={['#1E3A8A', '#3B82F6', '#60A5FA']}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={styles.hero}
-        >
-          {/* Decorative circles */}
-          <View style={styles.decor1} />
-          <View style={styles.decor2} />
-          <View style={styles.decor3} />
-
-          {/* Floating "Coming Soon" badge */}
-          <Animated.View style={[styles.badge, { transform: [{ translateY: badgeBounce }] }]}>
-            <View style={styles.badgeDot} />
-            <Text style={styles.badgeText}>Coming Soon</Text>
-          </Animated.View>
-
-          {/* Main hotel icon */}
-          <Animated.View style={[styles.heroIconWrap, {
-            transform: [{ scale: pulse }, { translateY: floatY }],
-          }]}>
-            <LinearGradient
-              colors={['rgba(255,255,255,0.3)', 'rgba(255,255,255,0.1)']}
-              style={styles.heroIconBg}
-            >
-              <Text style={styles.heroEmoji}>🏨</Text>
-            </LinearGradient>
-          </Animated.View>
-
-          <Animated.View style={{ opacity: fadeIn }}>
-            <Text style={styles.heroTitle}>Hotels & Stays</Text>
-            <Text style={styles.heroSub}>
-              Discover, compare and book amazing hotels across India and the world.
-              Coming very soon to Prayana AI.
-            </Text>
-          </Animated.View>
-
-          {/* Hotel type chips */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.hotelTypesRow}
-          >
-            {HOTEL_TYPES.map((t) => (
-              <View key={t.label} style={styles.hotelTypeChip}>
-                <Text style={styles.hotelTypeEmoji}>{t.emoji}</Text>
-                <Text style={styles.hotelTypeLabel}>{t.label}</Text>
-              </View>
-            ))}
-          </ScrollView>
-        </LinearGradient>
-
-        {/* ── Notify Me Section ───────────────────────────── */}
-        <View style={[styles.notifyCard, {
-          backgroundColor: themeColors.surface,
-          borderColor: themeColors.border,
-        }, shadow.md]}>
-          <Ionicons name="notifications-outline" size={28} color="#3B82F6" />
-          <Text style={[styles.notifyTitle, { color: themeColors.text }]}>
-            Get early access
-          </Text>
-          <Text style={[styles.notifySub, { color: themeColors.textSecondary }]}>
-            Be the first to know when hotels launch. We'll send you exclusive deals.
-          </Text>
-
-          {notified ? (
-            <View style={styles.notifiedRow}>
-              <Ionicons name="checkmark-circle" size={20} color="#10B981" />
-              <Text style={[styles.notifiedText, { color: '#10B981' }]}>
-                You're on the list! We'll notify you soon.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.notifyInputRow}>
-              <TextInput
-                style={[styles.notifyInput, {
-                  backgroundColor: themeColors.backgroundSecondary,
-                  borderColor: themeColors.border,
-                  color: themeColors.text,
-                }]}
-                placeholder="your@email.com"
-                placeholderTextColor={themeColors.textTertiary}
-                value={email}
-                onChangeText={setEmail}
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
-              <TouchableOpacity
-                style={styles.notifyBtn}
-                onPress={handleNotify}
-                activeOpacity={0.85}
-              >
-                <LinearGradient colors={['#3B82F6', '#1D4ED8']} style={styles.notifyBtnGrad}>
-                  <Text style={styles.notifyBtnText}>Notify me</Text>
-                </LinearGradient>
-              </TouchableOpacity>
-            </View>
-          )}
+    <View style={{ flex: 1, backgroundColor: c.page }}>
+      <HotelTopBar title="Hotels" fallback="/(tabs)" />
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + 32 }} showsVerticalScrollIndicator={false}>
+        <View style={{ paddingHorizontal: 16, paddingTop: 14, gap: 12 }}>
+          {tboOn && sandbox ? <TestBanner /> : null}
+          <Card style={{ paddingTop: 6 }}>
+            <FieldRow icon="search" label="Where" value={where?.place || (where ? placeName(where.cityName) : null)} placeholder="City, area, landmark or hotel" onPress={() => setPicking(true)} />
+            <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: c.line, marginLeft: 33 }} />
+            <StayFields stay={stay} rooms={rooms} onStay={setStay} onRooms={setRooms} />
+            <PrimaryButton title="Search hotels" icon="search" onPress={search} style={{ marginTop: 8 }} />
+          </Card>
         </View>
 
-        {/* ── Upcoming Features ───────────────────────────── */}
-        <View style={styles.section}>
-          <Text style={[styles.sectionTitle, { color: themeColors.text }]}>
-            What's coming
-          </Text>
-          <Text style={[styles.sectionSub, { color: themeColors.textSecondary }]}>
-            We're building something great for your travel stays.
-          </Text>
+        {recent.length > 0 ? (
+          <View style={s.block}>
+            <View style={s.pad}><SectionTitle>Your recent searches</SectionTitle></View>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail}>
+              {recent.map((r) => (
+                <Pressable key={queryKey(r)} onPress={() => go(r)} accessibilityRole="button" style={[s.recent, { backgroundColor: c.card, borderColor: c.line }]}>
+                  <Text style={{ fontSize: 15, fontFamily: fonts.bold, color: c.text }} numberOfLines={1}>{r.place || placeName(r.cityName)}</Text>
+                  <Text style={{ fontSize: 12.5, color: c.muted, marginTop: 3 }} numberOfLines={1}>{fmtRange(r.checkIn, r.checkOut)} · {guestsLabel(r.rooms)}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
 
-          <View style={styles.featuresGrid}>
-            {FEATURES.map((f) => (
-              <View key={f.title} style={[styles.featureCard, {
-                backgroundColor: themeColors.surface,
-                borderColor: themeColors.border,
-              }, shadow.sm]}>
-                <View style={[styles.featureIconWrap, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : f.bg }]}>
-                  <Ionicons name={f.icon} size={22} color={f.color} />
-                </View>
-                <Text style={[styles.featureTitle, { color: themeColors.text }]}>{f.title}</Text>
-                <Text style={[styles.featureDesc, { color: themeColors.textSecondary }]}>{f.desc}</Text>
-              </View>
+        <View style={[s.block, s.pad]}>
+          <SectionTitle sub={`For ${fmtRange(stay.checkIn, stay.checkOut)} and ${guestsLabel(rooms)}, as set above`}>Where to?</SectionTitle>
+          <View style={s.grid}>
+            {places.map((p) => (
+              <PressableScale key={p.name} onPress={() => openPlace(p)} wrapperStyle={{ width: tileW }} accessibilityRole="button" accessibilityLabel={`Hotels in ${p.label || p.name}, ${p.note}`}>
+                <HotelPhoto uri={p.photo.startsWith('http') ? p.photo : normalizeImageUrl(p.photo)} style={{ width: tileW, height: Math.round(tileW * 0.92), borderRadius: 16 }} />
+                <Text style={{ fontSize: 14, fontFamily: fonts.bold, color: c.text, marginTop: 7 }} numberOfLines={1}>{p.label || p.name}</Text>
+                <Text style={{ fontSize: 12, color: c.muted }} numberOfLines={1}>{p.note}</Text>
+              </PressableScale>
             ))}
           </View>
         </View>
 
-        {/* ── Explore in the meantime ─────────────────────── */}
-        <View style={[styles.exploreCard, {
-          backgroundColor: isDarkMode ? '#1e3a5f' : '#EFF6FF',
-          borderColor: isDarkMode ? '#1d4ed8' : '#BFDBFE',
-        }]}>
-          <Text style={[styles.exploreTitle, { color: isDarkMode ? '#93c5fd' : '#1D4ED8' }]}>
-            Plan your trip with AI while you wait!
-          </Text>
-          <Text style={[styles.exploreSub, { color: isDarkMode ? '#60a5fa' : '#3B82F6' }]}>
-            Use Prayana AI to build your full itinerary, discover destinations and plan activities.
-          </Text>
-          <TouchableOpacity
-            style={styles.exploreBtn}
-            onPress={() => router.push('/chat')}
-            activeOpacity={0.85}
-          >
-            <LinearGradient colors={['#3B82F6', '#1D4ED8']} style={styles.exploreBtnGrad}>
-              <Ionicons name="sparkles" size={16} color="#ffffff" />
-              <Text style={styles.exploreBtnText}>Ask Isha to plan</Text>
-            </LinearGradient>
-          </TouchableOpacity>
-        </View>
+        <WeekendRow />
 
-        <View style={{ height: spacing['4xl'] }} />
+        <View style={[s.block, s.pad]}>
+          <SectionTitle>How booking works</SectionTitle>
+          <Card style={{ marginTop: 12, gap: 16 }}>
+            {STEPS.map((x) => (
+              <View key={x.title} style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={[s.step, { backgroundColor: c.soft }]}><Ionicons name={x.icon} size={19} color={c.text} /></View>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 15, fontFamily: fonts.bold, color: c.text }}>{x.title}</Text>
+                  <Text style={{ fontSize: 13, lineHeight: 18, color: c.muted, marginTop: 2 }}>{x.text}</Text>
+                </View>
+              </View>
+            ))}
+          </Card>
+        </View>
       </ScrollView>
-    </SafeAreaView>
+      <PlacePicker visible={picking} tboOn={tboOn} onClose={() => setPicking(false)} onPick={setWhere} />
+    </View>
   );
 }
 
-// ── Styles ─────────────────────────────────────────────────────
-const PAD = spacing.xl;
-const FEATURE_W = (SCREEN_WIDTH - PAD * 2 - spacing.md) / 2;
+/** Partner hotels with a price for the coming weekend, a place at a time. */
+function WeekendRow() {
+  const c = useHotelColors();
+  const weekend = useMemo(() => comingWeekend(), []);
+  const [place, setPlace] = useState(WEEKEND[0]);
+  const [byPlace, setByPlace] = useState<Record<string, ListItem[]>>({});
+  const items = byPlace[place];
 
-const styles = StyleSheet.create({
-  container: { flex: 1 },
+  useEffect(() => {
+    if (items) return undefined;
+    let alive = true;
+    const put = (list: ListItem[]) => { if (alive) setByPlace((m) => ({ ...m, [place]: list })); };
+    hotelBookingAPI
+      .ownHotels({ place, ...weekend, rooms: '2', limit: 24 })
+      .then((r: any) => put(((r?.data || []) as OwnHotel[]).filter((h) => Number(h.price?.total) > 0).slice(0, 10).map((hotel) => ({ kind: 'own', hotel }))))
+      .catch(() => put([]));
+    return () => { alive = false; };
+  }, [place, items, weekend]);
 
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: PAD,
-    paddingVertical: spacing.md,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  backBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold },
+  const open = useCallback((it: ListItem) => {
+    if (it.kind === 'own') router.push({ pathname: '/hotels/partner/[id]', params: { id: it.hotel.id, in: weekend.checkIn, out: weekend.checkOut, rooms: roomsParam(oneRoom()) } } as any);
+  }, [weekend]);
 
-  scroll: { paddingBottom: spacing['2xl'] },
+  return (
+    <View style={s.block}>
+      <View style={s.pad}>
+        <SectionTitle sub={`${fmtRange(weekend.checkIn, weekend.checkOut)}, two adults, one room`}>Partner hotels this weekend</SectionTitle>
+      </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.rail, { paddingBottom: 12 }]}>
+        {WEEKEND.map((p) => <Chip key={p} label={p} on={p === place} onPress={() => setPlace(p)} />)}
+      </ScrollView>
+      {!items ? (
+        <View style={[s.rail, { flexDirection: 'row' }]}>
+          {[0, 1].map((i) => (
+            <View key={i} style={{ width: 220 }}><Skeleton height={148} radius={16} /><Skeleton width="80%" style={{ marginTop: 10 }} /><Skeleton width="50%" height={12} style={{ marginTop: 8 }} /></View>
+          ))}
+        </View>
+      ) : items.length ? (
+        <FlatList horizontal data={items} keyExtractor={itemKey} showsHorizontalScrollIndicator={false} contentContainerStyle={s.rail} renderItem={({ item }) => <HotelMiniCard item={item} onPress={open} />} />
+      ) : (
+        <Text style={[s.pad, { fontSize: 13.5, lineHeight: 19, color: c.muted }]}>No partner rates in {place} for this weekend. Try another place, or search your own dates above.</Text>
+      )}
+    </View>
+  );
+}
 
-  // Hero
-  hero: {
-    paddingTop: spacing['3xl'],
-    paddingBottom: spacing['3xl'],
-    paddingHorizontal: PAD,
-    alignItems: 'center',
-    overflow: 'hidden',
-  },
-  decor1: {
-    position: 'absolute', top: -60, right: -50,
-    width: 200, height: 200, borderRadius: 100,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-  },
-  decor2: {
-    position: 'absolute', bottom: -30, left: -40,
-    width: 150, height: 150, borderRadius: 75,
-    backgroundColor: 'rgba(255,255,255,0.05)',
-  },
-  decor3: {
-    position: 'absolute', top: 40, left: 20,
-    width: 80, height: 80, borderRadius: 40,
-    backgroundColor: 'rgba(255,255,255,0.04)',
-  },
-
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.2)',
-    borderRadius: borderRadius.full,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.xs,
-    marginBottom: spacing.xl,
-    gap: spacing.xs,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.3)',
-  },
-  badgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#FDE047' },
-  badgeText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: '#ffffff', letterSpacing: 0.5 },
-
-  heroIconWrap: { marginBottom: spacing.xl },
-  heroIconBg: {
-    width: 100, height: 100, borderRadius: 50,
-    alignItems: 'center', justifyContent: 'center',
-    borderWidth: 2, borderColor: 'rgba(255,255,255,0.3)',
-  },
-  heroEmoji: { fontSize: 48 },
-
-  heroTitle: {
-    fontSize: 32,
-    fontWeight: fontWeight.bold,
-    color: '#ffffff',
-    textAlign: 'center',
-    letterSpacing: -0.5,
-    marginBottom: spacing.md,
-  },
-  heroSub: {
-    fontSize: fontSize.md,
-    color: 'rgba(255,255,255,0.85)',
-    textAlign: 'center',
-    lineHeight: 24,
-    maxWidth: 300,
-    marginBottom: spacing.xl,
-  },
-
-  hotelTypesRow: { gap: spacing.sm, paddingVertical: spacing.xs },
-  hotelTypeChip: {
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderRadius: borderRadius.lg,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-    minWidth: 72,
-  },
-  hotelTypeEmoji: { fontSize: 22, marginBottom: 2 },
-  hotelTypeLabel: { fontSize: fontSize.xs, color: '#ffffff', fontWeight: fontWeight.medium },
-
-  // Notify card
-  notifyCard: {
-    marginHorizontal: PAD,
-    marginTop: spacing.xl,
-    padding: spacing.xl,
-    borderRadius: borderRadius.xl,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
-  notifyTitle: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, marginTop: spacing.md, marginBottom: spacing.xs },
-  notifySub: { fontSize: fontSize.sm, textAlign: 'center', lineHeight: 20, marginBottom: spacing.lg },
-  notifyInputRow: { flexDirection: 'row', width: '100%', gap: spacing.sm },
-  notifyInput: {
-    flex: 1,
-    borderWidth: 1,
-    borderRadius: borderRadius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: Platform.OS === 'ios' ? spacing.md : spacing.sm,
-    fontSize: fontSize.sm,
-  },
-  notifyBtn: { borderRadius: borderRadius.lg, overflow: 'hidden' },
-  notifyBtnGrad: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, alignItems: 'center', justifyContent: 'center' },
-  notifyBtnText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: '#ffffff' },
-  notifiedRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  notifiedText: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
-
-  // Features
-  section: { marginTop: spacing['2xl'], paddingHorizontal: PAD },
-  sectionTitle: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, marginBottom: spacing.xs },
-  sectionSub: { fontSize: fontSize.sm, lineHeight: 20, marginBottom: spacing.lg },
-  featuresGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-  featureCard: {
-    width: FEATURE_W,
-    borderRadius: borderRadius.xl,
-    padding: spacing.lg,
-    borderWidth: 1,
-  },
-  featureIconWrap: {
-    width: 44, height: 44, borderRadius: 22,
-    alignItems: 'center', justifyContent: 'center',
-    marginBottom: spacing.md,
-  },
-  featureTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, marginBottom: spacing.xs },
-  featureDesc: { fontSize: fontSize.xs, lineHeight: 16 },
-
-  // Explore CTA
-  exploreCard: {
-    marginHorizontal: PAD,
-    marginTop: spacing.xl,
-    padding: spacing.xl,
-    borderRadius: borderRadius.xl,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
-  exploreTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, textAlign: 'center', marginBottom: spacing.xs },
-  exploreSub: { fontSize: fontSize.sm, textAlign: 'center', lineHeight: 20, marginBottom: spacing.lg },
-  exploreBtn: { borderRadius: borderRadius.lg, overflow: 'hidden' },
-  exploreBtnGrad: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-    paddingHorizontal: spacing.xl, paddingVertical: spacing.md,
-  },
-  exploreBtnText: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: '#ffffff' },
+const s = StyleSheet.create({
+  block: { marginTop: 28 },
+  pad: { paddingHorizontal: 16 },
+  rail: { paddingHorizontal: 16, paddingTop: 12, gap: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 10, rowGap: 16, marginTop: 14 },
+  recent: { width: 216, borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12 },
+  step: { width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
 });

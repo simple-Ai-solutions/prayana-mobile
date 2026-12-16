@@ -60,6 +60,8 @@ export type RazorpayOptions = {
   };
   /** Lets us track which booking this payment belongs to in webhook payloads. */
   notes?: Record<string, string>;
+  /** Seconds until the sheet closes itself, for a price held only so long. */
+  timeout?: number;
 };
 
 export type RazorpaySuccess = {
@@ -99,6 +101,8 @@ export async function openCheckout(opts: {
   themeColor?: string;
   prefill?: { email?: string; contact?: string; name?: string };
   notes?: Record<string, string>;
+  /** Close the sheet after this many seconds (a hotel rate is held only so long). */
+  timeoutSec?: number;
 }): Promise<PaymentResult> {
   const {
     keyId,
@@ -110,6 +114,7 @@ export async function openCheckout(opts: {
     themeColor = '#f97316',
     prefill,
     notes,
+    timeoutSec,
   } = opts;
 
   if (!keyId) {
@@ -129,6 +134,7 @@ export async function openCheckout(opts: {
     prefill,
     theme: { color: themeColor },
     notes,
+    ...(timeoutSec && timeoutSec > 0 ? { timeout: Math.floor(timeoutSec) } : {}),
   };
 
   try {

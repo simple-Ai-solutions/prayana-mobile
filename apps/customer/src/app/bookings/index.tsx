@@ -39,9 +39,10 @@ import {
   isPartnerPointBooking,
   bookingCustomer,
 } from '@prayana/shared-ui';
-import { bookingAPI, esimAPI, holidayPackagesAPI } from '@prayana/shared-services';
+import { bookingAPI, esimAPI, holidayPackagesAPI, hotelBookingAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { CompleteYourTrip } from '../../components/bookings/CompleteYourTrip';
+import { HotelBookingCard, filterHotelBookings, type HotelBooking } from '../../components/bookings/HotelBookingCard';
 import { CountryFlag } from '../../components/esim/CountryFlag';
 import { countryImage } from '../../lib/countryAssets';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
@@ -189,13 +190,14 @@ interface PackageBooking {
 
 // ===== Constants =====
 
-// Top-level product pills, same trio and order as the web my-bookings page:
-// a turf booking must not surface under Holiday Packages, and eSIMs are their
-// own section so the three never mix.
+// Top-level product pills, as on the web my-bookings page: a turf booking must
+// not surface under Holiday Packages, and eSIMs and hotels are sections of
+// their own so they never mix.
 const CATEGORIES = [
   { key: 'esim', label: 'eSIMs' },
   { key: 'activities', label: 'Activities' },
   { key: 'packages', label: 'Packages' },
+  { key: 'hotels', label: 'Hotels' },
 ] as const;
 
 type CategoryKey = typeof CATEGORIES[number]['key'];
@@ -424,6 +426,9 @@ export default function MyBookingsScreen() {
   const [packageBookings, setPackageBookings] = useState<PackageBooking[]>([]);
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageLoaded, setPackageLoaded] = useState(false);
+  const [hotelBookings, setHotelBookings] = useState<HotelBooking[]>([]);
+  const [hotelLoading, setHotelLoading] = useState(false);
+  const [hotelLoaded, setHotelLoaded] = useState(false);
 
   // Review modal state
   const [reviewModalVisible, setReviewModalVisible] = useState(false);
@@ -522,6 +527,30 @@ export default function MyBookingsScreen() {
     if (category === 'packages' && !packageLoaded) fetchPackageBookings();
   }, [category, packageLoaded, fetchPackageBookings]);
 
+  // Fetch hotel bookings the first time that pill is opened.
+  const fetchHotelBookings = useCallback(async () => {
+    if (isGuest) return;
+    setHotelLoading(true);
+    try {
+      const res: any = await hotelBookingAPI.myBookings();
+      setHotelBookings(Array.isArray(res?.data) ? res.data : []);
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Failed to load hotel bookings',
+        text2: error?.message || 'Please try again later',
+        visibilityTime: 3000,
+      });
+    } finally {
+      setHotelLoading(false);
+      setHotelLoaded(true);
+    }
+  }, [isGuest]);
+
+  useEffect(() => {
+    if (category === 'hotels' && !hotelLoaded) fetchHotelBookings();
+  }, [category, hotelLoaded, fetchHotelBookings]);
+
   // Deep-link: ?reviewBookingId=xxx auto-opens the review modal.
   // Used by booking detail's "Write Review" button.
   useEffect(() => {
@@ -542,7 +571,8 @@ export default function MyBookingsScreen() {
     // Also refresh whichever secondary list the user is looking at.
     if (category === 'esim' && esimLoaded) fetchEsimOrders();
     if (category === 'packages' && packageLoaded) fetchPackageBookings();
-  }, [fetchBookings, category, esimLoaded, packageLoaded, fetchEsimOrders, fetchPackageBookings]);
+    if (category === 'hotels' && hotelLoaded) fetchHotelBookings();
+  }, [fetchBookings, category, esimLoaded, packageLoaded, hotelLoaded, fetchEsimOrders, fetchPackageBookings, fetchHotelBookings]);
 
   // ===== Cancel Booking =====
 
@@ -657,6 +687,7 @@ export default function MyBookingsScreen() {
   const filteredBookings = filterBookings(bookings, activeTab);
   const filteredEsimOrders = filterEsimOrders(esimOrders, activeTab);
   const filteredPackageBookings = filterPackageBookings(packageBookings, activeTab);
+  const filteredHotelBookings = filterHotelBookings(hotelBookings, activeTab);
 
   // ===== Render Functions =====
 
@@ -705,6 +736,8 @@ export default function MyBookingsScreen() {
             ? filterEsimOrders(esimOrders, tab.key).length
             : category === 'packages'
             ? filterPackageBookings(packageBookings, tab.key).length
+            : category === 'hotels'
+            ? filterHotelBookings(hotelBookings, tab.key).length
             : filterBookings(bookings, tab.key).length;
 
         return (
@@ -1158,6 +1191,13 @@ export default function MyBookingsScreen() {
         actionLabel: 'Browse Packages',
         onAction: () => router.push('/packages' as any),
       },
+      hotels: {
+        icon: 'bed-outline',
+        title: 'No hotel bookings yet',
+        description: 'Hotels you book and pay for show here. A room you asked us for shows up once it is confirmed and paid.',
+        actionLabel: 'Find a hotel',
+        onAction: () => router.push('/hotels' as any),
+      },
     };
     const meta = emptyMeta[category];
     if (!isFiltered) {
@@ -1326,7 +1366,8 @@ export default function MyBookingsScreen() {
       {/* Status Tabs */}
       {((category === 'activities' && !isLoading && bookings.length > 0) ||
         (category === 'esim' && esimLoaded && esimOrders.length > 0) ||
-        (category === 'packages' && packageLoaded && packageBookings.length > 0)) &&
+        (category === 'packages' && packageLoaded && packageBookings.length > 0) ||
+        (category === 'hotels' && hotelLoaded && hotelBookings.length > 0)) &&
         renderStatusTabs()}
 
       {/* Content */}
@@ -1336,6 +1377,29 @@ export default function MyBookingsScreen() {
         renderSkeletonList()
       ) : category === 'packages' && (packageLoading || !packageLoaded) && !isGuest ? (
         renderSkeletonList()
+      ) : category === 'hotels' && (hotelLoading || !hotelLoaded) && !isGuest ? (
+        renderSkeletonList()
+      ) : category === 'hotels' ? (
+        <FlatList
+          data={filteredHotelBookings}
+          keyExtractor={(item) => item.id}
+          renderItem={({ item }) => <HotelBookingCard booking={item} />}
+          contentContainerStyle={[
+            styles.listContent,
+            filteredHotelBookings.length === 0 && styles.listContentEmpty,
+          ]}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={renderEmptyState}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary[500]}
+              colors={[colors.primary[500]]}
+            />
+          }
+          ItemSeparatorComponent={() => <View style={styles.listSeparator} />}
+        />
       ) : category === 'esim' ? (
         <FlatList
           data={filteredEsimOrders}
@@ -1481,6 +1545,7 @@ const styles = StyleSheet.create({
   // Status Tabs
   tabsScrollView: {
     flexGrow: 0,
+    flexShrink: 0, // a long list below used to squeeze the labels
     backgroundColor: colors.background,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,

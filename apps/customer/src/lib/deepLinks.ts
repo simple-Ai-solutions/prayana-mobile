@@ -38,6 +38,7 @@ const TRIP_SCREENS = new Set([
  *   /trip/invite/<token>       → /trip/invite/<token>       (accept invite)
  *   /trip/<token>              → /trip/live/<token>         (follow a live trip)
  *   /packages/in/<place>[/<facet>], /packages/from/<city>, /packages/type/<type>
+ *   /hotels/booking/<id>, /hotels/partner/<id>  (booking emails, shared hotels)
  */
 export function mapWebPath(pathname: string): string | null {
   const parts = pathname.split('/').filter(Boolean);
@@ -52,6 +53,9 @@ export function mapWebPath(pathname: string): string | null {
   if (parts[0] === 'packages') {
     if (parts[1] === 'in' && parts[2] && parts.length <= 4) return `/${parts.join('/')}`;
     if ((parts[1] === 'from' || parts[1] === 'type') && parts[2] && parts.length === 3) return `/${parts.join('/')}`;
+  }
+  if (parts[0] === 'hotels' && (parts[1] === 'booking' || parts[1] === 'partner') && parts[2] && parts.length === 3) {
+    return `/${parts.join('/')}`;
   }
   return null;
 }
