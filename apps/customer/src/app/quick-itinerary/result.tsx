@@ -267,7 +267,20 @@ export default function QuickPlanResult() {
       .filter((names) => names.length);
     if (!perDay.length) return;
     let alive = true;
-    perDay.forEach((names) => fetchPlaceImages(names, destination).then((m) => alive && setPhotos((cur) => ({ ...cur, ...m }))));
+    // A day whose lookup failed (the server was slow) is asked once more:
+    // by then the server has usually finished and cached those places.
+    perDay.forEach((names) =>
+      fetchPlaceImages(names, destination).then(async (m) => {
+        if (!alive) return;
+        setPhotos((cur) => ({ ...cur, ...m }));
+        const left = names.filter((n) => !m[n]);
+        if (!left.length) return;
+        await new Promise((r) => setTimeout(r, 5000));
+        if (!alive) return;
+        const again = await fetchPlaceImages(left, destination);
+        if (alive) setPhotos((cur) => ({ ...cur, ...again }));
+      }),
+    );
     return () => {
       alive = false;
     };
@@ -286,7 +299,18 @@ export default function QuickPlanResult() {
   useEffect(() => {
     if (guest || !destination || !missingCoords.length) return;
     let alive = true;
-    missingCoords.forEach((names) => geocodePlaces(names, destination).then((m) => alive && setCoords((cur) => ({ ...cur, ...m }))));
+    missingCoords.forEach((names) =>
+      geocodePlaces(names, destination).then(async (m) => {
+        if (!alive) return;
+        setCoords((cur) => ({ ...cur, ...m }));
+        const left = names.filter((n) => !m[n]);
+        if (!left.length) return;
+        await new Promise((r) => setTimeout(r, 5000));
+        if (!alive) return;
+        const again = await geocodePlaces(left, destination);
+        if (alive) setCoords((cur) => ({ ...cur, ...again }));
+      }),
+    );
     return () => {
       alive = false;
     };

@@ -389,10 +389,13 @@ export async function fetchPlaceImages(names: string[], location: string): Promi
   await Promise.all(
     batches.map(async (batch) => {
       try {
+        // A place the server hasn't seen before is looked up on Google first,
+        // which for a whole day's stops can pass 20 s (new destinations like
+        // Port Blair timed out and their stops showed no photos at all).
         const res: any = await makeAPICall('/destinations/place-images-batch', {
           method: 'POST',
           body: JSON.stringify({ places: batch.map((n) => ({ placeName: n, location, count: 1 })) }),
-          timeout: 20000,
+          timeout: 45000,
         });
         const got = new Set<string>();
         for (const r of res?.data || []) {
@@ -437,7 +440,7 @@ export async function geocodePlaces(names: string[], city: string, country?: str
         const res: any = await makeAPICall('/destinations/geocode-batch', {
           method: 'POST',
           body: JSON.stringify({ places: chunk.map((name) => ({ name, city, ...(country ? { country } : {}) })) }),
-          timeout: 20000,
+          timeout: 45000,
         });
         chunk.forEach((n, i) => {
           const r = res?.data?.[i];
