@@ -26,8 +26,8 @@ type Tile = {
 };
 
 const TILES: Tile[] = [
-  // Row 1: what people come for. Holidays has its own big card above the
-  // grid, so its tile sits in row 2; Hotels is still "soon", so it is last.
+  // Row 1: what people come for. Holidays sits in row 2; Bus is still
+  // "soon", so it is last.
   { id: 'treks', label: 'Treks', route: '/experiences/trekking', emoji: '🏔️',
     light: ['#E8F7EE', '#CDEFD9'], dark: ['#123222', '#0B2016'] },
   // Things to do opens the "All categories" panel, as the old home card did;
@@ -48,21 +48,26 @@ const TILES: Tile[] = [
   { id: 'holidays', label: 'Holidays', route: '/packages', badge: 'DEALS',
     icon: require('../../../assets/hero-icons/cutout/holiday-packages.png'),
     light: ['#E6F1FD', '#CFE3FB'], dark: ['#12243B', '#0B1828'] },
-  // The hotels page is still a "coming soon" page, so the tile says so.
-  { id: 'hotels', label: 'Hotels', route: '/hotels', emoji: '🏨', badge: 'SOON',
+  // Bus tickets aren't on sale yet, so the tile says so and opens a page that
+  // points to cabs and rentals. (Hotels has its own big card above the grid.)
+  { id: 'bus', label: 'Bus', route: '/bus', emoji: '🚌', badge: 'SOON',
     light: ['#E2F6F5', '#C6EEEA'], dark: ['#0F2E2C', '#0A1F1E'] },
 ];
 
 const COLS = 4;
 const PAD = 16; // page edge to the card
 const INNER = 10; // card edge to the first circle
+const BORDER = 1; // the card's hairline border, on each side
 
 export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => void } = {}) {
   const { themeColors, isDarkMode } = useTheme();
   const { width } = useWindowDimensions();
   // Everything we sell in one white card: a round soft-coloured circle per
   // line with its 3D icon, the name underneath (2026-12-12 home redesign).
-  const cellW = Math.floor((width - PAD * 2 - INNER * 2) / COLS);
+  // Each tile is a quarter of the row ('25%'), so four always fit; cellW only
+  // sizes the circle. (Fixed pixel widths left out the border and wrapped the
+  // fourth tile on 360dp phones.)
+  const cellW = Math.floor((width - PAD * 2 - INNER * 2 - BORDER * 2) / COLS);
   const circle = Math.min(64, Math.round(cellW * 0.74));
   const iconSize = Math.round(circle * 0.78);
   const cardBg = isDarkMode ? '#15191C' : '#FFFFFF';
@@ -77,7 +82,7 @@ export function CategoryGrid({ onOpenCategories }: { onOpenCategories?: () => vo
           key={t.id}
           scaleTo={0.92}
           onPress={() => (t.id === 'things' && onOpenCategories ? onOpenCategories() : router.push(t.route as any))}
-          wrapperStyle={{ width: cellW, alignItems: 'center' }}
+          wrapperStyle={{ width: `${100 / COLS}%`, alignItems: 'center' }}
           accessibilityRole="button"
           accessibilityLabel={t.label}
         >

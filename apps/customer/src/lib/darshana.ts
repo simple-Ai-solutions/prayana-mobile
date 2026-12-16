@@ -6,6 +6,7 @@
 // Keep in step with the web.
 
 import { isSellableDeparture } from './packageTrip';
+import { loose } from './monumentSearch';
 export const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 export type Departure = {
@@ -315,4 +316,72 @@ export function routeOf(p: any): string {
     .filter(Boolean);
   const r = parts.join(' · ');
   return r ? r.charAt(0).toUpperCase() + r.slice(1) : p?.primaryDestination || '';
+}
+
+// ─── Search ──────────────────────────────────────────────────────────────
+// Forgiving about spelling (loose: "kedarnat", "vrindaavan", "kaashi" all
+// match), and a circuit's name finds its yatras even when the title doesn't
+// say it ("jyotirlinga" finds the Ujjain–Omkareshwar trip).
+const yatraHay = (p: any) => loose(`${circuitHay(p)} ${tagText(p)}`);
+
+/** True when every typed word is found in the yatra's title, places or tags. */
+export function yatraMatches(p: any, query: string): boolean {
+  const words = loose(query).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  const hay = yatraHay(p);
+  const compact = hay.replace(/ /g, '');
+  if (words.every((w) => hay.includes(w) || compact.includes(w))) return true;
+  const q = loose(query);
+  return DARSHANA_CIRCUITS.some((c) => loose(c.label).startsWith(q) && c.re.test(circuitHay(p)));
+}
+
+export type DarshanaSuggestion =
+  | { kind: 'circuit'; key: string; label: string; count: number }
+  | { kind: 'place'; label: string; count: number }
+  | { kind: 'yatra'; label: string; pkg: any };
+
+const startsAnyWord = (text: string, q: string) => {
+  const l = loose(text);
+  return l.startsWith(q) || l.replace(/ /g, '').startsWith(q.replace(/ /g, '')) || l.split(' ').some((w) => w.startsWith(q));
+};
+
+/** What to offer under the search box as someone types (2+ letters). */
+export function darshanaSuggestions(pkgs: any[], query: string, limit = 6): DarshanaSuggestion[] {
+  const q = loose(query);
+  if (q.replace(/ /g, '').length < 2) return [];
+  const out: DarshanaSuggestion[] = [];
+  DARSHANA_CIRCUITS.forEach((c) => {
+    if (!startsAnyWord(c.label, q)) return;
+    const count = pkgs.filter((p) => c.re.test(circuitHay(p))).length;
+    if (count) out.push({ kind: 'circuit', key: c.key, label: c.label, count });
+  });
+  // Temples and towns the yatras visit, by how many yatras go there.
+  const places = new Map<string, { label: string; count: number }>();
+  pkgs.forEach((p) => {
+    const names = new Set<string>();
+    [p?.primaryDestination, ...(p?.destinations || []).map((d: any) => d?.name || d?.city)].forEach((n) => {
+      const label = String(n || '').split(',')[0].trim();
+      if (label && startsAnyWord(label, q)) names.add(label);
+    });
+    names.forEach((label) => {
+      const k = loose(label);
+      const cur = places.get(k) || { label, count: 0 };
+      cur.count += 1;
+      places.set(k, cur);
+    });
+  });
+  const circuitNames = new Set(out.map((s) => loose(s.label)));
+  [...places.entries()]
+    .filter(([k]) => !circuitNames.has(k))
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, 3)
+    .forEach(([, v]) => out.push({ kind: 'place', ...v }));
+  // Yatras themselves: a title word starting with it first, then any match.
+  const hits = pkgs.filter((p) => yatraMatches(p, query));
+  const byTitle = (p: any) => (startsAnyWord(shortTitle(p?.title), q) ? 0 : 1);
+  hits
+    .sort((a, b) => byTitle(a) - byTitle(b))
+    .slice(0, Math.max(2, limit - out.length))
+    .forEach((p) => out.push({ kind: 'yatra', label: shortTitle(p?.title), pkg: p }));
+  return out.slice(0, limit);
 }

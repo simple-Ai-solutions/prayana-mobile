@@ -1,5 +1,6 @@
-// /monuments/search?name=&city=&nationality= — live tickets for ONE monument.
-// Opened from a monument's Book button on /monuments. Searches the ONDC
+// /monuments/search?name=&city=&nationality=&day= — live tickets for ONE monument.
+// Opened from a monument's Book button on /monuments, or a stop in a 1-min
+// trip plan (day = that stop's trip day, YYYY-MM-DD, when within reach). Searches the ONDC
 // sellers at once, then shows only that monument (matched like the web's
 // MonumentDetail: lib/ondcCatalog matchingMonuments + ownMonuments) with its
 // visitor type, day, entry slot and ticket counters. Continue hands the
@@ -62,7 +63,7 @@ export default function MonumentTicketScreen() {
   }, [scrollY]);
   const barOpacity = scrollY.interpolate({ inputRange: [150, 210], outputRange: [0, 1], extrapolate: 'clamp' });
 
-  const params = useLocalSearchParams<{ name?: string; city?: string; nationality?: string }>();
+  const params = useLocalSearchParams<{ name?: string; city?: string; nationality?: string; day?: string }>();
   const query = String(params.name || '').trim();
   const [city, setCity] = useState(String(params.city || '').trim());
   const [cityDraft, setCityDraft] = useState(city);
@@ -76,8 +77,13 @@ export default function MonumentTicketScreen() {
   const photo = catalogue ? photos[catalogue.name] : undefined;
 
   // ---- live search --------------------------------------------------------
-  const [searchDay, setSearchDay] = useState(istToday());
-  const [chosenDay, setChosenDay] = useState(istToday());
+  // A day handed in (the trip day of a plan's stop) when it's bookable, else today
+  const startDay = useMemo(() => {
+    const d = String(params.day || '');
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= istToday() && d <= istToday(MAX_DAYS_AHEAD) ? d : istToday();
+  }, [params.day]);
+  const [searchDay, setSearchDay] = useState(startDay);
+  const [chosenDay, setChosenDay] = useState(startDay);
   const [retry, setRetry] = useState(0);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string | null>(null);
@@ -206,6 +212,15 @@ export default function MonumentTicketScreen() {
   const todayKey = istToday();
   const quickDays = useMemo(() => Array.from({ length: 7 }, (_, i) => istToday(i)), [todayKey]);
   const otherDay = quickDays.includes(chosenDay) ? null : chosenDay;
+  // A day handed in from a trip plan can sit past the screen's edge: bring
+  // its chip into view once, when the strip first lays out.
+  const daysRef = useRef<ScrollView>(null);
+  const shownStart = useRef(startDay === istToday());
+  const showChip = (x: number) => {
+    if (shownStart.current) return;
+    shownStart.current = true;
+    daysRef.current?.scrollTo({ x: Math.max(0, x - 16), animated: false });
+  };
   // The monument's weekly closing day (catalogue: only some list one, e.g. the Taj on Fridays)
   const closedOn = useCallback(
     (day: string) => !!catalogue?.closed && catalogue.closed.toLowerCase().includes(weekdayOf(day).toLowerCase()),
@@ -408,7 +423,14 @@ export default function MonumentTicketScreen() {
               {/* Day */}
               <View style={[s.card, { backgroundColor: cardBg }]}>
                 <Text style={[s.cardTitle, { color: themeColors.text }]}>When are you going?</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.days} style={s.daysScroll}>
+                <ScrollView
+                  ref={daysRef}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={s.days}
+                  style={s.daysScroll}
+                  onContentSizeChange={() => { if (otherDay && !shownStart.current) { shownStart.current = true; daysRef.current?.scrollToEnd({ animated: false }); } }}
+                >
                   {quickDays.map((d) => {
                     const on = d === chosenDay;
                     const c = dayChip(d);
@@ -417,6 +439,7 @@ export default function MonumentTicketScreen() {
                       <Pressable
                         key={d}
                         onPress={() => pickDay(d)}
+                        onLayout={on ? (e) => showChip(e.nativeEvent.layout.x) : undefined}
                         accessibilityRole="radio"
                         accessibilityState={{ selected: on }}
                         accessibilityLabel={`${dayLabel(d)}${shut ? ', closed' : ''}`}

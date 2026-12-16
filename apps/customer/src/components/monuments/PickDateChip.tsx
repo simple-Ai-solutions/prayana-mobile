@@ -64,11 +64,14 @@ export function PickDateChip({ value, valueLabel, minimumDay, maximumDay, onPick
         accessibilityLabel={on ? `Visit date ${valueLabel}. Change date` : 'Pick another date'}
         style={[
           s.chip,
-          { borderColor: on ? bk.border : themeColors.border, backgroundColor: on ? bk.tint : 'transparent' },
+          // A picked day looks like the other chosen chips: solid and filled
+          on
+            ? { borderColor: bk.border, backgroundColor: bk.bg, borderStyle: 'solid' as const }
+            : { borderColor: themeColors.border, backgroundColor: 'transparent' },
         ]}
       >
-        <Ionicons name="calendar-outline" size={16} color={on ? bk.ink : themeColors.textSecondary} />
-        <Text style={[s.text, { color: on ? bk.ink : themeColors.textSecondary }]} numberOfLines={2}>
+        <Ionicons name="calendar-outline" size={16} color={on ? bk.fg : themeColors.textSecondary} />
+        <Text style={[s.text, { color: on ? bk.fg : themeColors.textSecondary }]} numberOfLines={2}>
           {on ? valueLabel : 'Pick\ndate'}
         </Text>
       </Pressable>

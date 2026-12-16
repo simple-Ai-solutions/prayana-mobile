@@ -277,7 +277,7 @@ export default function CareersScreen() {
             </Text>
             <Text style={s.ctaSub}>Curious about the team and where we're headed? Read our story first.</Text>
             <Pressable onPress={() => router.push('/about' as never)} style={({ pressed }) => [s.ctaBtn, pressed && { opacity: 0.85 }]}>
-              <Text style={s.ctaBtnText}>About Prayana</Text>
+              <Text style={s.ctaBtnText}>About PrayanaAI</Text>
               <Ionicons name="arrow-forward" size={15} color="#111827" />
             </Pressable>
           </View>

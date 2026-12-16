@@ -1888,6 +1888,8 @@ export default function BookingFlowScreen() {
                       value={lead.age}
                       onChangeText={(v: string) => setLeadField({ age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
                       keyboardType="number-pad"
+                      autoComplete="off"
+                      importantForAutofill="no"
                     />
                   </View>
                 </View>
@@ -1899,6 +1901,8 @@ export default function BookingFlowScreen() {
                     value={lead.age}
                     onChangeText={(v: string) => setLeadField({ age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
                     keyboardType="number-pad"
+                    autoComplete="off"
+                    importantForAutofill="no"
                   />
                 </View>
               ) : null}
@@ -1951,6 +1955,8 @@ export default function BookingFlowScreen() {
                   value={others[i]?.age || ''}
                   onChangeText={(v: string) => setOther(i, { age: v.replace(/[^0-9]/g, '').slice(0, 3) })}
                   keyboardType="number-pad"
+                  autoComplete="off"
+                  importantForAutofill="no"
                 />
               </View>
             </View>

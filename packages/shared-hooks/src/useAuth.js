@@ -118,8 +118,12 @@ export function AuthProvider({ children }) {
         setUser(firebaseUser);
         setIsAuthenticated(true);
 
-        // Sync with backend silently
-        await syncWithBackend(firebaseUser);
+        // Sync with backend silently, without holding the app: the user is
+        // known from the phone's saved sign-in, so the screen shows now and
+        // the profile fills in when the server answers (on a slow network
+        // waiting here kept the launch screen up for seconds).
+        setIsLoading(false);
+        syncWithBackend(firebaseUser).catch(() => {});
       } else {
         // Only clear if not a guest user (guest bypasses Firebase auth)
         if (userRef.current?.uid !== 'guest-user') {
@@ -345,6 +349,9 @@ export function AuthProvider({ children }) {
   const logout = useCallback(async () => {
     setError(null);
     try {
+      // Drop the old user first, so no request made after this point carries
+      // their token (the provider falls back to the user object's own token).
+      userRef.current = null;
       await signOut(auth);
       setUser(null);
       setBackendUser(null);

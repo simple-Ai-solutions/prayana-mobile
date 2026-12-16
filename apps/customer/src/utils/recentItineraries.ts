@@ -18,6 +18,8 @@ export interface RecentItinerary {
   startingPoint?: string;
   transportMode?: string;
   markdownItineraryId?: string;
+  /** The plan's public page (prayanaai.com/itinerary/<slug>) once it has one. */
+  slug?: string;
   createdAt: string; // ISO
 }
 
@@ -29,8 +31,8 @@ function dedupeKey(destination: string, duration: string) {
 
 export async function addRecentItinerary(
   item: Omit<RecentItinerary, 'id' | 'createdAt'>
-): Promise<void> {
-  if (!item.markdown || !item.destination) return;
+): Promise<string | null> {
+  if (!item.markdown || !item.destination) return null;
   try {
     const raw = await AsyncStorage.getItem(KEY);
     const list: RecentItinerary[] = raw ? JSON.parse(raw) : [];
@@ -45,8 +47,22 @@ export async function addRecentItinerary(
     };
     const next = [entry, ...filtered].slice(0, MAX);
     await AsyncStorage.setItem(KEY, JSON.stringify(next));
+    return entry.id;
   } catch {
     // best-effort — never block the UI on history persistence
+    return null;
+  }
+}
+
+/** Adds the plan's public link to a saved entry once the server has made one. */
+export async function setRecentItinerarySlug(id: string, slug: string): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(KEY);
+    const list: RecentItinerary[] = raw ? JSON.parse(raw) : [];
+    const next = list.map((t) => (t.id === id ? { ...t, slug } : t));
+    await AsyncStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // best-effort
   }
 }
 

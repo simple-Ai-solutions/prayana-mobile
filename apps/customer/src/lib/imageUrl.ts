@@ -19,8 +19,12 @@ function baseUrl(): string {
   return b.replace(/\/+$/, '');
 }
 
-export function normalizeImageUrl(url?: string | null): string {
-  if (!url) return '';
+export function normalizeImageUrl(input?: string | null | { url?: string; secure_url?: string; src?: string }): string {
+  // Some records keep a photo as { url } rather than a plain link; calling
+  // string methods on that object crashed whole screens (My Trips).
+  const raw: unknown = input && typeof input === 'object' ? (input as any).url || (input as any).secure_url || (input as any).src : input;
+  if (!raw || typeof raw !== 'string') return '';
+  const url = raw;
   const base = baseUrl();
 
   // Sanitize corrupted patterns, collapse doubled slashes, then repair the

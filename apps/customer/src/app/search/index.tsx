@@ -2,10 +2,9 @@ import React, { useState, useCallback, useRef, useEffect } from 'react';
 import {
   View,
   Text,
-  FlatList,
+  ScrollView,
   StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
+  Pressable,
   TextInput,
   Keyboard,
 } from 'react-native';
@@ -14,25 +13,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  colors,
-  fontSize,
-  fontWeight,
-  spacing,
-  borderRadius,
-  shadow,
-  useTheme,
-} from '@prayana/shared-ui';
+import { fonts, useTheme } from '@prayana/shared-ui';
 import { makeAPICall } from '@prayana/shared-services';
-import { TOP_INDIA } from '../../lib/topIndia';
 import { sizedImageUrl } from '../../lib/imageUrl';
+import { searchBookables, cachedBookables, warmSearch, hasBookables, EMPTY_RESULTS, type BookItem, type BookResults } from '../../lib/bookSearch';
 import { resolveImageUrl } from '@prayana/shared-utils';
 import { goBack } from '../../lib/goBack';
 
 // ============================================================
 // CONFIG (matching web SEARCH_CONFIG)
 // ============================================================
-const DEBOUNCE_MS = 300;
+const DEBOUNCE_MS = 200;
 const MIN_QUERY_LENGTH = 2;
 const MAX_SUGGESTIONS = 8;
 const OSM_CACHE_DURATION = 5 * 60 * 1000; // 5 min
@@ -85,9 +76,14 @@ async function searchOSM(query: string): Promise<Suggestion[]> {
       dedupe: '1',
     });
     const url = `https://nominatim.openstreetmap.org/search?${params}`;
+    // Nominatim sometimes never answers; without a time limit the screen
+    // said "Searching…" for ever ("bungee jumping", 2026-12-13).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 6000);
     const res = await fetch(url, {
       headers: { 'User-Agent': 'PrayanaAI/1.0 (travel planning app)' },
-    });
+      signal: ctrl.signal,
+    }).finally(() => clearTimeout(timer));
     const data = await res.json();
 
     const results: Suggestion[] = data.map((item: any, idx: number) => {
@@ -147,25 +143,29 @@ async function searchDB(query: string): Promise<Suggestion[]> {
 }
 
 // ============================================================
-// SHOWN BEFORE TYPING: popular searches and trending places
+// SHOWN BEFORE TYPING
 // ============================================================
-// What people actually search for on Prayana: things to do, not just places.
-// Each opens the experiences search for that phrase.
-const POPULAR_SEARCHES: { term: string; icon: any }[] = [
-  { term: 'Rishikesh rafting', icon: 'water-outline' },
-  { term: 'Coorg trek', icon: 'footsteps-outline' },
-  { term: 'Bungee jumping', icon: 'flash-outline' },
-  { term: 'Goa water sports', icon: 'boat-outline' },
-  { term: 'Hampi heritage', icon: 'business-outline' },
-  { term: 'Paragliding', icon: 'airplane-outline' },
+// Shortcuts to what we sell, and searches that really find something.
+const SHORTCUTS: { label: string; icon: keyof typeof Ionicons.glyphMap; route: string }[] = [
+  { label: 'Holidays', icon: 'briefcase-outline', route: '/packages' },
+  { label: 'Treks', icon: 'trail-sign-outline', route: '/experiences/trekking' },
+  { label: 'Monuments', icon: 'business-outline', route: '/monuments' },
+  { label: 'eSIM', icon: 'cellular-outline', route: '/esim' },
 ];
+const PEOPLE_SEARCH = ['Kedarnath', 'Bali packages', 'Kodachadri trek', 'Taj Mahal', 'eSIM for Dubai', 'Bungee jumping'];
 
-// Trending places as photo tiles: the top of the web's Top 20 India list.
-const TRENDING = TOP_INDIA.slice(0, 6);
+const ISHA = 'https://prayanaai.com/mascot/isha-wave.png';
 
+/** ₹ with Indian grouping: 125000 → ₹1,25,000. */
+export function rupees(n: number): string {
+  const x = String(Math.round(n));
+  const last3 = x.slice(-3);
+  const rest = x.slice(0, -3);
+  return '₹' + (rest ? rest.replace(/\B(?=(\d{2})+(?!\d))/g, ',') + ',' : '') + last3;
+}
 
 // ============================================================
-// MAIN SEARCH SCREEN
+// MAIN SEARCH SCREEN — black and white (2026-12-13)
 // ============================================================
 export default function SearchScreen() {
   const router = useRouter();
@@ -173,26 +173,86 @@ export default function SearchScreen() {
   const { themeColors, isDarkMode } = useTheme();
   const inputRef = useRef<TextInput>(null);
 
+  // One look: black on white, white on black in dark mode.
+  const ink = isDarkMode ? '#FFFFFF' : '#111111';
+  const onInk = isDarkMode ? '#111111' : '#FFFFFF';
+  const card = isDarkMode ? '#17171A' : '#FFFFFF';
+  const line = isDarkMode ? 'rgba(255,255,255,0.12)' : '#E4E4E7';
+  const soft = isDarkMode ? 'rgba(255,255,255,0.06)' : '#F4F4F5';
+  const muted = themeColors.textSecondary;
+
   const [query, setQuery] = useState(params.q || '');
   const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [searchTime, setSearchTime] = useState<number | null>(null);
+  const [placesLoading, setPlacesLoading] = useState(false);
+  const [book, setBook] = useState<BookResults>(EMPTY_RESULTS);
+  const [bookLoading, setBookLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastOSMTime = useRef(0);
+  const reqId = useRef(0);
 
-  // Load recent searches on mount
   useEffect(() => {
     AsyncStorage.getItem(RECENT_SEARCHES_KEY).then((val) => {
       if (val) try { setRecentSearches(JSON.parse(val)); } catch {}
     });
     const timer = setTimeout(() => inputRef.current?.focus(), 150);
+    warmSearch();
     return () => clearTimeout(timer);
   }, []);
 
-  // If opened with query param
+  // ============================================================
+  // SEARCH: what we sell + places, side by side; each shows as it arrives
+  // ============================================================
+  const performSearch = useCallback(async (searchQuery: string) => {
+    const trimmed = searchQuery.trim();
+    const id = ++reqId.current;
+    if (trimmed.length < MIN_QUERY_LENGTH) {
+      setSuggestions([]);
+      setBook(EMPTY_RESULTS);
+      setHasSearched(false);
+      setPlacesLoading(false);
+      setBookLoading(false);
+      return;
+    }
+    setHasSearched(true);
+
+    // Seen in the last few minutes: show it now, nothing to wait for.
+    const known = cachedBookables(trimmed);
+    setBook(known || EMPTY_RESULTS);
+    setBookLoading(!known);
+    if (!known) {
+      searchBookables(trimmed, (partial) => { if (id === reqId.current) setBook(partial); })
+        .catch(() => {})
+        .finally(() => { if (id === reqId.current) setBookLoading(false); });
+    }
+
+    // Places: each source shows when it answers (the map is often first).
+    setSuggestions([]);
+    setPlacesLoading(true);
+    const osmList: Suggestion[] = [];
+    const dbList: Suggestion[] = [];
+    const showPlaces = () => {
+      if (id !== reqId.current) return;
+      const seen = new Set<string>();
+      const merged: Suggestion[] = [];
+      for (const s of [...osmList.slice(0, 2), ...dbList.slice(0, 4)]) {
+        const key = s.shortName.toLowerCase();
+        if (!seen.has(key)) { seen.add(key); merged.push(s); }
+      }
+      setSuggestions(merged);
+    };
+    const shouldCallOSM = Date.now() - lastOSMTime.current >= 1000; // Nominatim: 1 request a second
+    const osmJob = (shouldCallOSM
+      ? searchOSM(trimmed).then((r) => { lastOSMTime.current = Date.now(); return r; })
+      : Promise.resolve(getCached(osmCache, trimmed.toLowerCase(), OSM_CACHE_DURATION) || [])
+    ).then((r: Suggestion[]) => { osmList.push(...r); showPlaces(); }).catch(() => {});
+    const dbJob = searchDB(trimmed).then((r) => { dbList.push(...r); showPlaces(); }).catch(() => {});
+    await Promise.allSettled([osmJob, dbJob]);
+    if (id === reqId.current) setPlacesLoading(false);
+  }, []);
+
   useEffect(() => {
     if (params.q) {
       setQuery(params.q);
@@ -200,83 +260,13 @@ export default function SearchScreen() {
     }
   }, [params.q]);
 
-  // ============================================================
-  // HYBRID SEARCH: OSM (cities/regions) + DB (places) in parallel
-  // Matches web's Google Maps + DB autocomplete approach
-  // ============================================================
-  const performSearch = useCallback(async (searchQuery: string) => {
-    const trimmed = searchQuery.trim();
-    if (trimmed.length < MIN_QUERY_LENGTH) {
-      setSuggestions([]);
-      setHasSearched(false);
-      setSearchTime(null);
-      return;
-    }
-
-    setLoading(true);
-    setHasSearched(true);
-    const start = Date.now();
-
-    try {
-      // Enforce OSM 1s rate limit (matching web's Nominatim policy)
-      const now = Date.now();
-      const timeSinceLastOSM = now - lastOSMTime.current;
-      const shouldCallOSM = timeSinceLastOSM >= 1000;
-
-      // Run both searches in parallel
-      const [osmResults, dbResults] = await Promise.allSettled([
-        shouldCallOSM ? searchOSM(trimmed).then(r => { lastOSMTime.current = Date.now(); return r; }) : Promise.resolve(getCached(osmCache, trimmed.toLowerCase(), OSM_CACHE_DURATION) || []),
-        searchDB(trimmed),
-      ]);
-
-      const osm = osmResults.status === 'fulfilled' ? osmResults.value : [];
-      const db = dbResults.status === 'fulfilled' ? dbResults.value : [];
-
-      // Merge: OSM destinations first, then DB places — deduplicated
-      const seen = new Set<string>();
-      const merged: Suggestion[] = [];
-
-      // OSM city/region results first (these are the fast "destination" suggestions)
-      for (const s of osm) {
-        const key = s.shortName.toLowerCase();
-        if (!seen.has(key)) {
-          seen.add(key);
-          merged.push(s);
-        }
-      }
-
-      // DB place results after
-      for (const s of db) {
-        const key = s.shortName.toLowerCase();
-        if (!seen.has(key) && merged.length < MAX_SUGGESTIONS * 2) {
-          seen.add(key);
-          merged.push(s);
-        }
-      }
-
-      setSuggestions(merged);
-      setSearchTime(Date.now() - start);
-    } catch (err: any) {
-      console.warn('[Search] Search failed:', err.message);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  // ============================================================
-  // DEBOUNCED INPUT (300ms, matching web)
-  // ============================================================
   const handleQueryChange = useCallback((text: string) => {
     setQuery(text);
     if (debounceRef.current) clearTimeout(debounceRef.current);
-
     if (text.trim().length < MIN_QUERY_LENGTH) {
-      setSuggestions([]);
-      setHasSearched(false);
-      setSearchTime(null);
+      performSearch('');
       return;
     }
-
     debounceRef.current = setTimeout(() => performSearch(text), DEBOUNCE_MS);
   }, [performSearch]);
 
@@ -284,92 +274,62 @@ export default function SearchScreen() {
   // NAVIGATION
   // ============================================================
   const saveRecent = useCallback(async (term: string) => {
-    const updated = [term, ...recentSearches.filter(s => s.toLowerCase() !== term.toLowerCase())].slice(0, 10);
-    setRecentSearches(updated);
-    AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
-  }, [recentSearches]);
+    const t = term.trim();
+    if (!t) return;
+    setRecentSearches((prev) => {
+      const updated = [t, ...prev.filter((s) => s.toLowerCase() !== t.toLowerCase())].slice(0, 10);
+      AsyncStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(updated));
+      return updated;
+    });
+  }, []);
 
   const isNavigatingRef = useRef(false);
-
-  // Helper: dismiss search screen, then navigate to destination
-  const navigateFromSearch = useCallback((href: any) => {
-    // Pop search screen first, then push destination from the root stack
-    // Using setTimeout to ensure the search screen is fully removed before pushing
-    goBack();
-    setTimeout(() => {
-      if (typeof href === 'string') {
-        router.push(href as any);
-      } else {
-        router.push(href);
-      }
-    }, 50);
-  }, [router]);
-
-  const handleSuggestionPress = useCallback((s: Suggestion) => {
+  const go = useCallback((href: any) => {
     if (isNavigatingRef.current) return;
     isNavigatingRef.current = true;
     setTimeout(() => { isNavigatingRef.current = false; }, 1500);
-
     Keyboard.dismiss();
-    const name = s.shortName || s.text;
-    saveRecent(name);
+    if (query.trim()) saveRecent(query);
+    router.push(href);
+  }, [router, query, saveRecent]);
 
+  const handlePlacePress = useCallback((s: Suggestion) => {
+    const name = s.shortName || s.text;
     if (s.source === 'osm') {
-      // OSM result = city/region/country → AI search results page (list of places)
-      navigateFromSearch(`/destination/${encodeURIComponent(name)}`);
+      go(`/destination/${encodeURIComponent(name)}`);
     } else {
-      // DB result = specific place/attraction → place detail page
       const locationPart = s.subtitle?.split(',')[0]?.trim() || name;
-      const preview = JSON.stringify({
-        name: name,
-        rating: s.rating || null,
-        image: s.image || '',
-      });
-      navigateFromSearch({
-        pathname: '/destination/[location]/[place]',
-        params: { location: locationPart, place: name, preview },
-      });
+      const preview = JSON.stringify({ name, rating: s.rating || null, image: s.image || '' });
+      go({ pathname: '/destination/[location]/[place]', params: { location: locationPart, place: name, preview } });
     }
-  }, [router, saveRecent, navigateFromSearch]);
+  }, [go]);
+
+  const askIsha = useCallback((text: string) => {
+    go({ pathname: '/chat', params: { initialMessage: text, context: 'home' } });
+  }, [go]);
+
+  // Search here, in place: chips and recent searches fill the box.
+  const searchFor = useCallback((term: string) => {
+    setQuery(term);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    saveRecent(term);
+    performSearch(term);
+  }, [performSearch, saveRecent]);
 
   const handleSubmit = useCallback(() => {
-    if (isNavigatingRef.current) return;
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    const trimmed = query.trim();
-    if (trimmed) {
-      isNavigatingRef.current = true;
-      setTimeout(() => { isNavigatingRef.current = false; }, 1500);
-      Keyboard.dismiss();
-      saveRecent(trimmed);
-      navigateFromSearch(`/destination/${encodeURIComponent(trimmed)}`);
-    }
-  }, [query, router, saveRecent, navigateFromSearch]);
-
-  // A phrase like "Coorg trek" is about things to do, so it opens the
-  // experiences search rather than a destination page.
-  const handleExperienceSearch = useCallback((term: string) => {
-    if (isNavigatingRef.current) return;
-    isNavigatingRef.current = true;
-    setTimeout(() => { isNavigatingRef.current = false; }, 1500);
-    saveRecent(term);
-    navigateFromSearch(`/global-experiences?q=${encodeURIComponent(term)}`);
-  }, [saveRecent, navigateFromSearch]);
-
-  const handleQuickSearch = useCallback((term: string) => {
-    if (isNavigatingRef.current) return;
-    isNavigatingRef.current = true;
-    setTimeout(() => { isNavigatingRef.current = false; }, 1500);
-    saveRecent(term);
-    navigateFromSearch(`/destination/${encodeURIComponent(term)}`);
-  }, [router, saveRecent, navigateFromSearch]);
+    const t = query.trim();
+    if (!t) return;
+    Keyboard.dismiss();
+    saveRecent(t);
+    performSearch(t);
+  }, [query, saveRecent, performSearch]);
 
   const handleClear = useCallback(() => {
     setQuery('');
-    setSuggestions([]);
-    setHasSearched(false);
-    setSearchTime(null);
+    performSearch('');
     inputRef.current?.focus();
-  }, []);
+  }, [performSearch]);
 
   const clearRecentSearches = useCallback(async () => {
     setRecentSearches([]);
@@ -377,281 +337,283 @@ export default function SearchScreen() {
   }, []);
 
   // ============================================================
-  // RENDER SUGGESTION ITEM
+  // PIECES
   // ============================================================
-  const renderSuggestion = useCallback(({ item }: { item: Suggestion }) => {
-    const isOSM = item.source === 'osm';
-    return (
-      <TouchableOpacity
-        style={[styles.suggestionRow, { borderBottomColor: themeColors.border }]}
-        onPress={() => handleSuggestionPress(item)}
-        activeOpacity={0.7}
-      >
-        {/* Icon / Image */}
-        {item.image ? (
-          <Image source={{ uri: item.image }} style={styles.suggestionImage} contentFit="cover" transition={150} cachePolicy="memory-disk" />
-        ) : (
-          <View style={[styles.suggestionIcon, { backgroundColor: isOSM ? '#DBEAFE' : colors.primary[50] }]}>
-            <Ionicons
-              name={isOSM ? 'location' : 'compass'}
-              size={20}
-              color={isOSM ? '#3B82F6' : colors.primary[500]}
-            />
+  const Section = ({ title, children }: { title: string; children: React.ReactNode }) => (
+    <View style={styles.section}>
+      <Text style={[styles.sectionTitle, { color: muted }]}>{title}</Text>
+      {children}
+    </View>
+  );
+
+  const ItemRow = ({ item, icon }: { item: BookItem; icon: keyof typeof Ionicons.glyphMap }) => (
+    <Pressable
+      onPress={() => go(item.href)}
+      accessibilityRole="button"
+      accessibilityLabel={`${item.title}${item.price ? `, from ${rupees(item.price)}` : ''}`}
+      style={({ pressed }) => [styles.itemRow, { backgroundColor: card, borderColor: line }, pressed && { opacity: 0.8 }]}
+    >
+      {item.image ? (
+        <Image source={{ uri: sizedImageUrl(item.image, 160) }} style={styles.itemImg} contentFit="cover" transition={150} cachePolicy="memory-disk" />
+      ) : (
+        <View style={[styles.itemImg, styles.iconBox, { backgroundColor: soft }]}>
+          <Ionicons name={icon} size={22} color={ink} />
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.itemTitle, { color: themeColors.text }]} numberOfLines={2}>{item.title}</Text>
+        {item.sub ? <Text style={[styles.itemSub, { color: muted }]} numberOfLines={1}>{item.sub}</Text> : null}
+        {item.price ? <Text style={[styles.itemPrice, { color: ink }]}>from {rupees(item.price)}</Text> : null}
+      </View>
+    </Pressable>
+  );
+
+  const SeeAll = ({ label, href }: { label: string; href: string }) => (
+    <Pressable
+      onPress={() => go(href)}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.seeAll, { backgroundColor: ink }, pressed && { opacity: 0.85 }]}
+    >
+      <Text style={[styles.seeAllText, { color: onInk }]}>{label}</Text>
+      <Ionicons name="arrow-forward" size={16} color={onInk} />
+    </Pressable>
+  );
+
+  const IshaCard = ({ title, onPress }: { title: string; onPress: () => void }) => (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      style={({ pressed }) => [styles.isha, { backgroundColor: ink }, pressed && { opacity: 0.9 }]}
+    >
+      <Image source={{ uri: ISHA }} style={styles.ishaImg} contentFit="contain" cachePolicy="memory-disk" />
+      <View style={{ flex: 1 }}>
+        <Text style={[styles.ishaTitle, { color: onInk }]} numberOfLines={2}>{title}</Text>
+        <Text style={[styles.ishaSub, { color: onInk, opacity: 0.75 }]}>She can plan it and find what fits</Text>
+      </View>
+      <Ionicons name="arrow-forward" size={18} color={onInk} />
+    </Pressable>
+  );
+
+  const Chip = ({ label, icon, onPress }: { label: string; icon?: keyof typeof Ionicons.glyphMap; onPress: () => void }) => (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      style={({ pressed }) => [styles.chip, { backgroundColor: card, borderColor: line }, pressed && { opacity: 0.7 }]}
+    >
+      {icon ? <Ionicons name={icon} size={14} color={muted} /> : null}
+      <Text style={[styles.chipText, { color: themeColors.text }]} numberOfLines={1}>{label}</Text>
+    </Pressable>
+  );
+
+  // ============================================================
+  // RESULTS
+  // ============================================================
+  const q = query.trim();
+  const stillLoading = bookLoading || placesLoading;
+  const anyBook = hasBookables(book);
+  const nothing = !stillLoading && !anyBook && suggestions.length === 0;
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+  const esimCard = book.esim ? (
+
+        <Section title="ON PRAYANA · ESIM">
+          <View style={[styles.esimCard, { backgroundColor: card, borderColor: line }]}>
+            <View style={styles.esimHead}>
+              <View style={[styles.iconBoxSm, { backgroundColor: soft }]}><Ionicons name="cellular-outline" size={20} color={ink} /></View>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.itemTitle, { color: themeColors.text }]}>{book.esim.name} eSIM</Text>
+                <Text style={[styles.itemSub, { color: muted }]}>Works on arrival · no physical SIM</Text>
+              </View>
+            </View>
+            <View style={styles.planRow}>
+              {book.esim.plans.map((pl) => (
+                <Pressable
+                  key={pl.key}
+                  onPress={() => go(pl.href)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${pl.data}${pl.days ? `, ${pl.days} days` : ''}, ${rupees(pl.price)}`}
+                  style={({ pressed }) => [styles.plan, { borderColor: line }, pressed && { opacity: 0.7 }]}
+                >
+                  <Text style={[styles.planData, { color: themeColors.text }]}>{pl.data}</Text>
+                  {pl.days ? <Text style={[styles.itemSub, { color: muted }]}>{pl.days} days</Text> : null}
+                  <Text style={[styles.planPrice, { color: ink }]}>{rupees(pl.price)}</Text>
+                </Pressable>
+              ))}
+            </View>
+            <SeeAll label={`See all ${plural(book.esim.total, 'plan', 'plans')}`} href={book.esim.href} />
           </View>
-        )}
+        </Section>
+  ) : null;
 
-        {/* Text */}
-        <View style={styles.suggestionContent}>
-          <Text style={[styles.suggestionName, { color: themeColors.text }]} numberOfLines={1}>
-            {item.shortName}
-          </Text>
-          {item.subtitle ? (
-            <Text style={[styles.suggestionSubtitle, { color: themeColors.textSecondary }]} numberOfLines={1}>
-              {item.subtitle}
-            </Text>
-          ) : null}
-        </View>
-
-        {/* Source badge + Rating */}
-        <View style={styles.suggestionRight}>
-          {isOSM && (
-            <View style={styles.sourceBadge}>
-              <Ionicons name="navigate-outline" size={10} color="#3B82F6" />
-              <Text style={styles.sourceBadgeText}>City</Text>
+  const results = (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      {bookLoading && !anyBook ? (
+        <View style={styles.section} accessibilityLabel="Searching">
+          <View style={[styles.skelLine, { backgroundColor: soft, width: 150 }]} />
+          {[0, 1, 2].map((i) => (
+            <View key={i} style={[styles.itemRow, { backgroundColor: card, borderColor: line }]}>
+              <View style={[styles.itemImg, { backgroundColor: soft }]} />
+              <View style={{ flex: 1, gap: 8 }}>
+                <View style={[styles.skelLine, { backgroundColor: soft, width: '85%' }]} />
+                <View style={[styles.skelLine, { backgroundColor: soft, width: '40%' }]} />
+              </View>
             </View>
-          )}
-          {!isOSM && item.rating ? (
-            <View style={styles.ratingBadge}>
-              <Ionicons name="star" size={10} color="#FBBF24" />
-              <Text style={styles.ratingText}>{Number(item.rating).toFixed(1)}</Text>
-            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {book.esimAsked ? esimCard : null}
+
+      {book.packages.items.length ? (
+        <Section title="ON PRAYANA · HOLIDAY PACKAGES">
+          {book.packages.items.map((it) => <ItemRow key={it.id} item={it} icon="briefcase-outline" />)}
+          {book.packages.total > book.packages.items.length ? (
+            <SeeAll label={`See all ${book.packages.total} packages`} href={book.packages.seeAll} />
           ) : null}
+        </Section>
+      ) : null}
+
+      {book.activities.items.length ? (
+        <Section title="ON PRAYANA · TREKS & THINGS TO DO">
+          {book.activities.items.map((it) => <ItemRow key={it.id} item={it} icon="trail-sign-outline" />)}
+          {book.activities.total > book.activities.items.length ? (
+            <SeeAll label={`See all ${book.activities.total} things to do`} href={book.activities.seeAll} />
+          ) : null}
+        </Section>
+      ) : null}
+
+      {book.monuments.length ? (
+        <Section title="ON PRAYANA · MONUMENT TICKETS">
+          {book.monuments.map((it) => <ItemRow key={it.id} item={it} icon="business-outline" />)}
+        </Section>
+      ) : null}
+
+      {!book.esimAsked ? esimCard : null}
+
+      {suggestions.length ? (
+        <Section title="PLACES">
+          {suggestions.map((s) => (
+            <Pressable
+              key={s.id}
+              onPress={() => handlePlacePress(s)}
+              accessibilityRole="button"
+              accessibilityLabel={s.shortName}
+              style={({ pressed }) => [styles.placeRow, pressed && { opacity: 0.6 }]}
+            >
+              {s.image ? (
+                <Image source={{ uri: s.image }} style={styles.placeImg} contentFit="cover" transition={150} cachePolicy="memory-disk" />
+              ) : (
+                <View style={[styles.placeImg, styles.iconBox, { backgroundColor: soft }]}>
+                  <Ionicons name="location-outline" size={18} color={ink} />
+                </View>
+              )}
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.placeName, { color: themeColors.text }]} numberOfLines={1}>{s.shortName}</Text>
+                {s.subtitle ? <Text style={[styles.itemSub, { color: muted }]} numberOfLines={1}>{s.subtitle}</Text> : null}
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={muted} />
+            </Pressable>
+          ))}
+        </Section>
+      ) : null}
+
+      {nothing ? (
+        <View style={styles.empty}>
+          <View style={[styles.emptyIcon, { backgroundColor: soft }]}><Ionicons name="search-outline" size={28} color={ink} /></View>
+          <Text style={[styles.emptyTitle, { color: themeColors.text }]}>Nothing to book for this yet</Text>
+          <Text style={[styles.emptySub, { color: muted }]}>Isha can still help you plan it.</Text>
         </View>
+      ) : null}
 
-        <Ionicons name="chevron-forward" size={16} color={colors.gray[400]} />
-      </TouchableOpacity>
-    );
-  }, [themeColors, handleSuggestionPress]);
+      {q && !stillLoading ? <IshaCard title={`Ask Isha about “${q}”`} onPress={() => askIsha(q)} /> : null}
+
+      {nothing ? (
+        <Section title="OR TRY">
+          <View style={styles.chipWrap}>
+            {SHORTCUTS.map((s) => <Chip key={s.label} label={s.label} icon={s.icon} onPress={() => go(s.route)} />)}
+          </View>
+        </Section>
+      ) : null}
+    </ScrollView>
+  );
 
   // ============================================================
-  // GROUP SUGGESTIONS BY TYPE
+  // BEFORE TYPING
   // ============================================================
-  const listData = React.useMemo(() => {
-    if (!hasSearched || loading) return [];
-    const items: any[] = [];
-
-    const osmSuggestions = suggestions.filter(s => s.source === 'osm');
-    const dbSuggestions = suggestions.filter(s => s.source === 'database');
-
-    if (osmSuggestions.length > 0) {
-      items.push({ type: 'header', title: 'Destinations', key: 'h-dest' });
-      osmSuggestions.forEach((s) => items.push({ type: 'suggestion', data: s, key: s.id }));
-    }
-
-    if (dbSuggestions.length > 0) {
-      items.push({ type: 'header', title: 'Places & Attractions', key: 'h-places' });
-      dbSuggestions.forEach((s) => items.push({ type: 'suggestion', data: s, key: s.id }));
-    }
-
-    if (osmSuggestions.length === 0 && dbSuggestions.length === 0) {
-      items.push({ type: 'empty', key: 'empty' });
-    }
-
-    return items;
-  }, [hasSearched, loading, suggestions]);
-
-  const renderItem = useCallback(({ item }: { item: any }) => {
-    if (item.type === 'header') {
-      return (
-        <View style={[styles.sectionHeader, { backgroundColor: isDarkMode ? '#111' : '#F9FAFB' }]}>
-          <Text style={[styles.sectionHeaderText, { color: themeColors.textSecondary }]}>{item.title}</Text>
+  const start = (
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} showsVerticalScrollIndicator={false}>
+      {recentSearches.length > 0 ? (
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <Text style={[styles.sectionTitle, { color: muted }]}>RECENT</Text>
+            <Pressable onPress={clearRecentSearches} hitSlop={10} accessibilityRole="button">
+              <Text style={[styles.clear, { color: ink }]}>Clear</Text>
+            </Pressable>
+          </View>
+          <View style={styles.chipWrap}>
+            {recentSearches.slice(0, 6).map((t) => <Chip key={t} label={t} icon="time-outline" onPress={() => searchFor(t)} />)}
+          </View>
         </View>
-      );
-    }
-    if (item.type === 'suggestion') {
-      return renderSuggestion({ item: item.data });
-    }
-    if (item.type === 'empty') {
-      return (
-        <View style={styles.emptyState}>
-          <Ionicons name="search-outline" size={40} color={colors.gray[300]} />
-          <Text style={[styles.emptyTitle, { color: themeColors.text }]}>No results found</Text>
-          <Text style={[styles.emptySubtitle, { color: themeColors.textSecondary }]}>
-            Try a different search or explore popular destinations
-          </Text>
-          <TouchableOpacity style={styles.searchAIBtn} onPress={handleSubmit} activeOpacity={0.85}>
-            <Ionicons name="sparkles" size={16} color="#ffffff" />
-            <Text style={styles.searchAIBtnText}>Search "{query.trim()}" with AI</Text>
-          </TouchableOpacity>
-        </View>
-      );
-    }
-    return null;
-  }, [themeColors, isDarkMode, renderSuggestion, handleSubmit, query]);
+      ) : null}
 
-  // ============================================================
-  // RENDER
-  // ============================================================
+      <Section title="BOOK ON PRAYANA">
+        <View style={styles.grid}>
+          {SHORTCUTS.map((s) => (
+            <Pressable
+              key={s.label}
+              onPress={() => go(s.route)}
+              accessibilityRole="button"
+              accessibilityLabel={s.label}
+              style={({ pressed }) => [styles.shortcut, { backgroundColor: card, borderColor: line }, pressed && { opacity: 0.8 }]}
+            >
+              <View style={[styles.iconBoxSm, { backgroundColor: soft }]}><Ionicons name={s.icon} size={20} color={ink} /></View>
+              <Text style={[styles.shortcutText, { color: themeColors.text }]}>{s.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </Section>
+
+      <Section title="PEOPLE SEARCH FOR">
+        <View style={styles.chipWrap}>
+          {PEOPLE_SEARCH.map((t) => <Chip key={t} label={t} onPress={() => searchFor(t)} />)}
+        </View>
+      </Section>
+
+      <IshaCard title="Not sure what to search? Ask Isha" onPress={() => askIsha('')} />
+    </ScrollView>
+  );
+
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]} edges={['top']}>
-      {/* Search Header */}
-      <View style={[styles.header, { borderBottomColor: themeColors.border }]}>
-        <View style={[styles.searchBarContainer, {
-          backgroundColor: isDarkMode ? '#1F2937' : '#ffffff',
-          borderColor: isDarkMode ? '#374151' : '#D1D5DB',
-        }]}>
-          <Ionicons name="search-outline" size={18} color={themeColors.textTertiary} />
+      <View style={[styles.header, { borderBottomColor: line, backgroundColor: card }]}>
+        <View style={[styles.searchBar, { backgroundColor: card, borderColor: ink }]}>
+          <Ionicons name="search-outline" size={18} color={muted} />
           <TextInput
             ref={inputRef}
             style={[styles.searchInput, { color: themeColors.text }]}
             value={query}
             onChangeText={handleQueryChange}
             onSubmitEditing={handleSubmit}
-            placeholder="Search any place in the world..."
-            placeholderTextColor={themeColors.textTertiary}
+            placeholder="Packages, treks, places, eSIM…"
+            placeholderTextColor={muted}
             returnKeyType="search"
             autoCorrect={false}
             autoCapitalize="none"
+            selectionColor={ink}
+            accessibilityLabel="Search"
           />
           {query.length > 0 && (
-            <TouchableOpacity onPress={handleClear} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-              <Ionicons name="close-circle" size={18} color={themeColors.textTertiary} />
-            </TouchableOpacity>
+            <Pressable onPress={handleClear} hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search">
+              <Ionicons name="close-circle" size={18} color={muted} />
+            </Pressable>
           )}
         </View>
-        <TouchableOpacity onPress={() => { Keyboard.dismiss(); goBack(); }} style={styles.cancelBtn}>
-          <Text style={[styles.cancelText, { color: colors.primary[500] }]}>Cancel</Text>
-        </TouchableOpacity>
+        <Pressable onPress={() => { Keyboard.dismiss(); goBack(); }} hitSlop={8} style={styles.cancelBtn} accessibilityRole="button">
+          <Text style={[styles.cancelText, { color: ink }]}>Cancel</Text>
+        </Pressable>
       </View>
-
-      {/* Search Stats */}
-      {searchTime !== null && hasSearched && !loading && (
-        <View style={[styles.statsRow, { backgroundColor: isDarkMode ? '#111' : '#F9FAFB' }]}>
-          <Text style={[styles.statsText, { color: themeColors.textTertiary }]}>
-            {suggestions.length} results in {searchTime}ms
-          </Text>
-          {suggestions.some(s => s.source === 'osm') && (
-            <View style={styles.providerBadge}>
-              <Text style={styles.providerText}>OpenStreetMap</Text>
-            </View>
-          )}
-        </View>
-      )}
-
-      {/* Loading */}
-      {loading && (
-        <View style={styles.loadingRow}>
-          <ActivityIndicator size="small" color={colors.primary[500]} />
-          <Text style={[styles.loadingText, { color: themeColors.textSecondary }]}>Searching...</Text>
-        </View>
-      )}
-
-      {/* Search Results */}
-      {hasSearched && !loading && (
-        <FlatList
-          data={listData}
-          renderItem={renderItem}
-          keyExtractor={(item) => item.key}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.resultsList}
-          ListFooterComponent={
-            query.trim() && suggestions.length > 0 ? (
-              <TouchableOpacity
-                style={[styles.searchAllRow, { backgroundColor: isDarkMode ? 'rgba(46,196,182,0.1)' : colors.primary[50] }]}
-                onPress={handleSubmit}
-                activeOpacity={0.8}
-              >
-                <Ionicons name="sparkles" size={16} color={colors.primary[500]} />
-                <Text style={styles.searchAllText}>
-                  Explore all places in "{query.trim()}" with AI
-                </Text>
-                <Ionicons name="arrow-forward" size={16} color={colors.primary[500]} />
-              </TouchableOpacity>
-            ) : null
-          }
-        />
-      )}
-
-      {/* Default State: Recent + Popular */}
-      {!hasSearched && !loading && (
-        <FlatList
-          data={[]}
-          renderItem={() => null}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-          ListHeaderComponent={
-            <View style={styles.defaultContainer}>
-              {/* Recent searches: chips you can tap again. */}
-              {recentSearches.length > 0 && (
-                <View style={styles.defaultSection}>
-                  <View style={styles.defaultSectionHeader}>
-                    <Text style={[styles.defaultSectionTitle, { color: themeColors.text }]}>Recent</Text>
-                    <TouchableOpacity onPress={clearRecentSearches} hitSlop={10}>
-                      <Text style={styles.clearBtn}>Clear</Text>
-                    </TouchableOpacity>
-                  </View>
-                  <View style={styles.chipWrap}>
-                    {recentSearches.slice(0, 8).map((term) => (
-                      <TouchableOpacity
-                        key={term}
-                        style={[styles.chip, { backgroundColor: isDarkMode ? '#1F2937' : '#F3F4F6' }]}
-                        onPress={() => handleQuickSearch(term)}
-                        activeOpacity={0.7}
-                      >
-                        <Ionicons name="time-outline" size={14} color={themeColors.textTertiary} />
-                        <Text style={[styles.chipText, { color: themeColors.text }]} numberOfLines={1}>{term}</Text>
-                      </TouchableOpacity>
-                    ))}
-                  </View>
-                </View>
-              )}
-
-              {/* Popular searches: things to do. */}
-              <View style={styles.defaultSection}>
-                <Text style={[styles.defaultSectionTitle, { color: themeColors.text }]}>Popular searches</Text>
-                <View style={styles.chipWrap}>
-                  {POPULAR_SEARCHES.map((p) => (
-                    <TouchableOpacity
-                      key={p.term}
-                      style={[styles.chip, styles.chipOutline, {
-                        backgroundColor: isDarkMode ? '#111827' : '#FFFFFF',
-                        borderColor: isDarkMode ? '#374151' : '#E5E7EB',
-                      }]}
-                      onPress={() => handleExperienceSearch(p.term)}
-                      activeOpacity={0.7}
-                    >
-                      <Ionicons name={p.icon} size={14} color={colors.primary[500]} />
-                      <Text style={[styles.chipText, { color: themeColors.text }]}>{p.term}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-
-              {/* Trending places: photo tiles. */}
-              <View style={styles.defaultSection}>
-                <Text style={[styles.defaultSectionTitle, { color: themeColors.text }]}>Trending places</Text>
-                <View style={styles.trendGrid}>
-                  {TRENDING.map((p, i) => (
-                    <TouchableOpacity
-                      key={p.id}
-                      style={styles.trendTile}
-                      onPress={() => handleQuickSearch(p.name)}
-                      activeOpacity={0.85}
-                      accessibilityLabel={p.name}
-                    >
-                      <Image source={{ uri: sizedImageUrl(p.image, 180) }} style={StyleSheet.absoluteFill} contentFit="cover" transition={200} cachePolicy="memory-disk" />
-                      <View style={styles.trendShade} />
-                      <Text style={styles.trendRank}>#{i + 1}</Text>
-                      <Text style={styles.trendName} numberOfLines={1}>{p.name}</Text>
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              </View>
-            </View>
-          }
-        />
-      )}
+      {hasSearched ? results : start}
     </SafeAreaView>
   );
 }
@@ -660,202 +622,58 @@ export default function SearchScreen() {
 // STYLES
 // ============================================================
 const styles = StyleSheet.create({
-  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4 },
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8, maxWidth: '100%' },
-  chipOutline: { borderWidth: 1 },
-  chipText: { fontSize: 13.5, fontWeight: '600', flexShrink: 1 },
-  trendGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, marginTop: 4 },
-  trendTile: { width: '31.5%', aspectRatio: 0.85, borderRadius: 16, overflow: 'hidden', justifyContent: 'flex-end', backgroundColor: '#1F2937' },
-  trendShade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.28)' },
-  trendRank: { position: 'absolute', top: 8, left: 8, color: '#fff', fontSize: 11, fontWeight: '800', backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 8, paddingHorizontal: 6, paddingVertical: 2, overflow: 'hidden' },
-  trendName: { color: '#fff', fontSize: 14, fontWeight: '800', padding: 10 },
   container: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  searchBar: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, height: 46, borderRadius: 23, borderWidth: 1.5, paddingHorizontal: 14 },
+  searchInput: { flex: 1, fontSize: 15, paddingVertical: 0, fontFamily: fonts.medium },
+  cancelBtn: { paddingVertical: 8 },
+  cancelText: { fontSize: 15, fontFamily: fonts.bold },
 
-  // Header
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  searchBarContainer: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 42,
-    gap: 8,
-    borderWidth: 1,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    paddingVertical: 0,
-  },
-  cancelBtn: { paddingVertical: 8, paddingLeft: 4 },
-  cancelText: { fontSize: 15, fontWeight: '500' },
+  body: { padding: 16, paddingBottom: 48, gap: 18 },
+  section: { gap: 10 },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  sectionTitle: { fontSize: 11.5, letterSpacing: 0.8, fontFamily: fonts.extrabold },
+  clear: { fontSize: 13, fontFamily: fonts.bold },
 
-  // Stats
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
-  statsText: { fontSize: 11 },
-  providerBadge: {
-    backgroundColor: '#DBEAFE',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  providerText: { fontSize: 10, fontWeight: '600', color: '#3B82F6' },
+  chipWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingHorizontal: 13, borderRadius: 18, borderWidth: 1, maxWidth: '100%' },
+  chipText: { fontSize: 13.5, fontFamily: fonts.semibold, flexShrink: 1 },
 
-  // Loading
-  loadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 20,
-    gap: 8,
-  },
-  loadingText: { fontSize: 13 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  shortcut: { width: '48.5%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 16, borderWidth: 1 },
+  shortcutText: { fontSize: 14.5, fontFamily: fonts.bold },
+  iconBoxSm: { width: 40, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  iconBox: { alignItems: 'center', justifyContent: 'center' },
 
-  // Results
-  resultsList: { paddingBottom: 40 },
-  sectionHeader: {
-    paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 6,
-  },
-  sectionHeaderText: {
-    fontSize: 11,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-    letterSpacing: 0.8,
-  },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 16, borderWidth: 1 },
+  itemImg: { width: 64, height: 64, borderRadius: 12 },
+  itemTitle: { fontSize: 14, lineHeight: 19, fontFamily: fonts.bold },
+  itemSub: { fontSize: 12, marginTop: 2, fontFamily: fonts.medium },
+  itemPrice: { fontSize: 13.5, marginTop: 4, fontFamily: fonts.extrabold },
 
-  // Suggestion Row
-  suggestionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    gap: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  suggestionImage: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    backgroundColor: '#E5E7EB',
-  },
-  suggestionIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  suggestionContent: { flex: 1 },
-  suggestionName: { fontSize: 15, fontWeight: '600' },
-  suggestionSubtitle: { fontSize: 12, marginTop: 2 },
-  suggestionRight: { alignItems: 'flex-end', gap: 4 },
-  sourceBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    backgroundColor: '#DBEAFE',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-  },
-  sourceBadgeText: { fontSize: 10, fontWeight: '600', color: '#3B82F6' },
-  ratingBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  ratingText: { fontSize: 11, fontWeight: '600', color: '#92400E' },
+  seeAll: { height: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  seeAllText: { fontSize: 14, fontFamily: fonts.bold },
 
-  // Search All
-  searchAllRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginHorizontal: 16,
-    marginTop: 12,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    borderRadius: 12,
-    gap: 8,
-  },
-  searchAllText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.primary[600],
-    flex: 1,
-  },
+  esimCard: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 12 },
+  esimHead: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  planRow: { flexDirection: 'row', gap: 8 },
+  plan: { flex: 1, borderWidth: 1, borderRadius: 14, paddingVertical: 10, alignItems: 'center' },
+  planData: { fontSize: 15, fontFamily: fonts.extrabold },
+  planPrice: { fontSize: 13.5, marginTop: 6, fontFamily: fonts.extrabold },
 
-  // Empty State
-  emptyState: {
-    alignItems: 'center',
-    paddingVertical: 48,
-    paddingHorizontal: 24,
-  },
-  emptyTitle: { fontSize: 17, fontWeight: '700', marginTop: 16 },
-  emptySubtitle: { fontSize: 14, textAlign: 'center', marginTop: 6 },
-  searchAIBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginTop: 20,
-    paddingVertical: 11,
-    paddingHorizontal: 20,
-    borderRadius: 12,
-    backgroundColor: colors.primary[500],
-    gap: 6,
-  },
-  searchAIBtnText: { fontSize: 13, fontWeight: '600', color: '#ffffff' },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 },
+  placeImg: { width: 40, height: 40, borderRadius: 12 },
+  placeName: { fontSize: 14.5, fontFamily: fonts.bold },
 
-  // Default State
-  defaultContainer: { paddingTop: 8 },
-  defaultSection: { paddingHorizontal: 16, marginBottom: 24 },
-  defaultSectionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-  defaultSectionTitle: { fontSize: 15, fontWeight: '700' },
-  clearBtn: { fontSize: 13, fontWeight: '500', color: colors.primary[500] },
-  recentRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 11,
-    gap: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  recentText: { flex: 1, fontSize: 14 },
+  isha: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, paddingRight: 14, borderRadius: 18 },
+  ishaImg: { width: 44, height: 44 },
+  ishaTitle: { fontSize: 14, fontFamily: fonts.extrabold },
+  ishaSub: { fontSize: 12, marginTop: 2, fontFamily: fonts.medium },
 
-  // Popular Grid
-  popularGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 8,
-  },
-  popularChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-    gap: 6,
-  },
-  popularEmoji: { fontSize: 14 },
-  popularName: { fontSize: 13, fontWeight: '500' },
+  skelLine: { height: 12, borderRadius: 6 },
+
+  empty: { alignItems: 'center', paddingTop: 20, gap: 6 },
+  emptyIcon: { width: 60, height: 60, borderRadius: 30, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  emptyTitle: { fontSize: 18, fontFamily: fonts.extrabold, textAlign: 'center' },
+  emptySub: { fontSize: 14, fontFamily: fonts.medium, textAlign: 'center' },
 });

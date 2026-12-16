@@ -1,9 +1,8 @@
-// The top of home: where you are (city + live weather), the bell and your
-// avatar; a short "Hi Tejas, where to?"; and the two big doors — Holiday
+// The top of home: the PrayanaAI logo and name, the bell and your avatar; a short "Hi Tejas, where to?"; and the two big doors — Holiday
 // packages (photo) and Plan with AI (dark teal). Calm off-white ground, white
 // cards, one dark accent: the look the team picked on 2026-12-12.
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -12,7 +11,8 @@ import { fonts, useTheme } from '@prayana/shared-ui';
 import { useAuth } from '@prayana/shared-hooks';
 import { useNotificationStore } from '../../lib/notifications';
 import { PressableScale } from '../ui/PressableScale';
-import { loadWeather } from './HomeGreeting';
+import * as Location from 'expo-location';
+import { PrayanaLogo } from '../brand/PrayanaLogo';
 
 /** The soft ground at the top of home; it fades into the page below. */
 export const homeTint = (dark: boolean) => (dark ? '#0E1917' : '#EEF4F1');
@@ -48,31 +48,21 @@ export function HomeTopBar() {
   const { themeColors, isDarkMode } = useTheme();
   const { user } = useAuth();
   const unread = useNotificationStore((st) => st.unread);
-  const [weather, setWeather] = useState<{ temp: number; icon: any; city: string } | null>(null);
+  // The city isn't shown any more, but nearby things (treks, monuments, Isha)
+  // need the location: ask once, the first time home opens.
   useEffect(() => {
-    let alive = true;
-    loadWeather().then((w) => alive && setWeather(w));
-    return () => { alive = false; };
+    Location.getForegroundPermissionsAsync()
+      .then((p) => (p.status === 'undetermined' && p.canAskAgain ? Location.requestForegroundPermissionsAsync() : null))
+      .catch(() => {});
   }, []);
   const name = firstName(user);
 
   return (
     <View style={[s.bar, { backgroundColor: homeTint(isDarkMode) }]}>
-      <RoundBtn onPress={() => router.push('/search')} label="Search places">
-        <Ionicons name="location" size={18} color={isDarkMode ? '#E5F3EF' : TEAL_INK} />
-      </RoundBtn>
-      <View style={{ flex: 1 }}>
-        {weather ? (
-          <>
-            <Text style={[s.city, { color: themeColors.text }]} numberOfLines={1}>{weather.city}</Text>
-            <View style={s.wxRow}>
-              <Ionicons name={weather.icon} size={12} color={isDarkMode ? '#FCD34D' : '#D97706'} />
-              <Text style={[s.wx, { color: themeColors.textSecondary }]} numberOfLines={1}>{weather.temp}° right now</Text>
-            </View>
-          </>
-        ) : (
-          <Text style={[s.city, { color: themeColors.text }]}>PrayanaAI</Text>
-        )}
+      {/* The logo and wordmark, as on the website */}
+      <View style={s.brandRow} accessibilityRole="header" accessibilityLabel="PrayanaAI">
+        <PrayanaLogo size={34} />
+        <Text style={s.brand} numberOfLines={1}>PrayanaAI</Text>
       </View>
       <RoundBtn onPress={() => router.push('/notifications' as any)} label="Notifications">
         <Ionicons name="notifications-outline" size={19} color={themeColors.text} />
@@ -126,7 +116,53 @@ function SmallTile({ icon, title, sub, bg, fg, onPress }: {
   );
 }
 
-export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
+// The three ways to plan. A white highlight walks down them, 2 s on each,
+// so each gets its turn and none looks like the only choice. Still on the
+// first when the phone asks for reduced motion.
+const ISHA_CHOICES: { icon: keyof typeof Ionicons.glyphMap; label: string; go: () => void }[] = [
+  { icon: 'flash', label: '1-min trip plan', go: () => router.push('/quick-itinerary' as any) },
+  { icon: 'people-outline', label: 'Plan with friends', go: () => router.push('/trip/setup' as any) },
+  { icon: 'chatbubble-ellipses-outline', label: 'Ask Isha anything', go: () => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any) },
+];
+const BTN_H = 40;
+const BTN_GAP = 6;
+
+function IshaChoices() {
+  const [on, setOn] = useState(0);
+  const y = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    let timer: ReturnType<typeof setInterval> | null = null;
+    let alive = true;
+    AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (!alive || still) return;
+      timer = setInterval(() => setOn((i) => (i + 1) % ISHA_CHOICES.length), 2000);
+    });
+    return () => { alive = false; if (timer) clearInterval(timer); };
+  }, []);
+  useEffect(() => {
+    Animated.timing(y, { toValue: on * (BTN_H + BTN_GAP), duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [on, y]);
+
+  return (
+    <View style={{ gap: BTN_GAP }}>
+      <Animated.View pointerEvents="none" style={[s.ishaPill, { transform: [{ translateY: y }] }]} />
+      {ISHA_CHOICES.map((c, i) => (
+        <Pressable
+          key={c.label}
+          onPress={c.go}
+          accessibilityRole="button"
+          accessibilityLabel={c.label}
+          style={({ pressed }) => [s.ishaBtn, pressed && { opacity: 0.8 }]}
+        >
+          <Ionicons name={c.icon} size={16} color={i === on ? TEAL_INK : '#FFFFFF'} />
+          <Text style={[s.ishaBtnText, { color: i === on ? TEAL_INK : '#FFFFFF' }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.78}>{c.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function HomeHeroCards() {
   const { isDarkMode } = useTheme();
   return (
     <View style={s.cards}>
@@ -149,31 +185,15 @@ export function HomeHeroCards({ onPlan }: { onPlan: () => void }) {
         />
       </View>
 
-      <PressableScale
-        onPress={onPlan}
-        scaleTo={0.97}
-        wrapperStyle={{ flex: 1 }}
-        style={[s.card, { borderWidth: isDarkMode ? 1 : 0, borderColor: 'rgba(255,255,255,0.08)' }]}
-        accessibilityRole="button"
-        accessibilityLabel="Plan with Isha, a day-by-day trip in a minute"
-      >
-        <LinearGradient colors={['#2C6A60', TEAL_INK, '#0E2724']} locations={[0, 0.55, 1]} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={StyleSheet.absoluteFill} />
+      {/* Plan with Isha: three plain buttons, one per way to plan, so nothing
+          hides behind a tap on the card (2026-12-13, option A). */}
+      <View style={[s.card, { borderWidth: isDarkMode ? 1 : 0, borderColor: 'rgba(255,255,255,0.08)' }]}>
+        <LinearGradient colors={['#2F8273', '#1D5148', TEAL_INK, '#0E2724']} locations={[0, 0.35, 0.7, 1]} start={{ x: 0.9, y: 0 }} end={{ x: 0.1, y: 1 }} style={StyleSheet.absoluteFill} />
         <View style={s.glow} />
         <Image source={{ uri: ISHA_HERO }} style={s.isha} contentFit="contain" transition={200} cachePolicy="memory-disk" accessibilityIgnoresInvertColors />
-        <View style={s.planText}>
-          <Text style={s.cardTitle}>Plan with Isha</Text>
-          <Text style={s.cardSub}>Day-by-day trip in a minute</Text>
-        </View>
-        <Pressable
-          onPress={() => router.push({ pathname: '/chat', params: { initialMessage: '', context: 'home' } } as any)}
-          style={({ pressed }) => [s.ask, pressed && { opacity: 0.85 }]}
-          accessibilityRole="button"
-          accessibilityLabel="Ask Isha anything"
-        >
-          <Text style={s.askText} numberOfLines={1}>Ask anything</Text>
-          <Ionicons name="arrow-forward" size={17} color="#FFFFFF" style={{ marginRight: 8 }} />
-        </Pressable>
-      </PressableScale>
+        <Text style={s.cardTitle} numberOfLines={1} accessibilityRole="header">Plan with Isha</Text>
+        <IshaChoices />
+      </View>
     </View>
   );
 }
@@ -183,9 +203,9 @@ const SHADOW = { shadowColor: '#0F172A', shadowOpacity: 0.08, shadowRadius: 14, 
 const s = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingBottom: 6 },
   round: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center', ...SHADOW, shadowOpacity: 0.05 },
-  city: { fontSize: 16.5, fontFamily: fonts.extrabold },
-  wxRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 1 },
-  wx: { fontSize: 12, fontFamily: fonts.medium },
+  brandRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  // #4AC0CC: the swoosh in the logo, the website's wordmark colour
+  brand: { fontSize: 22, fontFamily: fonts.extrabold, letterSpacing: -0.5, color: '#4AC0CC' },
   dot: { position: 'absolute', top: 10, right: 11, width: 9, height: 9, borderRadius: 5, backgroundColor: '#F97316', borderWidth: 1.5 },
   avatar: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   avatarText: { fontSize: 17, fontFamily: fonts.extrabold },
@@ -194,22 +214,20 @@ const s = StyleSheet.create({
   helloText: { fontSize: 27, lineHeight: 34, fontFamily: fonts.extrabold, letterSpacing: -0.5 },
 
   cards: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingTop: 6 },
-  card: { height: 234, borderRadius: 24, overflow: 'hidden', padding: 16, ...SHADOW },
+  card: { flex: 1, height: 234, borderRadius: 24, overflow: 'hidden', padding: 12, justifyContent: 'flex-end', gap: 6, ...SHADOW },
   leftCol: { flex: 1, gap: 10 },
   tile: { height: 112, borderRadius: 22, padding: 12, paddingLeft: 14, justifyContent: 'space-between', overflow: 'hidden' },
   tileIcon: { width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   tileChev: { position: 'absolute', top: 14, right: 12 },
   tileTitle: { fontSize: 17, lineHeight: 21, fontFamily: fonts.extrabold },
   tileSub: { fontSize: 12, lineHeight: 16, fontFamily: fonts.medium, marginTop: 1 },
-  glow: { position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(111,211,193,0.16)' },
-  isha: { position: 'absolute', right: -6, top: 0, width: 118, height: 118 },
-  planText: { position: 'absolute', left: 14, right: 12, bottom: 64 },
-  cardTitle: { color: '#FFFFFF', fontSize: 19, lineHeight: 23, fontFamily: fonts.extrabold },
-  cardSub: { color: 'rgba(255,255,255,0.78)', fontSize: 12.5, lineHeight: 17, fontFamily: fonts.medium, marginTop: 4 },
-  ask: {
-    position: 'absolute', left: 12, right: 12, bottom: 12, height: 42, borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.12)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.14)',
-    flexDirection: 'row', alignItems: 'center', paddingLeft: 14, paddingRight: 5,
+  glow: { position: 'absolute', right: -40, top: -40, width: 150, height: 150, borderRadius: 75, backgroundColor: 'rgba(111,211,193,0.22)' },
+  isha: { position: 'absolute', right: -4, top: -2, width: 62, height: 62 },
+  cardTitle: { color: '#FFFFFF', fontSize: 17, lineHeight: 22, fontFamily: fonts.extrabold, marginBottom: 2 },
+  ishaBtn: {
+    height: BTN_H, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 9,
+    backgroundColor: 'rgba(255,255,255,0.14)',
   },
-  askText: { flex: 1, color: 'rgba(255,255,255,0.88)', fontSize: 13, fontFamily: fonts.medium },
+  ishaPill: { position: 'absolute', left: 0, right: 0, top: 0, height: BTN_H, borderRadius: 12, backgroundColor: '#FFFFFF' },
+  ishaBtnText: { flex: 1, fontSize: 13, fontFamily: fonts.bold },
 });

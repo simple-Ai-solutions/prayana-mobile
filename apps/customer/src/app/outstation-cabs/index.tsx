@@ -14,7 +14,7 @@ import React, { useCallback, useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ActivityIndicator, Alert, Image } from 'react-native';
 import { ScrollView, TouchableOpacity } from 'react-native-gesture-handler';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, Stack } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { goBack } from '../../lib/goBack';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme, spacing, fontSize, fontWeight, borderRadius, TextInput } from '@prayana/shared-ui';
@@ -94,14 +94,17 @@ export default function OutstationCabsScreen() {
   const { user } = useAuth();
 
   const [phase, setPhase] = useState<Phase>('search');
+  // Opened from a trip plan: its route and dates, ready to search.
+  const params = useLocalSearchParams<{ from?: string; to?: string; date?: string; returnDate?: string }>();
+  const iso = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= new Date().toISOString().slice(0, 10) ? v : '');
 
   // Search inputs
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [date, setDate] = useState('');
+  const [from, setFrom] = useState(params.from ? String(params.from) : '');
+  const [to, setTo] = useState(params.to ? String(params.to) : '');
+  const [date, setDate] = useState(iso(params.date));
   const [time, setTime] = useState('09:00');
-  const [tripType, setTripType] = useState<TripType>('one_way');
-  const [returnDate, setReturnDate] = useState('');
+  const [tripType, setTripType] = useState<TripType>(iso(params.returnDate) && iso(params.date) ? 'round_trip' : 'one_way');
+  const [returnDate, setReturnDate] = useState(iso(params.date) ? iso(params.returnDate) : '');
 
   // Results
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);

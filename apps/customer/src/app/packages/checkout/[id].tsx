@@ -42,7 +42,7 @@ import { useAuth } from '@prayana/shared-hooks';
 import { ENV } from '../../../config/env';
 import { requiredDocsFor } from '../../../lib/legalRegistry';
 import DateField from '../../../components/common/DateField';
-import { phoneChange } from '../../../lib/phoneInput';
+import { indianPhoneInput, fullIndianPhone, indianPhoneOk } from '../../../lib/phoneInput';
 import { openInApp, SITE_URL } from '../../../lib/openInApp';
 import { isPlaceholderName } from '../../../lib/userName';
 import {
@@ -491,7 +491,7 @@ export default function PackageCheckoutScreen() {
     // "Guest" / "User 1234" would end up as the name on the booking.
     if (!name && user.displayName && !isPlaceholderName(user.displayName)) setName(user.displayName);
     if (!email && user.email && user.email !== 'guest@prayana.ai') setEmail(user.email);
-    if (!phone && user.phoneNumber) setPhone(user.phoneNumber);
+    if (!phone && user.phoneNumber) setPhone(indianPhoneInput(user.phoneNumber));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user]);
 
@@ -509,7 +509,7 @@ export default function PackageCheckoutScreen() {
         if (p.name && !isPlaceholderName(p.name)) { setName((cur) => cur || p.name); filled = true; }
         const em = p.email || p.emailPreference;
         if (em && em !== 'guest@prayana.ai') { setEmail((cur) => cur || em); filled = true; }
-        if (p.phone) { setPhone((cur) => cur || String(p.phone)); filled = true; }
+        if (p.phone) { setPhone((cur) => cur || indianPhoneInput(String(p.phone))); filled = true; }
         if (filled) setFromAccount(true);
       })
       .catch(() => {})
@@ -791,8 +791,8 @@ export default function PackageCheckoutScreen() {
         Toast.show({ type: 'error', text1: 'Valid email required' });
         return false;
       }
-      if (phone.replace(/\D/g, '').length < 10) {
-        Toast.show({ type: 'error', text1: 'Valid phone required' });
+      if (!indianPhoneOk(phone)) {
+        Toast.show({ type: 'error', text1: 'Enter your 10-digit mobile number' });
         return false;
       }
       for (let i = 0; i < guestList.length; i++) {
@@ -866,7 +866,7 @@ export default function PackageCheckoutScreen() {
           ...(livePrice?.coupon?.applied ? { couponCode: livePrice.coupon.code } : {}),
           customerName: name.trim(),
           customerEmail: email.trim(),
-          customerPhone: phone.trim(),
+          customerPhone: fullIndianPhone(phone),
           travelers: guestList.map((g) => {
             const [firstName, ...rest] = g.name.trim().split(/\s+/);
             return {
@@ -935,7 +935,7 @@ export default function PackageCheckoutScreen() {
         amountInPaise,
         currency: currency || 'INR',
         description: pkg.title,
-        prefill: { email, contact: phone, name },
+        prefill: { email, contact: fullIndianPhone(phone), name },
         notes: { bookingId: currentBookingId!, packageId: pkg._id },
       });
 
@@ -1466,9 +1466,12 @@ export default function PackageCheckoutScreen() {
               <TextInput
                 label="Phone"
                 value={phone}
-                onChangeText={phoneChange(setPhone, { allowPlus: true })}
-                placeholder="+91 98xxx xxxxx"
+                onChangeText={(t: string) => setPhone(indianPhoneInput(t))}
+                placeholder="10-digit mobile number"
                 keyboardType="phone-pad"
+                autoComplete="tel-national"
+                textContentType="telephoneNumber"
+                leftIcon={phone.startsWith('+') ? undefined : <Text style={styles.phoneCode}>+91</Text>}
               />
               <TextInput
                 label="Special requests (optional)"
@@ -1558,6 +1561,10 @@ export default function PackageCheckoutScreen() {
                         label="Age"
                         value={g.age}
                         onChangeText={(t: string) => setGuest(i, { age: t.replace(/\D/g, '').slice(0, 3) })}
+                        // Android autofill took the age for a phone box and
+                        // dropped the phone's first digits into it.
+                        autoComplete="off"
+                        importantForAutofill="no"
                         placeholder={g.type === 'adult' ? '13+' : '2–12'}
                         keyboardType="number-pad"
                       />
@@ -1623,7 +1630,7 @@ export default function PackageCheckoutScreen() {
                   label="Names"
                   value={guestList.map((g) => `${g.name.trim()}${g.age ? ` (${g.age})` : ''}`).join(', ')}
                 />
-                <ReviewRow label="Contact" value={`${name} · ${phone}`} />
+                <ReviewRow label="Contact" value={`${name} · ${fullIndianPhone(phone)}`} />
                 <ReviewRow label="Email" value={email} />
               </Card>
 
@@ -2061,6 +2068,8 @@ const makeStyles = (colors: ThemedColors) => StyleSheet.create({
   counterValue: { width: 34, textAlign: 'center', fontSize: 16, fontFamily: fonts.bold, color: colors.text },
 
   hint: { fontSize: fontSize.sm, color: colors.textTertiary, lineHeight: 20 },
+  // The fixed country code in front of the phone field.
+  phoneCode: { fontSize: fontSize.md, fontWeight: '600', color: colors.text },
   kbBar: { paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.cardBg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   kbBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, height: 48, borderRadius: 999, backgroundColor: colors.bk.bg },
   kbBtnText: { fontSize: 16, fontWeight: '800', color: colors.bk.fg },

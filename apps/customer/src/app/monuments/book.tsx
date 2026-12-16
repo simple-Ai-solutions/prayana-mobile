@@ -13,7 +13,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, Pressable, ActivityIndicator, TextInput, BackHandler,
-  KeyboardAvoidingView, Platform,
+  KeyboardAvoidingView, Platform, Keyboard,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -74,6 +74,31 @@ const STEP_TITLES: Record<Step, string> = { pricing: 'Tickets', details: 'Your d
 
 export default function MonumentCheckoutScreen() {
   const { themeColors, isDarkMode } = useTheme();
+
+  // With the app drawn edge to edge, Android no longer moves the page up for
+  // the keyboard, so a lower box (Mobile under the visitor form) sat under it.
+  // The page pads itself above the keyboard; this scrolls the box being typed
+  // in into view, as package checkout does.
+  const pageRef = useRef<ScrollView>(null);
+  const pageY = useRef(0);
+  const revealFocused = useCallback(() => {
+    const input: any = TextInput.State.currentlyFocusedInput?.();
+    const page: any = pageRef.current;
+    if (!input?.measureInWindow || !page?.measureInWindow) return;
+    page.measureInWindow((_px: number, py: number, _pw: number, ph: number) => {
+      input.measureInWindow((_x: number, y: number, _w: number, h: number) => {
+        const over = y + h - (py + ph - 16);
+        if (over > 0) page.scrollTo({ y: pageY.current + over, animated: true });
+      });
+    });
+  }, []);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => {
+      setTimeout(revealFocused, 120);
+      setTimeout(revealFocused, 450);
+    });
+    return () => show.remove();
+  }, [revealFocused]);
   const { user } = useAuth();
   const u = user as any;
   const bk = bookColors(isDarkMode);
@@ -471,7 +496,7 @@ export default function MonumentCheckoutScreen() {
                 onChangeText={(t) => { setContact((c) => ({ ...c, [f.key]: t })); setContactError(null); }}
                 placeholder={f.placeholder}
                 placeholderTextColor={themeColors.textTertiary}
-                onFocus={() => setFocusedContact(f.key)}
+                onFocus={() => { setFocusedContact(f.key); setTimeout(revealFocused, 150); }}
                 onBlur={() => setFocusedContact((k) => (k === f.key ? null : k))}
                 style={[s.input, {
                   color: themeColors.text,
@@ -538,7 +563,7 @@ export default function MonumentCheckoutScreen() {
             </View>
           ) : (
             remembered ? (
-              <SellerForms ref={formsRef} forms={pendingForms} nationality={session.nationality} user={u} cardBg={cardBg} remembered={remembered} whoFor={whoFor} noDetails={noDetails} />
+              <SellerForms ref={formsRef} onFieldFocus={() => setTimeout(revealFocused, 150)} forms={pendingForms} nationality={session.nationality} user={u} cardBg={cardBg} remembered={remembered} whoFor={whoFor} noDetails={noDetails} />
             ) : null
           )
         ) : null}
@@ -614,8 +639,16 @@ export default function MonumentCheckoutScreen() {
         <Text style={[s.headerTitle, { color: themeColors.text }]} numberOfLines={1}>{STEP_TITLES[step]}</Text>
         <Text style={[s.headerStep, { color: themeColors.textTertiary }]}>{step === 'review' ? '2 of 2' : '1 of 2'}</Text>
       </View>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 0}>
-        <ScrollView contentContainerStyle={s.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding" keyboardVerticalOffset={Platform.OS === 'ios' ? 60 : 0}>
+        <ScrollView
+          ref={pageRef}
+          contentContainerStyle={s.body}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          automaticallyAdjustKeyboardInsets
+          onScroll={(e) => { pageY.current = e.nativeEvent.contentOffset.y; }}
+          scrollEventThrottle={32}
+        >
           {summary}
           {content}
         </ScrollView>

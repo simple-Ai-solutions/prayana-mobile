@@ -8,6 +8,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, StyleSheet, Animated, Easing, Dimensions } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { StatusBar } from 'expo-status-bar';
 import { PrayanaLogo } from '@prayana/shared-ui';
 
 const { width: W, height: H } = Dimensions.get('window');
@@ -106,6 +107,7 @@ export const AnimatedSplash: React.FC<Props> = ({ onDone, duration = 2600 }) => 
     <Animated.View style={[StyleSheet.absoluteFill, styles.root, { opacity: fade }]}>
       {/* Dark teal radial-ish field (RN has no radial gradient — layered vertical). */}
       <LinearGradient colors={['#0F2D30', '#091A1C', '#050D0F', '#020808']} style={StyleSheet.absoluteFill} />
+      <StatusBar style="light" />
 
       {/* Logo cluster */}
       <Animated.View style={[styles.cluster, { opacity: enter, transform: [{ scale: logoScale }] }]}>
@@ -137,7 +139,7 @@ export const AnimatedSplash: React.FC<Props> = ({ onDone, duration = 2600 }) => 
       <Animated.View style={{ opacity: enter, transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }] }}>
         <Text style={styles.brand}>
           <Text style={styles.brandPrayana}>Prayana</Text>
-          <Text style={styles.brandAI}> AI</Text>
+          <Text style={styles.brandAI}>AI</Text>
         </Text>
         <View style={styles.divider} />
         <Text style={styles.tagline}>YOUR INTELLIGENT JOURNEY COMPANION</Text>
