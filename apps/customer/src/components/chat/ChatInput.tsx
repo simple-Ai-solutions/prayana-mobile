@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useIsha } from './ishaTheme';
 import { MAX_MESSAGE_LENGTH, useChatStore } from './useChatStore';
+import { useVoiceInput } from './useVoiceInput';
 import type { ChatContext } from './types';
 
 // What the page chip calls the page the user came from
@@ -33,12 +34,14 @@ const ChatInput = forwardRef<TextInput, { isOnline: boolean }>(function ChatInpu
   const canSend = hasContent && !tooLong;
   const withPerson = mode === 'human' || mode === 'queued';
   const page = pageLabel(chatContext);
+  const voice = useVoiceInput(setInputMessage);
 
   const submit = useCallback(() => {
     if (!canSend) return;
+    if (voice.listening) voice.stop();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     useChatStore.getState().sendMessage(inputMessage);
-  }, [canSend, inputMessage]);
+  }, [canSend, inputMessage, voice]);
 
   const placeholder = withPerson
     ? `Message ${agentName || 'the Prayana team'}`
@@ -50,7 +53,23 @@ const ChatInput = forwardRef<TextInput, { isOnline: boolean }>(function ChatInpu
 
   // One line of status under the text, most important first
   let status: React.ReactNode = null;
-  if (queuedMessage || (isSending && hasContent)) {
+  if (voice.listening) {
+    status = (
+      <View style={styles.status} accessibilityLiveRegion="polite">
+        <View style={[styles.liveDot, { backgroundColor: t.text }]} />
+        <Text style={[styles.statusText, { color: t.text, fontWeight: '500' }]}>Listening… speak now</Text>
+      </View>
+    );
+  } else if (voice.error) {
+    status = (
+      <View style={styles.status} accessibilityLiveRegion="polite">
+        <Ionicons name="mic-off-outline" size={14} color={t.muted} />
+        <Text style={[styles.statusText, { color: t.muted, flexShrink: 1 }]} numberOfLines={2}>
+          {voice.error}
+        </Text>
+      </View>
+    );
+  } else if (queuedMessage || (isSending && hasContent)) {
     status = (
       <View style={styles.status}>
         <Ionicons name="time-outline" size={14} color={t.muted} />
@@ -93,7 +112,29 @@ const ChatInput = forwardRef<TextInput, { isOnline: boolean }>(function ChatInpu
   // Nothing under the text: one line, with the send button beside it
   const compact = !status && !showCount && !isSending;
 
-  const sendButton = (!isSending || hasContent) && (
+  // Speak instead of typing: shows while there's nothing typed, or while listening
+  const micButton = voice.supported && (voice.listening || !hasContent) && (
+    <Pressable
+      onPress={() => {
+        Haptics.selectionAsync().catch(() => {});
+        if (voice.listening) voice.stop();
+        else voice.start(inputMessage);
+      }}
+      accessibilityRole="button"
+      accessibilityLabel={voice.listening ? 'Stop listening' : 'Speak to Isha'}
+      accessibilityState={{ selected: voice.listening }}
+      hitSlop={6}
+      style={({ pressed }) => [
+        styles.send,
+        voice.listening ? { backgroundColor: t.ink } : { backgroundColor: 'transparent' },
+        pressed && { opacity: 0.7 },
+      ]}
+    >
+      <Ionicons name={voice.listening ? 'stop' : 'mic-outline'} size={voice.listening ? 15 : 21} color={voice.listening ? t.onInk : t.body} />
+    </Pressable>
+  );
+
+  const sendButton = (!isSending || hasContent) && (!micButton || hasContent || !voice.supported) && (
     <Pressable
       onPress={submit}
       disabled={!canSend}
@@ -154,7 +195,10 @@ const ChatInput = forwardRef<TextInput, { isOnline: boolean }>(function ChatInpu
           style={[styles.input, { color: t.text }, compact ? styles.inputCompact : styles.inputFull]}
         />
         {compact ? (
-          sendButton
+          <>
+            {micButton}
+            {sendButton}
+          </>
         ) : (
           <View style={styles.bar}>
             <View style={{ flex: 1, minWidth: 0 }}>{status}</View>
@@ -164,6 +208,7 @@ const ChatInput = forwardRef<TextInput, { isOnline: boolean }>(function ChatInpu
               </Text>
             )}
             {stopButton}
+            {!isSending && micButton}
             {sendButton}
           </View>
         )}
@@ -203,5 +248,6 @@ const styles = StyleSheet.create({
   stop: { flexDirection: 'row', alignItems: 'center', gap: 6, height: 36, paddingLeft: 12, paddingRight: 14, borderRadius: 18 },
   stopSquare: { width: 10, height: 10, borderRadius: 2 },
   stopText: { fontSize: 13, fontWeight: '500' },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
   limit: { fontSize: 12, marginTop: 6, paddingHorizontal: 4 },
 });

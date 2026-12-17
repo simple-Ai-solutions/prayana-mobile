@@ -396,7 +396,7 @@ export const OverviewTab: React.FC<OverviewTabProps> = ({ placeData, enriching =
             onPress={() =>
               router.push({
                 pathname: '/chat',
-                params: { initialMessage: placeName ? `Tell me about ${placeName}` : '', context: 'place' },
+                params: { initialMessage: placeName ? `Tell me about ${placeName}` : '', context: placeName || '', kind: 'place' },
               } as any)
             }
           >

@@ -20,6 +20,8 @@ import ImageCarousel from './message/ImageCarousel';
 import InventoryCards from './message/InventoryCards';
 import MessageMarkdown from './message/MessageMarkdown';
 import PlaceCards from './message/PlaceCards';
+import PlacesMapCard from './message/PlacesMapCard';
+import { numberByName, numberPlaces } from './placeNumbers';
 import ReplySteps from './message/ReplySteps';
 import ReplyToolbar from './message/ReplyToolbar';
 import { runLegacyAction } from './message/legacyActions';
@@ -252,6 +254,7 @@ function ItineraryPreviewMessage({ message }: { message: Msg }) {
           duration={requestData?.duration}
           fallbackPlaces={message.topPlaces}
           onClose={itin.close}
+          from={(requestData as { startingPoint?: string | null } | null)?.startingPoint ?? null}
         />
       )}
     </View>
@@ -270,6 +273,13 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
   const tripChoices = (actionCards || []).filter((c) => c.type === 'trip_choices');
   const plan = itinerary || message.itineraryRef;
   const planDestination = detectedDestination || plan?.destination;
+  // The reply's places, numbered for one map (not when the "nearby" map is
+  // already showing its own ranked places)
+  const numbered = React.useMemo(
+    () => (done && !localPlaces?.length ? numberPlaces(content, topPlaces) : []),
+    [done, localPlaces, content, topPlaces],
+  );
+  const numbers = React.useMemo(() => numberByName(numbered), [numbered]);
 
   const openPlan = () => {
     const slug = itinerary?.slug || itinerary?.markdownItineraryId || message.itineraryRef?.slug || message.itineraryRef?.markdownItineraryId;
@@ -298,7 +308,7 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
           {!!images?.length && <ImageCarousel images={images} />}
 
           {hasContent && (
-            <MessageMarkdown content={content} topPlaces={topPlaces} onAskAbout={askAbout} streaming={isStreaming} />
+            <MessageMarkdown content={content} topPlaces={topPlaces} placeNumbers={numbers} onAskAbout={askAbout} streaming={isStreaming} />
           )}
 
           {interrupted && (
@@ -373,8 +383,10 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
       {/* Real places from search_local, with a map */}
       {done && !!localPlaces?.length && <ChatMapCard map={map} places={localPlaces} />}
 
+      {done && numbered.length > 0 && <PlacesMapCard places={numbered} />}
+
       {done && !!topPlaces?.length && (
-        <PlaceCards topPlaces={topPlaces} destinationData={destinationData} detectedDestination={detectedDestination} isAuthenticated={isAuthenticated} />
+        <PlaceCards topPlaces={topPlaces} numbers={numbers} destinationData={destinationData} detectedDestination={detectedDestination} isAuthenticated={isAuthenticated} />
       )}
 
       {done && !!relatedPlaces?.length && (
@@ -398,7 +410,7 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
         <OutlineButton label="Keep going" icon="play-forward-outline" onPress={() => useChatStore.getState().continueGenerating()} style={{ alignSelf: 'flex-start' }} />
       )}
 
-      {done && hasContent && type !== 'error' && !interrupted && <ReplyToolbar content={content} isLatest={isLatest} />}
+      {done && hasContent && type !== 'error' && !interrupted && <ReplyToolbar messageId={message.id} content={content} isLatest={isLatest} feedback={message.feedback ?? null} />}
     </View>
   );
 }

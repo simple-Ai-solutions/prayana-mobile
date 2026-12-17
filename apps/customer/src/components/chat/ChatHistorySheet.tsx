@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import Toast from 'react-native-toast-message';
+import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -20,7 +21,22 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
   const t = useIsha();
   const history = useChatStore((s) => s.conversationHistory);
   const currentId = useChatStore((s) => s.currentConversationId);
+  const loadingAccount = useChatStore((s) => s.accountChatsLoading);
   const [query, setQuery] = useState('');
+
+  // Chats from the website or another phone join the list when it opens
+  useEffect(() => {
+    if (visible) useChatStore.getState().syncAccountChats().catch(() => {});
+  }, [visible]);
+
+  const open = async (conv: SavedConversation) => {
+    onClose();
+    try {
+      await useChatStore.getState().loadConversation(conv.id);
+    } catch (e: any) {
+      Toast.show({ type: 'error', text1: e?.message || "Couldn't open that chat" });
+    }
+  };
 
   const q = query.trim().toLowerCase();
   const rows = useMemo(
@@ -33,6 +49,14 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
 
   const options = (conv: SavedConversation) => {
     Haptics.selectionAsync().catch(() => {});
+    // Kept on the account, not this phone: open it to keep it here
+    if (conv.remote) {
+      Alert.alert(conv.title, 'From your account. Open it to keep it on this phone.', [
+        { text: 'Open', onPress: () => open(conv) },
+        { text: 'Cancel', style: 'cancel' },
+      ]);
+      return;
+    }
     Alert.alert(conv.title, undefined, [
       { text: conv.pinned ? 'Unpin' : 'Pin', onPress: () => useChatStore.getState().togglePinConversation(conv.id) },
       { text: 'Delete', style: 'destructive', onPress: () => useChatStore.getState().deleteConversation(conv.id) },
@@ -40,8 +64,9 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
     ]);
   };
 
+  const onPhone = history.filter((c) => !c.remote).length;
   const deleteAll = () =>
-    Alert.alert(`Delete all ${history.length} saved chats?`, "This can't be undone.", [
+    Alert.alert(`Delete all ${onPhone} chats saved on this phone?`, "This can't be undone.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete all', style: 'destructive', onPress: () => useChatStore.getState().clearAllConversations() },
     ]);
@@ -85,10 +110,7 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
             const current = conv.id === currentId;
             return (
               <Pressable
-                onPress={() => {
-                  useChatStore.getState().loadConversation(conv.id);
-                  onClose();
-                }}
+                onPress={() => open(conv)}
                 onLongPress={() => options(conv)}
                 accessibilityRole="button"
                 accessibilityState={{ selected: current }}
@@ -105,6 +127,7 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
                   <Text style={[styles.convMeta, { color: t.muted }]} numberOfLines={1}>
                     {when(conv.timestamp)}
                     {conv.subtitle ? ` · ${conv.subtitle}` : ''}
+                    {conv.remote ? ' · from your account' : ''}
                   </Text>
                 </View>
                 <Pressable onPress={() => options(conv)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Options for ${conv.title}`} style={styles.iconBtn}>
@@ -114,13 +137,17 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
             );
           }}
           ListEmptyComponent={
-            <Text style={[styles.empty, { color: t.muted }]}>
-              {q ? `No chats match “${query}”` : 'Your chats with Isha will show up here.'}
-            </Text>
+            loadingAccount ? (
+              <ActivityIndicator style={{ paddingVertical: 40 }} color={t.muted} accessibilityLabel="Loading your chats" />
+            ) : (
+              <Text style={[styles.empty, { color: t.muted }]}>
+                {q ? `No chats match “${query}”` : 'Your chats with Isha will show up here.'}
+              </Text>
+            )
           }
         />
 
-        {history.length > 0 && (
+        {onPhone > 0 && (
           <View style={[styles.footer, { borderTopColor: t.divider }]}>
             <Pressable onPress={deleteAll} accessibilityRole="button" style={({ pressed }) => [styles.deleteAll, pressed && { backgroundColor: t.surfaceMuted }]}>
               <Ionicons name="trash-outline" size={15} color={t.danger} />

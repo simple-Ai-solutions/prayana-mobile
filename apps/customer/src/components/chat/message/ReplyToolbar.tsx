@@ -31,11 +31,20 @@ function ToolButton({ t, icon, color, label, onPress, selected }: ToolProps) {
   );
 }
 
-/** Copy, rate and (on the latest reply) regenerate. */
-export default function ReplyToolbar({ content, isLatest }: { content: string; isLatest: boolean }) {
+/** Copy, rate (saved, and sent to the team) and, on the latest reply, regenerate. */
+export default function ReplyToolbar({
+  messageId,
+  content,
+  isLatest,
+  feedback = null,
+}: {
+  messageId: string;
+  content: string;
+  isLatest: boolean;
+  feedback?: 'up' | 'down' | null;
+}) {
   const t = useIsha();
   const [copied, setCopied] = useState(false);
-  const [feedback, setFeedback] = useState<'up' | 'down' | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (timer.current) clearTimeout(timer.current);
@@ -54,7 +63,7 @@ export default function ReplyToolbar({ content, isLatest }: { content: string; i
   }, [content]);
 
   const rate = (value: 'up' | 'down') => {
-    setFeedback((prev) => (prev === value ? null : value));
+    useChatStore.getState().rateReply(messageId, feedback === value ? null : value);
     if (feedback !== value) {
       Toast.show({
         type: 'success',

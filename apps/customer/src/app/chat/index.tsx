@@ -83,11 +83,14 @@ async function locate(ask: boolean) {
   };
 }
 
+// `context` values that name the screen, not a place
+const GENERIC_CONTEXTS = new Set(['home', 'profile', 'search', 'place', 'bus', 'hotels', 'trips', 'plan', 'esim', 'chat']);
+
 export default function ChatScreen() {
   const t = useIsha();
   const insets = useSafeAreaInsets();
   // FloatingChatFAB and EmbeddedChatWidget push /chat with these
-  const params = useLocalSearchParams<{ initialMessage?: string; context?: string }>();
+  const params = useLocalSearchParams<{ initialMessage?: string; context?: string; kind?: string }>();
   const { user, isAuthenticated } = useAuth();
   const isOnline = useIsOnline();
   const inputRef = useRef<TextInput>(null);
@@ -109,9 +112,12 @@ export default function ChatScreen() {
     useChatStore.getState().setAuthenticated(signedIn);
   }, [signedIn]);
 
-  // A destination page passes its name: Isha knows it, and the welcome asks about it
+  // A destination page passes its name: Isha knows it, and the welcome asks
+  // about it. Screens that aren't about a place (home, profile, search…) only
+  // say where the chat was opened from, which isn't a destination.
   const context = (params.context || '').trim();
-  const pageName = context && context !== 'home' ? context : null;
+  const pageName = context && !GENERIC_CONTEXTS.has(context.toLowerCase()) ? context : null;
+  const pageKind = (params.kind || 'destination').trim() || 'destination';
 
   // Open on focus (resuming the same conversation), minimise on leaving
   const initialSent = useRef(false);
@@ -120,7 +126,15 @@ export default function ChatScreen() {
       let active = true;
       const store = useChatStore.getState();
       store
-        .openChat(pageName ? { destination: pageName, pageEntity: { kind: 'destination', name: pageName } } : { pageEntity: null })
+        .openChat(
+          pageName
+            ? {
+                // A single place (a temple, a fort) isn't where the trip is
+                ...(pageKind === 'destination' ? { destination: pageName } : {}),
+                pageEntity: { kind: pageKind, name: pageName },
+              }
+            : { pageEntity: null },
+        )
         .then(() => {
           const initial = (params.initialMessage || '').trim();
           if (active && initial && !initialSent.current) {
@@ -132,7 +146,7 @@ export default function ChatScreen() {
         active = false;
         useChatStore.getState().closeChat();
       };
-    }, [pageName, params.initialMessage]),
+    }, [pageName, pageKind, params.initialMessage]),
   );
 
   // A person from the team joins over the /customer-chat socket; the session

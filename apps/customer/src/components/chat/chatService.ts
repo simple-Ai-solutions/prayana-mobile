@@ -162,6 +162,31 @@ export const chatService = {
     }
   },
 
+  /** The signed-in person's chats from any device, newest first. */
+  async myChats(): Promise<Array<{ sessionId: string; title: string; destination: string | null; lastActivity: string }>> {
+    try {
+      const res = await makeChatAPICall('/chat/mine?limit=30', { timeout: 10000 });
+      return Array.isArray(res?.data) ? res.data : [];
+    } catch {
+      // An older server (404) or offline: the phone's own list still shows
+      return [];
+    }
+  },
+
+  /** 👍 / 👎 on one of Isha's replies; null takes it back. */
+  async feedback(sessionId: string, sessionKey: string | null, messageId: string, rating: 'up' | 'down' | null) {
+    try {
+      await makeChatAPICall('/chat/feedback', {
+        method: 'POST',
+        timeout: 10000,
+        headers: sessionHeaders(sessionKey),
+        body: JSON.stringify({ sessionId, messageId, rating }),
+      });
+    } catch {
+      /* the thumbs still show; losing one rating isn't worth an error */
+    }
+  },
+
   async updateContext(sessionId: string, sessionKey: string | null, context: Record<string, unknown>) {
     try {
       await makeChatAPICall('/chat/context', {

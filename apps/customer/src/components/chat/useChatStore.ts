@@ -31,6 +31,12 @@ const HISTORY_STORAGE = 'prayana.isha.conversations.v1';
 const SESSION_STORAGE = 'prayana.isha.session.v1';
 // Before session keys: an id alone, which the server no longer lets us read
 const LEGACY_SESSION_STORAGE = 'prayana.chat.sessionId';
+// How many free messages a guest has used, so restarting the app doesn't
+// hand out more
+const GUEST_STORAGE = 'prayana.isha.guest.v1';
+// Cards kept per saved chat (as JSON characters), newest replies first, so ten
+// chats stay well inside what the phone's storage takes in one go
+const CARD_BUDGET_PER_CHAT = 120000;
 
 export const newMessageId = () => `msg-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
 const now = () => new Date().toISOString();
@@ -88,7 +94,9 @@ let revealResolve: (() => void) | null = null;
 let hydration: Promise<void> | null = null;
 let storedSession: { sessionId: string | null; sessionKey: string | null } = { sessionId: null, sessionKey: null };
 
-function persistHistory(history: SavedConversation[]) {
+function persistHistory(all: SavedConversation[]) {
+  // Chats only on the account are fetched again; just the phone's own are kept
+  const history = all.filter((c) => !c.remote);
   AsyncStorage.setItem(HISTORY_STORAGE, JSON.stringify(history)).catch(() => {
     // Too big for storage: keep the five newest
     AsyncStorage.setItem(HISTORY_STORAGE, JSON.stringify(history.slice(0, 5))).catch(() => {});
@@ -100,9 +108,82 @@ function rememberSession(sessionId: string | null, sessionKey: string | null) {
   AsyncStorage.setItem(SESSION_STORAGE, JSON.stringify(storedSession)).catch(() => {});
 }
 
-// Keep just enough of each message to draw the chat again: the heavy cards
-// (places, photos, plans) stay behind, a plan's reference comes along
-function slimMessages(messages: ChatMessage[]): ChatMessage[] {
+// The cards on one of Isha's replies, trimmed: photos, places, the map,
+// booking cards and eSIM plans, so a reopened chat looks like it did
+function cardsOf(m: ChatMessage): Partial<ChatMessage> {
+  const cards: Partial<ChatMessage> = {
+    images: (m.images || []).slice(0, 6),
+    topPlaces: (m.topPlaces || []).slice(0, 6),
+    localPlaces: (m.localPlaces || []).slice(0, 6),
+    relatedPlaces: (m.relatedPlaces || []).slice(0, 8),
+    map: m.map || null,
+    inventory: (m.inventory || []).slice(0, 5),
+    actionCards: m.actionCards || [],
+    esimPlans: (m.esimPlans || []).slice(0, 6),
+    detectedDestination: m.detectedDestination || null,
+    destinationData: m.destinationData || null,
+  };
+  const out: Partial<ChatMessage> = {};
+  for (const [k, v] of Object.entries(cards)) {
+    if (v == null || (Array.isArray(v) && !v.length)) continue;
+    (out as any)[k] = v;
+  }
+  return out;
+}
+
+const sizeOf = (v: unknown) => {
+  try {
+    return JSON.stringify(v).length;
+  } catch {
+    return Infinity;
+  }
+};
+
+// Keep enough of each message to draw the chat again. Isha's newest replies
+// keep their cards (up to a budget per chat); older ones keep their words.
+export function slimMessages(messages: ChatMessage[]): ChatMessage[] {
+  const slimmed = slimText(messages);
+  let budget = CARD_BUDGET_PER_CHAT;
+  for (let i = slimmed.length - 1; i >= 0; i--) {
+    const m = slimmed[i];
+    const full = messages.find((x) => x.id === m.id);
+    if (!full || m.role !== 'assistant' || full.senderType === 'agent') continue;
+    let cards = cardsOf(full);
+    let size = sizeOf(cards);
+    if (size > budget) {
+      // Too big: the photos, places and booking cards matter most
+      const { destinationData, localPlaces, relatedPlaces, ...core } = cards;
+      cards = core;
+      size = sizeOf(cards);
+    }
+    if (size > budget) continue;
+    budget -= size;
+    slimmed[i] = { ...m, ...cards };
+  }
+  return slimmed;
+}
+
+// The server's copy of a conversation (words only), as chat messages
+function fromServerRows(rows: any[]): ChatMessage[] {
+  return rows
+    .filter((r) => r?.content)
+    .map(
+      (r): ChatMessage => ({
+        id: String(r.messageId || r._id || newMessageId()),
+        role: r.role === 'user' ? 'user' : 'assistant',
+        type: r.role === 'user' ? 'message' : 'response',
+        content: String(r.content),
+        timestamp: r.timestamp || now(),
+        ...(r.role !== 'user' && r.messageId ? { metadata: { messageId: String(r.messageId) } } : {}),
+        ...(r.senderType === 'agent' ? { senderType: 'agent' as const, agentName: r.agentName } : {}),
+        ...(r.metadata?.itineraryRef?.slug || r.metadata?.itineraryRef?.markdownItineraryId
+          ? { itineraryRef: r.metadata.itineraryRef }
+          : {}),
+      }),
+    );
+}
+
+function slimText(messages: ChatMessage[]): ChatMessage[] {
   return messages
     .filter((m) => m.type !== 'loading' && m.type !== 'itinerary_loading' && m.type !== 'trip_planner_form')
     .filter((m) => m.content || m.type === 'itinerary_preview')
@@ -114,6 +195,9 @@ function slimMessages(messages: ChatMessage[]): ChatMessage[] {
         type: m.type,
         timestamp: m.timestamp,
         suggestions: m.suggestions,
+        ...(m.steps?.length ? { steps: m.steps } : {}),
+        ...(m.metadata?.messageId ? { metadata: { messageId: m.metadata.messageId } } : {}),
+        ...(m.feedback ? { feedback: m.feedback } : {}),
         ...(m.senderType ? { senderType: m.senderType, agentName: m.agentName } : {}),
         ...(m.deliveryStatus === 'offline' ? { deliveryStatus: 'offline' as const } : {}),
       };
@@ -183,6 +267,8 @@ export type ChatState = {
 
   conversationHistory: SavedConversation[];
   currentConversationId: string | null;
+  /** Fetching the signed-in person's chats from other devices. */
+  accountChatsLoading: boolean;
 
   isAuthenticated: boolean;
   guestMessageCount: number;
@@ -218,6 +304,8 @@ export type ChatState = {
   generateTripItinerary: (form: TripFormData) => Promise<void>;
 
   saveConversation: () => void;
+  syncAccountChats: () => Promise<void>;
+  rateReply: (id: string, rating: 'up' | 'down' | null) => void;
   loadConversation: (id: string) => Promise<void>;
   deleteConversation: (id: string) => void;
   togglePinConversation: (id: string) => void;
@@ -272,6 +360,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   conversationHistory: [],
   currentConversationId: null,
+  accountChatsLoading: false,
 
   isAuthenticated: false,
   guestMessageCount: 0,
@@ -286,10 +375,19 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     if (hydration) return hydration;
     hydration = (async () => {
       try {
-        const [historyRaw, sessionRaw] = await Promise.all([
+        const [historyRaw, sessionRaw, guestRaw] = await Promise.all([
           AsyncStorage.getItem(HISTORY_STORAGE),
           AsyncStorage.getItem(SESSION_STORAGE),
+          AsyncStorage.getItem(GUEST_STORAGE),
         ]);
+        if (guestRaw) {
+          const g = JSON.parse(guestRaw);
+          // Never fewer than this run has already counted
+          set((s) => ({
+            guestMessageCount: Math.max(s.guestMessageCount, Number(g?.used) || 0),
+            loginDismissCount: Math.max(s.loginDismissCount, Number(g?.dismissed) || 0),
+          }));
+        }
         const history = historyRaw ? (JSON.parse(historyRaw) as SavedConversation[]) : [];
         if (sessionRaw) storedSession = JSON.parse(sessionRaw);
         set({ conversationHistory: Array.isArray(history) ? history : [] });
@@ -333,25 +431,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
         } else {
           // Not saved here (an older build): the server's copy, words only
           const rows = await chatService.getHistory(sessionId, sessionKey);
-          if (rows.length && !get().messages.length) {
-            set({
-              messages: rows
-                .filter((r) => r?.content)
-                .map(
-                  (r): ChatMessage => ({
-                    id: String(r.messageId || r._id || newMessageId()),
-                    role: r.role === 'user' ? 'user' : 'assistant',
-                    type: r.role === 'user' ? 'message' : 'response',
-                    content: String(r.content),
-                    timestamp: r.timestamp || now(),
-                    ...(r.senderType === 'agent' ? { senderType: 'agent' as const, agentName: r.agentName } : {}),
-                    ...(r.metadata?.itineraryRef?.slug || r.metadata?.itineraryRef?.markdownItineraryId
-                      ? { itineraryRef: r.metadata.itineraryRef }
-                      : {}),
-                  }),
-                ),
-            });
-          }
+          if (rows.length && !get().messages.length) set({ messages: fromServerRows(rows) });
         }
       }
       return;
@@ -898,8 +978,17 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     if (!conversation || state.isSending) return;
     // Keep the chat being left
     if (state.messages.length > 0 && state.currentConversationId !== conversation.id) get().saveConversation();
+    // A chat from another device: its words come from the server (the
+    // signed-in owner may read it without the other phone's key)
+    let messages = conversation.messages;
+    if (conversation.remote && !messages.length && conversation.sessionId) {
+      messages = fromServerRows(await chatService.getHistory(conversation.sessionId, null));
+      if (!messages.length) {
+        throw new Error("Couldn't open that chat. Check your connection and try again.");
+      }
+    }
     set((s) => ({
-      messages: [...conversation.messages],
+      messages: [...messages],
       chatContext: { ...s.chatContext, destination: conversation.context?.destination ?? s.chatContext.destination },
       currentConversationId: conversation.id,
       queuedMessage: null,
@@ -908,10 +997,52 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     }));
     // Talk to the server session that holds these messages, or the screen
     // shows the old chat while Isha answers from an empty history
-    if (conversation.sessionId && conversation.sessionKey) {
+    if (conversation.sessionId && (conversation.sessionKey || conversation.remote)) {
       rememberSession(conversation.sessionId, conversation.sessionKey);
       set({ currentSessionId: conversation.sessionId, currentSessionKey: conversation.sessionKey, mode: 'ai', assignedAgent: null });
     }
+    // Now it's on this phone too
+    if (conversation.remote) get().saveConversation();
+  },
+
+  // The signed-in person's chats from their other phones and the website,
+  // listed after this phone's own (opening one fetches its words)
+  syncAccountChats: async () => {
+    if (!get().isAuthenticated || get().accountChatsLoading) return;
+    set({ accountChatsLoading: true });
+    try {
+      await get().hydrate();
+      const rows = await chatService.myChats();
+      const mine = get().conversationHistory.filter((c) => !c.remote);
+      const here = new Set(mine.map((c) => c.sessionId).filter(Boolean));
+      const remote: SavedConversation[] = rows
+        .filter((r) => r?.sessionId && !here.has(r.sessionId))
+        .map((r) => ({
+          id: `srv-${r.sessionId}`,
+          title: String(r.title || 'Chat with Isha').slice(0, 50),
+          subtitle: r.destination || '',
+          timestamp: r.lastActivity || now(),
+          messages: [],
+          context: { destination: r.destination || null },
+          sessionId: r.sessionId,
+          sessionKey: null,
+          remote: true,
+        }));
+      const all = [...mine, ...remote].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+      set({ conversationHistory: all });
+    } finally {
+      set({ accountChatsLoading: false });
+    }
+  },
+
+  rateReply: (id, rating) => {
+    const m = get().messages.find((x) => x.id === id);
+    if (!m) return;
+    get().updateMessage(id, { feedback: rating });
+    const messageId = m.metadata?.messageId as string | undefined;
+    const { currentSessionId, currentSessionKey } = get();
+    if (messageId && currentSessionId) chatService.feedback(currentSessionId, currentSessionKey, messageId, rating);
+    get().saveConversation();
   },
 
   deleteConversation: (id) => {
@@ -927,7 +1058,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   },
 
   clearAllConversations: () => {
-    set({ conversationHistory: [] });
+    set((s) => ({ conversationHistory: s.conversationHistory.filter((c) => c.remote) }));
     AsyncStorage.removeItem(HISTORY_STORAGE).catch(() => {});
   },
 
@@ -1041,3 +1172,9 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   handleUserLogin: () => set({ guestMessageCount: 0, showLoginPrompt: false, loginDismissCount: 0, forceLogin: false }),
 }));
+
+// Free guest messages survive a restart; signing in clears them
+useChatStore.subscribe((s, prev) => {
+  if (s.guestMessageCount === prev.guestMessageCount && s.loginDismissCount === prev.loginDismissCount) return;
+  AsyncStorage.setItem(GUEST_STORAGE, JSON.stringify({ used: s.guestMessageCount, dismissed: s.loginDismissCount })).catch(() => {});
+});

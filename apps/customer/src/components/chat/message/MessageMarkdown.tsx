@@ -169,6 +169,7 @@ const plainOf = (nodes: Inline[]): string =>
 type Ctx = {
   t: IshaPalette;
   placeNames: Set<string>;
+  placeNumbers?: Map<string, number>;
   onAskAbout?: (name: string) => void;
   onLink: (href: string) => void;
 };
@@ -219,15 +220,21 @@ function renderInline(nodes: Inline[], ctx: Ctx, keyBase = 'i'): React.ReactNode
           );
         }
         if (text && ctx.onAskAbout && ctx.placeNames.has(text.toLowerCase())) {
+          // Its pin number on the reply's map
+          const pinNo = ctx.placeNumbers?.get(text.toLowerCase());
           return (
+            <Text key={key}>
+              {!!pinNo && <Text style={[s.pinNo, { backgroundColor: t.ink, color: t.onInk }]}>{` ${pinNo} `}</Text>}
+              {!!pinNo && ' '}
             <Text
-              key={key}
+              key={`${key}-name`}
               onPress={() => ctx.onAskAbout?.(text)}
               style={[s.strong, s.askable, { color: t.text, textDecorationColor: t.borderStrong }]}
               accessibilityRole="button"
               accessibilityHint={`Ask Isha about ${text}`}
             >
               {renderInline(n.c, ctx, key)}
+            </Text>
             </Text>
           );
         }
@@ -246,12 +253,14 @@ function renderInline(nodes: Inline[], ctx: Ctx, keyBase = 'i'): React.ReactNode
 function MessageMarkdown({
   content,
   topPlaces,
+  placeNumbers,
   onAskAbout,
   streaming = false,
   textStyle,
 }: {
   content: string;
   topPlaces?: Array<{ name?: string }>;
+  placeNumbers?: Map<string, number>;
   onAskAbout?: (name: string) => void;
   streaming?: boolean;
   textStyle?: TextStyle;
@@ -263,7 +272,7 @@ function MessageMarkdown({
     () => new Set((topPlaces || []).map((p) => String(p?.name || '').toLowerCase()).filter(Boolean)),
     [topPlaces],
   );
-  const ctx: Ctx = { t, placeNames, onAskAbout, onLink: (href) => openHref(router, href) };
+  const ctx: Ctx = { t, placeNames, placeNumbers, onAskAbout, onLink: (href) => openHref(router, href) };
   const body: TextStyle = { color: t.body, ...s.body, ...textStyle };
   // Isha's typing cursor, after the last word of the last block
   const cursor = streaming ? <Text style={{ color: t.text }}> ▍</Text> : null;
@@ -383,10 +392,11 @@ const s = StyleSheet.create({
   h3: { fontSize: 15, lineHeight: 21, fontWeight: '600', marginBottom: 2 },
   strong: { fontWeight: '600' },
   askable: { textDecorationLine: 'underline', textDecorationStyle: 'dotted' },
+  pinNo: { fontSize: 11, fontWeight: '800', borderRadius: 9, overflow: 'hidden' },
   em: { fontStyle: 'italic' },
   del: { textDecorationLine: 'line-through' },
   link: { fontWeight: '500', textDecorationLine: 'underline' },
-  inlineCode: { fontFamily: 'Courier', fontSize: 13 },
+  inlineCode: { fontFamily: 'monospace', fontSize: 13 },
   dayChip: { fontSize: 13, fontWeight: '600' },
   li: { flexDirection: 'row', alignItems: 'flex-start' },
   marker: { width: 20 },
@@ -394,7 +404,7 @@ const s = StyleSheet.create({
   quote: { borderLeftWidth: 2, paddingLeft: 12 },
   hr: { height: StyleSheet.hairlineWidth, marginVertical: 12 },
   codeBlock: { borderRadius: 12, padding: 12 },
-  mono: { fontFamily: 'Courier', fontSize: 13, lineHeight: 19 },
+  mono: { fontFamily: 'monospace', fontSize: 13, lineHeight: 19 },
   table: { borderWidth: 1, borderRadius: 12 },
   tr: { flexDirection: 'row', borderBottomWidth: StyleSheet.hairlineWidth },
   td: { width: 128, paddingHorizontal: 12, paddingVertical: 8, fontSize: 13, lineHeight: 18 },

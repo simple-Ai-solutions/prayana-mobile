@@ -13,4 +13,8 @@ const makeAPICall = async (endpoint, options) => {
   if (typeof globalThis.__api !== 'function') throw new Error('no __api set by the test');
   return globalThis.__api(endpoint, options || {});
 };
-module.exports = { holidayPackagesAPI, activityMarketplaceAPI, esimAPI, makeAPICall };
+const makeChatAPICall = makeAPICall;
+const makeItineraryAPICall = makeAPICall;
+const getBaseURL = () => 'http://test';
+const getAuthHeaders = async () => ({});
+module.exports = { holidayPackagesAPI, activityMarketplaceAPI, esimAPI, makeAPICall, makeChatAPICall, makeItineraryAPICall, getBaseURL, getAuthHeaders };

@@ -30,6 +30,8 @@ function pageQuestions(entity: PageEntity | null) {
       return ['How much for three days?', 'Is fuel included?', 'Can I pick it up at the airport?'];
     case 'captain tour':
       return ['Who is this trip for?', 'Which dates still have seats?', "What's included?"];
+    case 'place':
+      return [`Timings and entry fee for ${entity.name}`, `How do I get to ${entity.name}?`, `What's near ${entity.name}?`];
     case 'destination':
       return [`Plan 3 days in ${entity.name}`, `Best time to visit ${entity.name}`, `Things to do in ${entity.name}`];
     default:

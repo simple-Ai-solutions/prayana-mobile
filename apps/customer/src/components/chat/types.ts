@@ -180,6 +180,8 @@ export interface ChatMessage {
   itineraryData?: { markdown?: any; structured?: any; data?: any } | null;
   requestData?: Partial<TripFormData> | null;
   metadata?: Record<string, unknown>;
+  /** 👍 / 👎 given to this reply (saved on the server too). */
+  feedback?: 'up' | 'down' | null;
 }
 
 /** A finished reply, whether it came over /send or /stream. */
@@ -223,6 +225,8 @@ export interface SavedConversation {
   sessionId: string | null;
   sessionKey: string | null;
   pinned?: boolean;
+  /** From the account (another phone or the website): messages load on open. */
+  remote?: boolean;
 }
 
 export type HandoffMode = 'ai' | 'queued' | 'human' | 'resolved';

@@ -134,6 +134,14 @@
       "./plugins/withModularHeaders",
       "./plugins/withStripPushEntitlements",
       "./plugins/withUpiQueries",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Prayana to use the microphone so you can speak to Isha.",
+          "speechRecognitionPermission": "Allow Prayana to turn your voice into text for Isha.",
+          "androidSpeechServicePackages": ["com.google.android.googlequicksearchbox"]
+        }
+      ],
       "./plugins/withNoFocusHighlight",
       "expo-video",
       [
