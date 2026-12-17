@@ -11,6 +11,7 @@ import { useIsha } from './ishaTheme';
 import { useChatStore } from './useChatStore';
 import { InkButton } from './ui';
 import type { TripQuestion } from './types';
+import { learnFrom, useIshaMemory } from './ishaMemory';
 
 /** "5 days" → "5-day". */
 const asLength = (days: unknown) => {
@@ -98,6 +99,7 @@ export default function TripChoices({
   const submit = () => {
     if (!ready) return;
     setSent(true);
+    useIshaMemory.getState().remember(learnFrom('trip', answers));
     onSubmit(tripRequest(destination, answers));
   };
 

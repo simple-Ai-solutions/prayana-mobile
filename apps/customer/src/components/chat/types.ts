@@ -80,9 +80,32 @@ export interface TripQuestion {
   note?: string;
 }
 
+/** One "Isha asks" question: a day, a count, a city or a plain choice. */
+export interface AskQuestion {
+  id: string;
+  label: string;
+  type?: 'choice' | 'date' | 'place' | string;
+  options: string[];
+  /** Words sent for an option ("2" → "2 people") */
+  values?: Record<string, string>;
+  hints?: Record<string, string>;
+  default?: string | null;
+  optional?: boolean;
+}
+
+/** The "Isha asks" card (action card type `ask_details`). */
+export interface AskCardData {
+  service: string;
+  title?: string;
+  button?: string;
+  /** The message the answers make; a part with an id drops out when unanswered */
+  parts: { text: string; id?: string }[];
+  questions: AskQuestion[];
+}
+
 /** One-tap prompts the agent sets up in `actionCards[]`. */
 export interface ActionCard {
-  type: 'confirm_booking' | 'book_cab' | 'buy_esim' | 'save_favorite' | 'view_itinerary' | 'trip_choices' | string;
+  type: 'confirm_booking' | 'book_cab' | 'buy_esim' | 'save_favorite' | 'view_itinerary' | 'trip_choices' | 'ask_details' | string;
   label: string;
   requiresAuth?: boolean;
   data?: any;

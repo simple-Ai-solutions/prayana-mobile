@@ -12,6 +12,7 @@ import ItineraryDayCards from './ItineraryDayCards';
 import ItineraryLoading from './ItineraryLoading';
 import ItineraryPreviewCard from './ItineraryPreviewCard';
 import TripChoices from './TripChoices';
+import AskDetails from './AskDetails';
 import TripPlannerCompact from './TripPlannerCompact';
 import ActionCards from './message/ActionCards';
 import ChatMapCard from './message/ChatMapCard';
@@ -271,6 +272,7 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
   const hasContent = !!content;
   const done = !isStreaming;
   const tripChoices = (actionCards || []).filter((c) => c.type === 'trip_choices');
+  const askCards = (actionCards || []).filter((c) => c.type === 'ask_details' && c.data?.questions?.length);
   const plan = itinerary || message.itineraryRef;
   const planDestination = detectedDestination || plan?.destination;
   // The reply's places, numbered for one map (not when the "nearby" map is
@@ -347,6 +349,12 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
       {done &&
         tripChoices.map((card, idx) => (
           <TripChoices key={`trip-${idx}`} data={card.data} locked={!isLatest} onSubmit={(text) => useChatStore.getState().sendMessage(text)} />
+        ))}
+
+      {/* "Isha asks": which day, how many people… as options to tap */}
+      {done &&
+        askCards.map((card, idx) => (
+          <AskDetails key={`ask-${idx}`} data={card.data} locked={!isLatest} onSubmit={(text) => useChatStore.getState().sendMessage(text)} />
         ))}
 
       {/* A plan the agent built: its cover, then day by day here in the chat */}

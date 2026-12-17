@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { makeItineraryAPICall } from '@prayana/shared-services';
 import { chatService, type ChatStreamError } from './chatService';
+import { prefsForServer, useIshaMemory } from './ishaMemory';
 import { chatError } from '../../lib/chatStream';
 import type {
   ChatContext,
@@ -375,6 +376,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   hydrate: () => {
     if (hydration) return hydration;
     hydration = (async () => {
+      useIshaMemory.getState().load();
       try {
         const [historyRaw, sessionRaw, guestRaw] = await Promise.all([
           AsyncStorage.getItem(HISTORY_STORAGE),
@@ -609,6 +611,10 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     const context: Record<string, unknown> = state.shareContext
       ? { destination: c.destination, pageEntity: c.pageEntity, currentView: c.currentView, userLocation: c.userLocation }
       : { destination: null, pageEntity: null, currentView: 'browsing', userLocation: c.userLocation };
+    // What Isha remembers (preselected, not asked again), and that this app
+    // can draw her tap-to-choose questions
+    context.prefs = prefsForServer(useIshaMemory.getState().prefs);
+    context.cards = ['ask_details'];
 
     try {
       let response: ChatResponse | null = null;
