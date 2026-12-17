@@ -13,7 +13,7 @@ interface CollaboratorAvatarsProps {
   maxVisible?: number;
 }
 
-const USER_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899', '#06B6D4'];
+const USER_COLORS = ['#111111', '#3F3F46', '#52525B', '#27272A', '#18181B', '#3F3F46', '#52525B'];
 
 function getColor(index: number): string {
   return USER_COLORS[index % USER_COLORS.length];
@@ -95,7 +95,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#10B981',
+    backgroundColor: '#111111',
     borderWidth: 1.5,
     borderColor: '#ffffff',
   },

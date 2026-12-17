@@ -31,8 +31,8 @@ import { goBack } from '../../lib/goBack';
 
 // ─── Cyan/sky-blue accent palette (PWA theme) ────────────────────────────────
 const P = {
-  50: '#ECFEFF', 100: '#CFFAFE', 200: '#A5F3FC', 300: '#67E8F9',
-  400: '#22D3EE', 500: '#06B6D4', 600: '#0891B2', 700: '#0E7490',
+  50: '#F4F4F5', 100: '#EDEDEE', 200: '#D4D4D8', 300: '#A1A1AA',
+  400: '#3F3F46', 500: '#111111', 600: '#111111', 700: '#111111',
 };
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -514,7 +514,7 @@ export default function DestinationsScreen() {
             <TextInput
               ref={searchInputRef}
               style={[styles.searchInput, { color: themeColors.text }]}
-              placeholder="Search destinations (e.g., Goa, Paris, Tokyo)"
+              placeholder="Search a place, e.g. Goa"
               placeholderTextColor={themeColors.textTertiary}
               value={searchQuery}
               onChangeText={(text) => {
@@ -675,7 +675,7 @@ export default function DestinationsScreen() {
                     style={styles.destRemoveBtn}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
-                    <Ionicons name="close" size={18} color={colors.error} />
+                    <Ionicons name="close" size={18} color="#111111" />
                   </TouchableOpacity>
                 </View>
 
@@ -885,10 +885,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[200],
   },
   stepDotCompleted: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
   stepDotCurrent: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -909,7 +909,7 @@ const styles = StyleSheet.create({
     maxWidth: 50,
   },
   stepConnectorActive: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
 
   // Search
@@ -1082,7 +1082,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   destImagePlaceholder: {
-    backgroundColor: P[50] || '#ECFEFF',
+    backgroundColor: P[50] || '#F4F4F5',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1121,7 +1121,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: colors.errorLight,
+    backgroundColor: '#F4F4F5',
   },
 
   // Duration Row

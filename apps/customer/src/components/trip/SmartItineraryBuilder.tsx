@@ -44,10 +44,10 @@ interface SmartItineraryBuilderProps {
 }
 
 const TIME_SLOT_COLORS: Record<TimeSlotKey, { color: string; bg: string; label: string; emoji: string }> = {
-  morning: { color: '#f59e0b', bg: '#fffbeb', label: 'Morning', emoji: '\u2600\uFE0F' },
-  afternoon: { color: '#3b82f6', bg: '#eff6ff', label: 'Afternoon', emoji: '\u2601\uFE0F' },
-  evening: { color: '#8b5cf6', bg: '#f5f3ff', label: 'Evening', emoji: '\uD83C\uDF19' },
-  night: { color: '#1e3a5f', bg: '#f0f4f8', label: 'Night', emoji: '\u2B50' },
+  morning: { color: '#111111', bg: '#F4F4F5', label: 'Morning', emoji: '\u2600\uFE0F' },
+  afternoon: { color: '#111111', bg: '#F4F4F5', label: 'Afternoon', emoji: '\u2601\uFE0F' },
+  evening: { color: '#111111', bg: '#F4F4F5', label: 'Evening', emoji: '\uD83C\uDF19' },
+  night: { color: '#111111', bg: '#F4F4F5', label: 'Night', emoji: '\u2B50' },
 };
 
 const SmartItineraryBuilder: React.FC<SmartItineraryBuilderProps> = ({
@@ -461,7 +461,7 @@ Return ONLY this JSON:
     <BottomModal ref={sheetRef} maxHeightPercent={0.92} fillHeight onChange={handleSheetChange}>
       <View style={styles.header}>
         <View style={styles.headerLeft}>
-          <Ionicons name="sparkles" size={20} color="#a855f7" />
+          <Ionicons name="sparkles" size={20} color="#111111" />
           <Text style={styles.headerTitle}>AI-Powered Itinerary</Text>
         </View>
         <TouchableOpacity
@@ -473,7 +473,7 @@ Return ONLY this JSON:
       </View>
 
       <View style={styles.destBadge}>
-        <Ionicons name="location" size={14} color={colors.primary[600]} />
+        <Ionicons name="location" size={14} color={'#111111'} />
         <Text style={styles.destBadgeText}>
           Day {dayIndex + 1} - {destinationName}
         </Text>
@@ -483,17 +483,17 @@ Return ONLY this JSON:
       {stats && suggestions.length > 0 && (
         <View style={styles.statsRow}>
           <View style={styles.statCard}>
-            <Ionicons name="location" size={14} color="#a855f7" />
+            <Ionicons name="location" size={14} color="#111111" />
             <Text style={styles.statValue}>{stats.totalPlaces}</Text>
             <Text style={styles.statLabel}>Places</Text>
           </View>
           <View style={styles.statCard}>
-            <Ionicons name="star" size={14} color="#f59e0b" />
+            <Ionicons name="star" size={14} color="#111111" />
             <Text style={styles.statValue}>{stats.avgRating.toFixed(1)}</Text>
             <Text style={styles.statLabel}>Avg Rating</Text>
           </View>
           <View style={styles.statCard}>
-            <Ionicons name="time" size={14} color="#3b82f6" />
+            <Ionicons name="time" size={14} color="#111111" />
             <Text style={styles.statValue}>{Object.keys(grouped).filter(k => grouped[k as TimeSlotKey].length > 0).length}</Text>
             <Text style={styles.statLabel}>Slots</Text>
           </View>
@@ -516,7 +516,7 @@ Return ONLY this JSON:
 
       {isGenerating && (
         <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color={colors.primary[500]} />
+          <ActivityIndicator size="large" color={'#111111'} />
           <Text style={styles.loadingTitle}>
             {generationStage === 'stage1'
               ? 'Discovering best places...'
@@ -558,7 +558,7 @@ Return ONLY this JSON:
               <Text style={styles.acceptAllText}>Accept All ({suggestions.length})</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.regenerateBtn} onPress={handleGenerate} activeOpacity={0.7}>
-              <Ionicons name="refresh" size={16} color={colors.primary[500]} />
+              <Ionicons name="refresh" size={16} color={'#111111'} />
               <Text style={styles.regenerateText}>Regenerate</Text>
             </TouchableOpacity>
           </View>
@@ -607,7 +607,7 @@ Return ONLY this JSON:
                           {/* Suggested time (PWA feature) */}
                           {item.suggestedTime ? (
                             <View style={styles.suggestedTimeRow}>
-                              <Ionicons name="time-outline" size={9} color="#3b82f6" />
+                              <Ionicons name="time-outline" size={9} color="#111111" />
                               <Text style={styles.suggestedTimeText}>{item.suggestedTime}</Text>
                             </View>
                           ) : null}
@@ -644,7 +644,7 @@ Return ONLY this JSON:
                           <Ionicons
                             name={isAdded ? 'checkmark' : 'add'}
                             size={18}
-                            color={isAdded ? colors.success : '#ffffff'}
+                            color={isAdded ? '#111111' : '#ffffff'}
                           />
                         </TouchableOpacity>
                       </View>
@@ -691,13 +691,13 @@ const styles = StyleSheet.create({
     marginTop: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
-    backgroundColor: colors.primary[50],
+    backgroundColor: '#F4F4F5',
     borderRadius: borderRadius.full,
   },
   destBadgeText: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
-    color: colors.primary[600],
+    color: '#111111',
   },
 
   // Stats Row (PWA-matching)
@@ -746,7 +746,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing['2xl'],
     paddingVertical: spacing.lg,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     borderRadius: borderRadius.xl,
     ...shadow.md,
   },
@@ -787,7 +787,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[300],
   },
   stageDotActive: {
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
   },
   stageLine: {
     width: 60,
@@ -795,7 +795,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[200],
   },
   stageLineActive: {
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
   },
   stageLabels: {
     flexDirection: 'row',
@@ -808,7 +808,7 @@ const styles = StyleSheet.create({
     fontWeight: fontWeight.medium,
   },
   stageLabelActive: {
-    color: colors.primary[500],
+    color: '#111111',
     fontWeight: fontWeight.semibold,
   },
 
@@ -829,12 +829,12 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.primary[300],
+    borderColor: '#A1A1AA',
   },
   retryBtnText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.medium,
-    color: colors.primary[500],
+    color: '#111111',
   },
   actionsRow: {
     flexDirection: 'row',
@@ -851,7 +851,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     paddingVertical: spacing.md,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     borderRadius: borderRadius.lg,
     ...shadow.sm,
   },
@@ -871,12 +871,12 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.primary[300],
+    borderColor: '#A1A1AA',
   },
   regenerateText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.medium,
-    color: colors.primary[500],
+    color: '#111111',
   },
   suggestionsContent: {
     paddingHorizontal: spacing.lg,
@@ -956,7 +956,7 @@ const styles = StyleSheet.create({
   },
   suggestedTimeText: {
     fontSize: 10,
-    color: '#3b82f6',
+    color: '#111111',
     fontWeight: fontWeight.medium,
   },
   suggestionDesc: {
@@ -995,13 +995,13 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 17,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.sm,
   },
   addBtnAdded: {
-    backgroundColor: colors.successLight,
+    backgroundColor: '#F4F4F5',
   },
   footer: {
     textAlign: 'center',

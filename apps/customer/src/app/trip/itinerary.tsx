@@ -343,7 +343,7 @@ export default function ItineraryScreen() {
           <Ionicons
             name={isBookmarked ? 'bookmark' : 'bookmark-outline'}
             size={20}
-            color={isBookmarked ? '#06B6D4' : themeColors.text}
+            color={isBookmarked ? '#111111' : themeColors.text}
           />
         </TouchableOpacity>
       </View>
@@ -358,7 +358,7 @@ export default function ItineraryScreen() {
           <Ionicons
             name="book-outline"
             size={16}
-            color={activeTab === 'guide' ? '#06B6D4' : themeColors.textSecondary}
+            color={activeTab === 'guide' ? '#111111' : themeColors.textSecondary}
           />
           <Text style={[styles.tabText, { color: themeColors.textSecondary }, activeTab === 'guide' && styles.tabTextActive]}>
             Travel Guide
@@ -373,7 +373,7 @@ export default function ItineraryScreen() {
           <Ionicons
             name="git-branch-outline"
             size={16}
-            color={activeTab === 'timeline' ? '#06B6D4' : themeColors.textSecondary}
+            color={activeTab === 'timeline' ? '#111111' : themeColors.textSecondary}
           />
           <Text style={[styles.tabText, { color: themeColors.textSecondary }, activeTab === 'timeline' && styles.tabTextActive]}>
             Timeline
@@ -388,7 +388,7 @@ export default function ItineraryScreen() {
           <Ionicons
             name="briefcase-outline"
             size={16}
-            color={activeTab === 'essentials' ? '#06B6D4' : themeColors.textSecondary}
+            color={activeTab === 'essentials' ? '#111111' : themeColors.textSecondary}
           />
           <Text style={[styles.tabText, { color: themeColors.textSecondary }, activeTab === 'essentials' && styles.tabTextActive]}>
             Essentials
@@ -416,7 +416,7 @@ export default function ItineraryScreen() {
               accessibilityLabel="Regenerate timeline"
               activeOpacity={0.7}
             >
-              <Ionicons name="refresh" size={14} color="#06B6D4" />
+              <Ionicons name="refresh" size={14} color="#111111" />
               <Text style={styles.regenerateText}>Regenerate timeline</Text>
             </TouchableOpacity>
           ) : null}
@@ -436,9 +436,9 @@ const styles = StyleSheet.create({
   regenerateBtn: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
     marginHorizontal: spacing.lg, marginTop: spacing.md, paddingVertical: 10,
-    borderRadius: 999, borderWidth: 1, borderColor: '#06B6D4',
+    borderRadius: 999, borderWidth: 1, borderColor: '#111111',
   },
-  regenerateText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: '#06B6D4' },
+  regenerateText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: '#111111' },
   container: {
     flex: 1,
     backgroundColor: colors.background,
@@ -493,7 +493,7 @@ const styles = StyleSheet.create({
     borderBottomColor: 'transparent',
   },
   tabActive: {
-    borderBottomColor: '#06B6D4',
+    borderBottomColor: '#111111',
   },
   tabText: {
     fontSize: fontSize.sm,
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   tabTextActive: {
-    color: '#06B6D4',
+    color: '#111111',
     fontWeight: fontWeight.semibold,
   },
 });

@@ -50,8 +50,8 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 // PWA cyan/sky-blue accent palette (overrides app's orange brand for this screen)
 const P = {
-  50: '#ECFEFF', 100: '#CFFAFE', 200: '#A5F3FC', 300: '#67E8F9',
-  400: '#22D3EE', 500: '#06B6D4', 600: '#0891B2', 700: '#0E7490',
+  50: '#F4F4F5', 100: '#EDEDEE', 200: '#D4D4D8', 300: '#A1A1AA',
+  400: '#3F3F46', 500: '#111111', 600: '#111111', 700: '#111111',
 };
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -62,15 +62,16 @@ interface TimeSlotConfig {
   key: TimeSlotKey;
   label: string;
   emoji: string;
+  icon: keyof typeof Ionicons.glyphMap;
   color: string;
   bgColor: string;
 }
 
 const TIME_SLOTS: TimeSlotConfig[] = [
-  { key: 'morning', label: 'Morning', emoji: '\u2600\uFE0F', color: '#f59e0b', bgColor: '#fffbeb' },
-  { key: 'afternoon', label: 'Afternoon', emoji: '\u2601\uFE0F', color: '#3b82f6', bgColor: '#eff6ff' },
-  { key: 'evening', label: 'Evening', emoji: '\uD83C\uDF19', color: '#8b5cf6', bgColor: '#f5f3ff' },
-  { key: 'night', label: 'Night', emoji: '\u2B50', color: '#1e3a5f', bgColor: '#f0f4f8' },
+  { key: 'morning', label: 'Morning', emoji: '\u2600\uFE0F', icon: 'sunny-outline', color: '#111111', bgColor: '#F4F4F5' },
+  { key: 'afternoon', label: 'Afternoon', emoji: '\u2601\uFE0F', icon: 'partly-sunny-outline', color: '#111111', bgColor: '#F4F4F5' },
+  { key: 'evening', label: 'Evening', emoji: '\uD83C\uDF19', icon: 'moon-outline', color: '#111111', bgColor: '#F4F4F5' },
+  { key: 'night', label: 'Night', emoji: '\u2B50', icon: 'star-outline', color: '#111111', bgColor: '#F4F4F5' },
 ];
 
 interface Activity {
@@ -820,7 +821,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
       <View style={[styles.aiPanel, { backgroundColor: themeColors.surface }]}>
         <View style={styles.aiPanelHeader}>
           <View style={styles.aiPanelHeaderLeft}>
-            <Ionicons name="sparkles" size={16} color="#06B6D4" />
+            <Ionicons name="sparkles" size={16} color="#111111" />
             <Text style={styles.aiPanelTitle}>AI Suggestions</Text>
           </View>
           <View style={styles.aiPanelHeaderRight}>
@@ -829,7 +830,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
               style={styles.aiRefreshBtn}
             >
-              <Ionicons name="refresh" size={16} color="#06B6D4" />
+              <Ionicons name="refresh" size={16} color="#111111" />
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => {
@@ -845,7 +846,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
 
         {isGeneratingAI ? (
           <View style={styles.aiLoading}>
-            <ActivityIndicator size="large" color="#06B6D4" />
+            <ActivityIndicator size="large" color="#111111" />
             <Text style={[styles.aiLoadingText, { color: themeColors.text }]}>Generating smart suggestions...</Text>
             <Text style={styles.aiLoadingSubtext}>
               Analyzing {currentDestination?.name} attractions, ratings & routes
@@ -877,7 +878,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                 <View key={slot.key} style={styles.aiSlotSection}>
                   {/* Slot Header with time range */}
                   <View style={[styles.aiSlotHeader, { backgroundColor: slot.bgColor }]}>
-                    <Text style={{ fontSize: 14 }}>{slot.emoji}</Text>
+                    <Ionicons name={slot.icon} size={15} color="#111111" />
                     <View style={styles.aiSlotHeaderContent}>
                       <Text style={[styles.aiSlotLabel, { color: slot.color }]}>
                         {slot.label}
@@ -913,7 +914,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                         ) : null}
                         <View style={styles.aiSuggestionMeta}>
                           <View style={styles.aiSuggestionMetaItem}>
-                            <Ionicons name="star" size={9} color="#f59e0b" />
+                            <Ionicons name="star" size={9} color="#111111" />
                             <Text style={[styles.aiSuggestionMetaText, { color: themeColors.textSecondary }]}>{suggestion.rating.toFixed(1)}</Text>
                           </View>
                           <View style={styles.aiSuggestionMetaItem}>
@@ -935,7 +936,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                           onPress={() => openBookable(suggestion.bookable!)}
                           activeOpacity={0.85}
                         >
-                          <Ionicons name="pricetag" size={13} color="#EA580C" />
+                          <Ionicons name="pricetag" size={13} color="#111111" />
                         </TouchableOpacity>
                       )}
                       <TouchableOpacity
@@ -1025,7 +1026,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           <Text style={[styles.emptyDaysSubtitle, { color: themeColors.textTertiary }]}>
             Go back and add destinations with durations first
           </Text>
-          <TouchableOpacity style={styles.emptyDaysBtn} onPress={handleBack}>
+          <TouchableOpacity style={styles.emptyDaysBtn} onPress={() => router.replace('/trip/destinations' as any)}>
             <Text style={styles.emptyDaysBtnText}>Back to Destinations</Text>
           </TouchableOpacity>
         </View>
@@ -1216,7 +1217,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                   onPress={() => setAddPanelSlot(slot.key)}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.addPanelSlotEmoji}>{slot.emoji}</Text>
+                  <Ionicons name={slot.icon} size={15} color={addPanelSlot === slot.key ? '#111111' : themeColors.textSecondary} />
                   <Text style={[styles.addPanelSlotLabel, { color: themeColors.textSecondary }, addPanelSlot === slot.key && { color: slot.color, fontWeight: fontWeight.bold }]}>
                     {slot.label}
                   </Text>
@@ -1357,7 +1358,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
             {/* Custom add */}
             {addSearchQuery.trim().length > 0 && (
               <TouchableOpacity style={[styles.addPanelCustomBtn, { backgroundColor: themeColors.surface }]} onPress={handleAddCustomFromPanel} activeOpacity={0.7}>
-                <Ionicons name="add" size={14} color="#8b5cf6" />
+                <Ionicons name="add" size={14} color="#111111" />
                 <Text style={styles.addPanelCustomText}>Add "{addSearchQuery.trim()}"</Text>
               </TouchableOpacity>
             )}
@@ -1394,7 +1395,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           onPress={() => budgetSheetRef.current?.expand()}
           activeOpacity={0.7}
         >
-          <Ionicons name="wallet-outline" size={18} color="#f59e0b" />
+          <Ionicons name="wallet-outline" size={18} color="#111111" />
           <Text style={styles.budgetInlineBtnText}>Budget Tracker</Text>
           <Ionicons name="chevron-forward" size={16} color={themeColors.textTertiary} />
         </TouchableOpacity>
@@ -1406,7 +1407,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
             onPress={() => setShowScheduleModal(true)}
             activeOpacity={0.7}
           >
-            <Ionicons name="grid-outline" size={16} color="#0891b2" />
+            <Ionicons name="grid-outline" size={16} color="#111111" />
             <Text style={styles.viewScheduleBtnText}>View Day Schedule</Text>
           </TouchableOpacity>
         )}
@@ -1442,7 +1443,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           onPress={() => setShowMapModal(true)}
           activeOpacity={0.85}
         >
-          <Ionicons name="map" size={15} color="#10b981" />
+          <Ionicons name="map" size={15} color="#111111" />
           <Text style={styles.floatingMapBtnText}>View Map</Text>
         </TouchableOpacity>
       )}
@@ -1506,7 +1507,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           <View style={[styles.scheduleSheet, { backgroundColor: themeColors.surface }]}>
             <View style={[styles.scheduleHeader, { borderBottomColor: themeColors.border }]}>
               <View style={styles.scheduleHeaderLeft}>
-                <Ionicons name="grid-outline" size={18} color="#0891b2" />
+                <Ionicons name="grid-outline" size={18} color="#111111" />
                 <View>
                   <Text style={[styles.scheduleTitle, { color: themeColors.text }]}>
                     {currentDay?.title || 'Day'} Schedule
@@ -1552,7 +1553,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                     <View style={{ width: 70 }}>
                       <View style={[styles.scheduleSlotBadge, { backgroundColor: slotConfig?.bgColor || colors.gray[100] }]}>
                         <Text style={[styles.scheduleSlotBadgeText, { color: slotConfig?.color || colors.textSecondary }]}>
-                          {slotConfig?.emoji} {time || slotConfig?.label}
+                          {slotConfig ? <Ionicons name={slotConfig.icon} size={11} color={slotConfig.color} /> : null} {time || slotConfig?.label}
                         </Text>
                       </View>
                       {endHour ? <Text style={[styles.scheduleDuration, { color: themeColors.textTertiary }]}>{endHour}h</Text> : null}
@@ -1668,7 +1669,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
                       onPress={() => handleChangeTimeSlot(slot.key)}
                       activeOpacity={0.7}
                     >
-                      <Text style={{ fontSize: 14 }}>{slot.emoji}</Text>
+                      <Ionicons name={slot.icon} size={15} color="#111111" />
                       <Text
                         style={[
                           styles.editSlotBtnText,
@@ -1823,10 +1824,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[200],
   },
   stepDotCompleted: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
   stepDotCurrent: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -1847,7 +1848,7 @@ const styles = StyleSheet.create({
     maxWidth: 50,
   },
   stepConnectorActive: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
 
   // Day Tabs
@@ -1874,8 +1875,8 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   dayTabSelected: {
-    borderColor: '#8b5cf6',
-    backgroundColor: '#f5f3ff',
+    borderColor: '#111111',
+    backgroundColor: '#F4F4F5',
   },
   dayTabLabel: {
     fontSize: fontSize.sm,
@@ -1883,7 +1884,7 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   dayTabLabelSelected: {
-    color: '#8b5cf6',
+    color: '#111111',
   },
   dayTabDest: {
     fontSize: fontSize.xs,
@@ -1892,7 +1893,7 @@ const styles = StyleSheet.create({
     maxWidth: 80,
   },
   dayTabDestSelected: {
-    color: '#7c3aed',
+    color: '#111111',
   },
   dayTabBadge: {
     position: 'absolute',
@@ -1906,7 +1907,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dayTabBadgeSelected: {
-    backgroundColor: '#8b5cf6',
+    backgroundColor: '#111111',
   },
   dayTabBadgeText: {
     fontSize: 10,
@@ -1961,7 +1962,7 @@ const styles = StyleSheet.create({
   floatingMapBtnText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
-    color: '#10b981',
+    color: '#111111',
   },
   // Map Modal
   mapModalSafeArea: {
@@ -2023,7 +2024,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: '#a855f7',
+    backgroundColor: '#111111',
     ...shadow.sm,
   },
   iconBtnCyan: {
@@ -2032,7 +2033,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     ...shadow.sm,
   },
   // Labelled AI buttons — discoverable replacements for the bare icon buttons.
@@ -2043,7 +2044,7 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 12,
     borderRadius: borderRadius.full,
-    backgroundColor: '#a855f7',
+    backgroundColor: '#111111',
     ...shadow.sm,
   },
   aiLabelBtnCyan: {
@@ -2053,7 +2054,7 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 12,
     borderRadius: borderRadius.full,
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     ...shadow.sm,
   },
   aiLabelBtnText: {
@@ -2070,15 +2071,15 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm + 2,
     paddingHorizontal: spacing.md,
     borderRadius: borderRadius.lg,
-    backgroundColor: '#ECFEFF',
+    backgroundColor: '#F4F4F5',
     borderWidth: 1,
-    borderColor: '#A5F3FC',
+    borderColor: '#D4D4D8',
   },
   autoPlanBannerText: {
     flex: 1,
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
-    color: '#0E7490',
+    color: '#111111',
   },
 
   // Scroll Content
@@ -2269,11 +2270,11 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: '#e9d5ff',
+    borderColor: '#D4D4D8',
   },
   addPanelCustomText: {
     fontSize: fontSize.xs,
-    color: '#7c3aed',
+    color: '#111111',
   },
   addPanelBrowseBtn: {
     flexDirection: 'row',
@@ -2300,7 +2301,7 @@ const styles = StyleSheet.create({
   aiPanel: {
     backgroundColor: colors.background,
     borderWidth: 1,
-    borderColor: '#a5f3fc',
+    borderColor: '#D4D4D8',
     borderRadius: borderRadius.xl,
     marginBottom: spacing.lg,
     overflow: 'hidden',
@@ -2311,9 +2312,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    backgroundColor: '#ecfeff',
+    backgroundColor: '#F4F4F5',
     borderBottomWidth: 1,
-    borderBottomColor: '#a5f3fc',
+    borderBottomColor: '#D4D4D8',
   },
   aiPanelHeaderLeft: {
     flexDirection: 'row',
@@ -2331,12 +2332,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: 14,
-    backgroundColor: '#ccfbf7',
+    backgroundColor: '#F4F4F5',
   },
   aiPanelTitle: {
     fontSize: fontSize.md,
     fontWeight: fontWeight.semibold,
-    color: '#0891b2',
+    color: '#111111',
   },
   aiLoading: {
     alignItems: 'center',
@@ -2459,12 +2460,12 @@ const styles = StyleSheet.create({
     color: colors.textTertiary,
     paddingVertical: spacing.md,
   },
-  aiAddBtnAdded: { backgroundColor: '#10b981' },
+  aiAddBtnAdded: { backgroundColor: '#111111' },
   aiAddBtn: {
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -2472,9 +2473,9 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: '#FFF7ED',
+    backgroundColor: '#F4F4F5',
     borderWidth: 1,
-    borderColor: '#FED7AA',
+    borderColor: '#D4D4D8',
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 6,
@@ -2501,14 +2502,14 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     marginBottom: spacing.lg,
     borderRadius: borderRadius.lg,
-    backgroundColor: '#f0fdfa',
+    backgroundColor: '#F4F4F5',
     borderWidth: 1,
-    borderColor: '#99f6e4',
+    borderColor: '#A1A1AA',
   },
   viewScheduleBtnText: {
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
-    color: '#0891b2',
+    color: '#111111',
   },
 
   // Day Notes
@@ -2581,7 +2582,7 @@ const styles = StyleSheet.create({
   scheduleTableHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0891b2',
+    backgroundColor: '#111111',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
   },
@@ -2601,7 +2602,7 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.gray[100],
   },
   scheduleRowAlt: {
-    backgroundColor: '#f0fdfa',
+    backgroundColor: '#F4F4F5',
   },
   scheduleRowNum: {
     fontSize: fontSize.sm,
@@ -2744,15 +2745,15 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     marginBottom: spacing.lg,
     borderRadius: borderRadius.lg,
-    backgroundColor: '#fffbeb',
+    backgroundColor: '#F4F4F5',
     borderWidth: 1,
-    borderColor: '#fde68a',
+    borderColor: '#D4D4D8',
   },
   budgetInlineBtnText: {
     flex: 1,
     fontSize: fontSize.sm,
     fontWeight: fontWeight.semibold,
-    color: '#92400e',
+    color: '#111111',
   },
 
   // Edit Activity Modal

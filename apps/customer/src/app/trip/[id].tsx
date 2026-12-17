@@ -37,7 +37,12 @@ export default function OpenTripScreen() {
         return;
       }
       loadTrip({ ...trip, tripId: trip.tripId || trip._id });
-      router.replace('/trip/planner' as any);
+      // Open the step the trip has reached: a draft without dates goes to
+      // setup, one without places to destinations, else the planner (it used
+      // to always open the planner, which is empty for a draft).
+      const hasPlaces = Array.isArray(trip.destinations) && trip.destinations.length > 0;
+      const step = !trip.startDate || !trip.endDate ? '/trip/setup' : hasPlaces ? '/trip/planner' : '/trip/destinations';
+      router.replace(step as any);
     } catch (err: any) {
       const msg = String(err?.message || '');
       setError(
@@ -68,7 +73,7 @@ export default function OpenTripScreen() {
           </>
         ) : (
           <>
-            <ActivityIndicator size="large" color={colors.primary[500]} />
+            <ActivityIndicator size="large" color={'#111111'} />
             <Text style={[styles.loadingText, { color: themeColors.textSecondary }]}>Opening your trip…</Text>
           </>
         )}
@@ -83,6 +88,6 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 32, gap: 14 },
   loadingText: { fontSize: 14 },
   errorText: { fontSize: 15, textAlign: 'center', lineHeight: 22 },
-  retry: { marginTop: 4, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 999, backgroundColor: colors.primary[500] },
+  retry: { marginTop: 4, paddingHorizontal: 22, paddingVertical: 10, borderRadius: 999, backgroundColor: '#111111' },
   retryText: { color: '#fff', fontWeight: '700', fontSize: 14 },
 });

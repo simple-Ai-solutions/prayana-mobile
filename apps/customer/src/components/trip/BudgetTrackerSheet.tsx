@@ -32,11 +32,11 @@ interface BudgetTrackerSheetProps {
 }
 
 const CATEGORIES = [
-  { key: 'accommodation', label: 'Stay', icon: 'bed-outline', color: '#8B5CF6' },
-  { key: 'food', label: 'Food', icon: 'restaurant-outline', color: '#F59E0B' },
-  { key: 'transport', label: 'Transport', icon: 'car-outline', color: '#3B82F6' },
-  { key: 'activities', label: 'Activities', icon: 'ticket-outline', color: '#10B981' },
-  { key: 'shopping', label: 'Shopping', icon: 'bag-outline', color: '#EC4899' },
+  { key: 'accommodation', label: 'Stay', icon: 'bed-outline', color: '#111111' },
+  { key: 'food', label: 'Food', icon: 'restaurant-outline', color: '#111111' },
+  { key: 'transport', label: 'Transport', icon: 'car-outline', color: '#111111' },
+  { key: 'activities', label: 'Activities', icon: 'ticket-outline', color: '#111111' },
+  { key: 'shopping', label: 'Shopping', icon: 'bag-outline', color: '#111111' },
   { key: 'misc', label: 'Other', icon: 'ellipsis-horizontal', color: '#6B7280' },
 ] as const;
 
@@ -44,10 +44,10 @@ type CategoryKey = typeof CATEGORIES[number]['key'];
 type TabKey = 'overview' | 'expenses' | 'add' | 'settle';
 
 // Cyan accent to match the planner theme (PWA parity).
-const ACCENT = '#06B6D4';
+const ACCENT = '#111111';
 
 // Deterministic color per participant (mirrors the PWA avatar palette).
-const MEMBER_COLORS = ['#06B6D4', '#8B5CF6', '#F59E0B', '#10B981', '#EF4444', '#EC4899', '#3B82F6', '#F97316', '#14B8A6', '#A855F7'];
+const MEMBER_COLORS = ['#111111', '#3F3F46', '#52525B', '#27272A', '#18181B', '#3F3F46', '#52525B', '#27272A', '#111111', '#3F3F46'];
 function colorForId(id: string): string {
   let hash = 0;
   for (let i = 0; i < id.length; i++) hash = id.charCodeAt(i) + ((hash << 5) - hash);
@@ -369,7 +369,7 @@ const BudgetTrackerSheet: React.FC<BudgetTrackerSheetProps> = ({ sheetRef }) => 
               styles.progressFill,
               {
                 width: `${progress * 100}%`,
-                backgroundColor: progress > 0.9 ? colors.error : progress > 0.7 ? '#F59E0B' : colors.success,
+                backgroundColor: progress > 0.9 ? colors.error : progress > 0.7 ? '#111111' : '#111111',
               },
             ]}
           />
@@ -385,15 +385,15 @@ const BudgetTrackerSheet: React.FC<BudgetTrackerSheetProps> = ({ sheetRef }) => 
       {/* You owe / you're owed banner (shared trips) */}
       {isShared && Math.abs(myNet) > 0.01 && (
         <TouchableOpacity
-          style={[styles.owedBanner, { backgroundColor: (myNet > 0 ? colors.success : colors.error) + '15', borderColor: (myNet > 0 ? colors.success : colors.error) + '40' }]}
+          style={[styles.owedBanner, { backgroundColor: (myNet > 0 ? '#111111' : colors.error) + '15', borderColor: (myNet > 0 ? '#111111' : colors.error) + '40' }]}
           onPress={() => setActiveTab('settle')}
           activeOpacity={0.8}
         >
-          <Ionicons name={myNet > 0 ? 'arrow-down-circle' : 'arrow-up-circle'} size={20} color={myNet > 0 ? colors.success : colors.error} />
-          <Text style={[styles.owedText, { color: myNet > 0 ? colors.success : colors.error }]}>
+          <Ionicons name={myNet > 0 ? 'arrow-down-circle' : 'arrow-up-circle'} size={20} color={myNet > 0 ? '#111111' : colors.error} />
+          <Text style={[styles.owedText, { color: myNet > 0 ? '#111111' : colors.error }]}>
             {myNet > 0 ? `You're owed ${fmt(myNet)}` : `You owe ${fmt(Math.abs(myNet))}`}
           </Text>
-          <Ionicons name="chevron-forward" size={16} color={myNet > 0 ? colors.success : colors.error} />
+          <Ionicons name="chevron-forward" size={16} color={myNet > 0 ? '#111111' : colors.error} />
         </TouchableOpacity>
       )}
 
@@ -616,12 +616,12 @@ const BudgetTrackerSheet: React.FC<BudgetTrackerSheetProps> = ({ sheetRef }) => 
                 })}
                 {/* Running total / validation hint */}
                 {splitMode === 'byAmount' && (
-                  <Text style={[styles.splitHint, Math.abs(amountDiff) < 0.02 ? { color: colors.success } : { color: colors.error }]}>
+                  <Text style={[styles.splitHint, Math.abs(amountDiff) < 0.02 ? { color: '#111111' } : { color: colors.error }]}>
                     {fmt(customAmountsSum)} of {fmt(totalAmount || 0)}{Math.abs(amountDiff) >= 0.02 ? `  ·  ${amountDiff > 0 ? 'short' : 'over'} ${fmt(Math.abs(amountDiff))}` : '  ·  ✓'}
                   </Text>
                 )}
                 {splitMode === 'byPercent' && (
-                  <Text style={[styles.splitHint, Math.abs(percentDiff) < 0.5 ? { color: colors.success } : { color: colors.error }]}>
+                  <Text style={[styles.splitHint, Math.abs(percentDiff) < 0.5 ? { color: '#111111' } : { color: colors.error }]}>
                     {customPercentSum.toFixed(0)}% of 100%{Math.abs(percentDiff) >= 0.5 ? `  ·  ${percentDiff > 0 ? 'short' : 'over'} ${Math.abs(percentDiff).toFixed(0)}%` : '  ·  ✓'}
                   </Text>
                 )}
@@ -691,7 +691,7 @@ const BudgetTrackerSheet: React.FC<BudgetTrackerSheetProps> = ({ sheetRef }) => 
               <Text
                 style={[
                   styles.personBalance,
-                  { color: s.netBalance > 0.01 ? colors.success : s.netBalance < -0.01 ? colors.error : colors.textTertiary },
+                  { color: s.netBalance > 0.01 ? '#111111' : s.netBalance < -0.01 ? colors.error : colors.textTertiary },
                 ]}
               >
                 {s.netBalance > 0.01 ? `+${fmt(s.netBalance)}` : s.netBalance < -0.01 ? `-${fmt(Math.abs(s.netBalance))}` : 'settled'}
@@ -705,7 +705,7 @@ const BudgetTrackerSheet: React.FC<BudgetTrackerSheetProps> = ({ sheetRef }) => 
       <Text style={[styles.sectionTitle, { marginTop: spacing.lg }]}>Settle Up</Text>
       {settlements.length === 0 ? (
         <View style={styles.allSettled}>
-          <Ionicons name="checkmark-done-circle" size={28} color={colors.success} />
+          <Ionicons name="checkmark-done-circle" size={28} color={'#111111'} />
           <Text style={styles.allSettledText}>All settled up 🎉</Text>
         </View>
       ) : (
@@ -815,7 +815,7 @@ const styles = StyleSheet.create({
   progressFill: { height: '100%', borderRadius: 4 },
   progressLabels: { flexDirection: 'row', justifyContent: 'space-between' },
   spentLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.medium, color: colors.textSecondary },
-  remainingLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.medium, color: colors.success },
+  remainingLabel: { fontSize: fontSize.xs, fontWeight: fontWeight.medium, color: '#111111' },
   sectionTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   categoryCard: { width: '30%', alignItems: 'center', gap: spacing.xs, padding: spacing.md, backgroundColor: colors.gray[50], borderRadius: borderRadius.lg },
@@ -896,7 +896,7 @@ const styles = StyleSheet.create({
   settleText: { flex: 1, fontSize: fontSize.sm, color: colors.text },
   settleAmount: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.text },
   settleBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 999, borderWidth: 1, borderColor: ACCENT },
-  settleBtnDone: { backgroundColor: colors.success, borderColor: colors.success },
+  settleBtnDone: { backgroundColor: '#111111', borderColor: '#111111' },
   settleBtnText: { fontSize: fontSize.xs, fontWeight: fontWeight.semibold, color: ACCENT },
 
   // Currency picker

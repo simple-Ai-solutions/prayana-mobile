@@ -20,8 +20,8 @@ import { useAuth } from '@prayana/shared-hooks';
 import { goBack } from '../../lib/goBack';
 
 const P = {
-  50: '#ECFEFF', 100: '#CFFAFE', 200: '#A5F3FC', 300: '#67E8F9',
-  400: '#22D3EE', 500: '#06B6D4', 600: '#0891B2', 700: '#0E7490',
+  50: '#F4F4F5', 100: '#EDEDEE', 200: '#D4D4D8', 300: '#A1A1AA',
+  400: '#3F3F46', 500: '#111111', 600: '#111111', 700: '#111111',
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -47,12 +47,6 @@ const BUDGET_LABELS: Record<string, string> = {
   budget: 'Budget',
   moderate: 'Moderate',
   luxury: 'Luxury',
-};
-
-const BUDGET_EMOJIS: Record<string, string> = {
-  budget: '\uD83D\uDCB0',
-  moderate: '\uD83D\uDC8E',
-  luxury: '\uD83D\uDC51',
 };
 
 const TRIP_TYPE_LABELS: Record<string, string> = {
@@ -337,24 +331,24 @@ export default function ReviewScreen() {
       </View>
       <View style={[styles.statDivider, { backgroundColor: themeColors.border }]} />
       <View style={styles.statItem}>
-        <View style={[styles.statIcon, { backgroundColor: colors.successLight }]}>
-          <Ionicons name="checkmark-circle-outline" size={18} color={colors.success} />
+        <View style={[styles.statIcon, { backgroundColor: '#F4F4F5' }]}>
+          <Ionicons name="checkmark-circle-outline" size={18} color={'#111111'} />
         </View>
         <Text style={[styles.statValue, { color: themeColors.text }]}>{totalActivities}</Text>
         <Text style={[styles.statLabel, { color: themeColors.textTertiary }]}>Activities</Text>
       </View>
       <View style={[styles.statDivider, { backgroundColor: themeColors.border }]} />
       <View style={styles.statItem}>
-        <View style={[styles.statIcon, { backgroundColor: colors.infoLight }]}>
-          <Ionicons name="location-outline" size={18} color={colors.info} />
+        <View style={[styles.statIcon, { backgroundColor: '#F4F4F5' }]}>
+          <Ionicons name="location-outline" size={18} color={'#111111'} />
         </View>
         <Text style={[styles.statValue, { color: themeColors.text }]}>{totalDestinations}</Text>
         <Text style={[styles.statLabel, { color: themeColors.textTertiary }]}>Places</Text>
       </View>
       <View style={[styles.statDivider, { backgroundColor: themeColors.border }]} />
       <View style={styles.statItem}>
-        <View style={[styles.statIcon, { backgroundColor: colors.warningLight }]}>
-          <Ionicons name="people-outline" size={18} color={colors.warning} />
+        <View style={[styles.statIcon, { backgroundColor: '#F4F4F5' }]}>
+          <Ionicons name="people-outline" size={18} color={'#111111'} />
         </View>
         <Text style={[styles.statValue, { color: themeColors.text }]}>{travelers + kids}</Text>
         <Text style={[styles.statLabel, { color: themeColors.textTertiary }]}>Travelers</Text>
@@ -459,7 +453,7 @@ export default function ReviewScreen() {
           <View style={styles.summaryRow}>
             <Ionicons name="wallet-outline" size={16} color={themeColors.textSecondary} />
             <Text style={[styles.summaryValue, { color: themeColors.textSecondary }]}>
-              {BUDGET_EMOJIS[budget] || ''} {BUDGET_LABELS[budget] || budget}
+              {BUDGET_LABELS[budget] || budget}
             </Text>
           </View>
 
@@ -546,12 +540,12 @@ export default function ReviewScreen() {
                             <View style={styles.activityListMeta}>
                               <Text style={[styles.activityListSlot, { color: themeColors.textTertiary }]}>
                                 {act.timeSlot === 'morning'
-                                  ? '\u2600\uFE0F Morning'
+                                  ? 'Morning'
                                   : act.timeSlot === 'afternoon'
-                                  ? '\u2601\uFE0F Afternoon'
+                                  ? 'Afternoon'
                                   : act.timeSlot === 'evening'
-                                  ? '\uD83C\uDF19 Evening'
-                                  : '\u2B50 Night'}
+                                  ? 'Evening'
+                                  : 'Night'}
                               </Text>
                               {act.duration ? (
                                 <Text style={[styles.activityListDuration, { color: themeColors.textTertiary }]}>{act.duration}h</Text>
@@ -579,6 +573,9 @@ export default function ReviewScreen() {
           <Text style={styles.shareBtnText} numberOfLines={1}>Share</Text>
         </TouchableOpacity>
         <TouchableOpacity
+          // Gesture-handler touchables put `style` on an inner view; the
+          // outer one needs flex too, or the button shrinks to its text.
+          containerStyle={{ flex: 1 }}
           style={[styles.saveButton, isSaving && styles.saveButtonDisabled]}
           onPress={handleSave}
           activeOpacity={0.8}
@@ -678,10 +675,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[200],
   },
   stepDotCompleted: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
   stepDotCurrent: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -702,7 +699,7 @@ const styles = StyleSheet.create({
     maxWidth: 50,
   },
   stepConnectorActive: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
 
   // Scroll Content

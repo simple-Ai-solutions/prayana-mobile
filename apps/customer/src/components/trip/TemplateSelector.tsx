@@ -117,7 +117,7 @@ const TemplateSelector: React.FC = () => {
                 {photo ? <Image source={{ uri: photo }} style={StyleSheet.absoluteFill} contentFit="cover" transition={250} cachePolicy="memory-disk" /> : null}
                 <LinearGradient colors={['rgba(0,0,0,0.3)', 'rgba(0,0,0,0)', 'rgba(0,0,0,0.75)']} locations={[0, 0.35, 1]} style={StyleSheet.absoluteFill} />
                 <View style={styles.days}>
-                  <Ionicons name="time" size={10} color="#f97316" />
+                  <Ionicons name="time" size={10} color="#111111" />
                   <Text style={styles.daysText}>{template.duration}</Text>
                 </View>
                 <View style={styles.photoFoot}>
@@ -173,7 +173,7 @@ const styles = StyleSheet.create({
   tagline: { fontSize: 12, lineHeight: 16, minHeight: 32 },
   footRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   count: { fontSize: 11.5, fontWeight: '700' },
-  use: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#f97316', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
+  use: { flexDirection: 'row', alignItems: 'center', gap: 3, backgroundColor: '#111111', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5 },
   useText: { color: '#fff', fontSize: 11.5, fontWeight: '800' },
 });
 

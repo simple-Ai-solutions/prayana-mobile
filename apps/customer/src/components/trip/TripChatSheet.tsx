@@ -31,7 +31,7 @@ interface TripChatSheetProps {
   sheetRef: React.RefObject<BottomModalRef | null>;
 }
 
-const USER_COLORS = ['#3B82F6', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#EC4899'];
+const USER_COLORS = ['#111111', '#3F3F46', '#52525B', '#27272A', '#18181B', '#3F3F46', '#52525B'];
 
 function getUserColor(userId: string): string {
   let hash = 0;
@@ -163,7 +163,7 @@ const TripChatSheet: React.FC<TripChatSheetProps> = ({ sheetRef }) => {
 
       <BottomModal ref={sheetRef} onChange={handleSheetChange}>
         <View style={styles.header}>
-          <Ionicons name="chatbubbles" size={20} color={colors.primary[500]} />
+          <Ionicons name="chatbubbles" size={20} color={'#111111'} />
           <Text style={styles.headerTitle}>Trip Chat</Text>
           <TouchableOpacity onPress={() => sheetRef.current?.close()}>
             <Ionicons name="close" size={22} color={colors.textSecondary} />
@@ -231,7 +231,7 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 24,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.lg,
@@ -296,7 +296,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.lg,
   },
   bubbleMe: {
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     alignItems: 'center',
     justifyContent: 'center',
   },

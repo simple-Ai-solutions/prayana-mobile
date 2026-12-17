@@ -46,10 +46,10 @@ interface Activity {
 }
 
 const TIME_SLOT_COLORS: Record<TimeSlotKey, { emoji: string; label: string; color: string; bgColor: string; iconName: string }> = {
-  morning: { emoji: '\u2600\uFE0F', label: 'Morning', color: '#f59e0b', bgColor: '#fffbeb', iconName: 'sunny' },
-  afternoon: { emoji: '\u2601\uFE0F', label: 'Afternoon', color: '#3b82f6', bgColor: '#eff6ff', iconName: 'partly-sunny' },
-  evening: { emoji: '\uD83C\uDF19', label: 'Evening', color: '#8b5cf6', bgColor: '#f5f3ff', iconName: 'moon' },
-  night: { emoji: '\u2B50', label: 'Night', color: '#1e3a5f', bgColor: '#f0f4f8', iconName: 'star' },
+  morning: { emoji: '\u2600\uFE0F', label: 'Morning', color: '#111111', bgColor: '#F4F4F5', iconName: 'sunny' },
+  afternoon: { emoji: '\u2601\uFE0F', label: 'Afternoon', color: '#111111', bgColor: '#F4F4F5', iconName: 'partly-sunny' },
+  evening: { emoji: '\uD83C\uDF19', label: 'Evening', color: '#111111', bgColor: '#F4F4F5', iconName: 'moon' },
+  night: { emoji: '\u2B50', label: 'Night', color: '#111111', bgColor: '#F4F4F5', iconName: 'star' },
 };
 
 // Estimated card + connector height for drop position calculation
@@ -84,6 +84,8 @@ interface DraggableCardProps {
   onReorder: (dayIndex: number, from: number, to: number) => void;
   onDragStart?: () => void;
   onDragEnd?: () => void;
+  onPhoto: (url: string) => void;
+  hidePhoto: boolean;
 }
 
 const DraggableCard: React.FC<DraggableCardProps> = ({
@@ -100,6 +102,8 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
   onReorder,
   onDragStart,
   onDragEnd,
+  onPhoto,
+  hidePhoto,
 }) => {
   const translateY = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(1)).current;
@@ -246,6 +250,8 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
           borderRadius={borderRadius.md}
           fallbackColor={slotCfg.bgColor}
           fallbackIconColor={slotCfg.color}
+          onResolved={onPhoto}
+          hidePhoto={hidePhoto}
         />
 
         {/* Content */}
@@ -257,7 +263,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
             </Text>
             {isAISuggested && (
               <View style={styles.aiBadge}>
-                <Ionicons name="sparkles" size={8} color="#06B6D4" />
+                <Ionicons name="sparkles" size={8} color="#111111" />
                 <Text style={styles.aiBadgeText}>AI</Text>
               </View>
             )}
@@ -270,7 +276,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
               onPress={onEdit}
               activeOpacity={0.7}
             >
-              <Text style={{ fontSize: 10 }}>{slotCfg.emoji}</Text>
+              <Ionicons name={`${slotCfg.iconName}-outline` as any} size={10} color={slotCfg.color} />
               <Text style={[styles.slotText, { color: slotCfg.color }]}>
                 {slotCfg.label}
               </Text>
@@ -278,7 +284,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
 
             {activity.startTime ? (
               <View style={styles.timeBadge}>
-                <Ionicons name="time-outline" size={9} color="#3b82f6" />
+                <Ionicons name="time-outline" size={9} color="#111111" />
                 <Text style={styles.timeText}>{activity.startTime}</Text>
               </View>
             ) : null}
@@ -292,7 +298,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
 
             {activity.rating ? (
               <View style={styles.ratingRow}>
-                <Ionicons name="star" size={10} color="#f59e0b" />
+                <Ionicons name="star" size={10} color="#111111" />
                 <Text style={styles.ratingText}>{activity.rating.toFixed(1)}</Text>
               </View>
             ) : null}
@@ -320,7 +326,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
                 onPress={handleOpenDirections}
                 activeOpacity={0.7}
               >
-                <Ionicons name="navigate-outline" size={10} color="#3b82f6" />
+                <Ionicons name="navigate-outline" size={10} color="#111111" />
                 <Text style={styles.directionsText}>Directions</Text>
               </TouchableOpacity>
             )}
@@ -339,7 +345,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
               <Ionicons
                 name={isExpanded ? 'chevron-up' : 'chevron-down'}
                 size={12}
-                color={colors.primary[500]}
+                color={'#111111'}
               />
             </TouchableOpacity>
           ) : null}
@@ -374,7 +380,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
             style={styles.deleteBtn}
           >
-            <Ionicons name="trash-outline" size={14} color="#ef4444" />
+            <Ionicons name="trash-outline" size={14} color="#52525B" />
           </TouchableOpacity>
         </View>
       </Animated.View>
@@ -389,7 +395,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
           </View>
           {distanceInfo && (
             <View style={styles.distanceBadge}>
-              <Ionicons name="navigate" size={8} color="#06B6D4" />
+              <Ionicons name="navigate" size={8} color="#111111" />
               <Text style={styles.distanceText}>{distanceInfo.distance}</Text>
               <Text style={styles.distanceSep}>·</Text>
               <Text style={styles.distanceTimeText}>{distanceInfo.time}</Text>
@@ -415,6 +421,28 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
   onDragStart,
   onDragEnd,
 }) => {
+  // Each card's photo, by card key. A photo shows on the first card (in the
+  // day's order) that has it; a later stop at the same place gets the icon,
+  // so no two cards share a photo.
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const keyOf = (a: Activity, i: number) => a.activityId || `act-${i}-${a.name}`;
+  const hidden = useMemo(() => {
+    const seen = new Set<string>();
+    const out = new Set<string>();
+    activities.forEach((a, i) => {
+      const k = keyOf(a, i);
+      const u = photos[k];
+      if (!u) return;
+      if (seen.has(u)) out.add(k);
+      else seen.add(u);
+    });
+    return out;
+  }, [activities, photos]);
+  const notePhoto = useCallback(
+    (k: string, url: string) => setPhotos((p) => (p[k] === url ? p : { ...p, [k]: url })),
+    [],
+  );
+
   if (activities.length === 0) {
     return (
       <View style={styles.emptyContainer}>
@@ -453,6 +481,8 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
           onReorder={onReorder}
           onDragStart={onDragStart}
           onDragEnd={onDragEnd}
+          onPhoto={(url) => notePhoto(keyOf(activity, index), url)}
+          hidePhoto={hidden.has(keyOf(activity, index))}
         />
       ))}
     </View>
@@ -515,7 +545,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.25,
     shadowRadius: 14,
     elevation: 12,
-    borderColor: '#06B6D4',
+    borderColor: '#111111',
   },
 
   // Order Badge (top-left corner, PWA-style cyan gradient)
@@ -526,11 +556,11 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 10,
-    shadowColor: '#06B6D4',
+    shadowColor: '#111111',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.3,
     shadowRadius: 2,
@@ -563,7 +593,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[300],
   },
   dragDotActive: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
 
   // Content
@@ -586,17 +616,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    backgroundColor: '#f0fdfc',
+    backgroundColor: '#F4F4F5',
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
     borderWidth: 1,
-    borderColor: '#99f6ef',
+    borderColor: '#A1A1AA',
   },
   aiBadgeText: {
     fontSize: 8,
     fontWeight: fontWeight.bold,
-    color: '#06B6D4',
+    color: '#111111',
   },
   badgeRow: {
     flexDirection: 'row',
@@ -621,14 +651,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 2,
-    backgroundColor: '#eff6ff',
+    backgroundColor: '#F4F4F5',
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
   },
   timeText: {
     fontSize: 9,
-    color: '#3b82f6',
+    color: '#111111',
     fontWeight: fontWeight.medium,
   },
   durationBadge: {
@@ -677,7 +707,7 @@ const styles = StyleSheet.create({
     textTransform: 'capitalize',
   },
   costBadge: {
-    backgroundColor: '#ecfdf5',
+    backgroundColor: '#F4F4F5',
     paddingHorizontal: 5,
     paddingVertical: 1,
     borderRadius: 4,
@@ -685,7 +715,7 @@ const styles = StyleSheet.create({
   costText: {
     fontSize: 9,
     fontWeight: fontWeight.semibold,
-    color: '#059669',
+    color: '#111111',
   },
   directionsBtn: {
     flexDirection: 'row',
@@ -694,7 +724,7 @@ const styles = StyleSheet.create({
   },
   directionsText: {
     fontSize: 9,
-    color: '#3b82f6',
+    color: '#111111',
     fontWeight: fontWeight.medium,
   },
 
@@ -707,7 +737,7 @@ const styles = StyleSheet.create({
   },
   expandText: {
     fontSize: fontSize.xs,
-    color: colors.primary[500],
+    color: '#111111',
     fontWeight: fontWeight.medium,
   },
   expandedContent: {
@@ -753,7 +783,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: '#fef2f2',
+    backgroundColor: '#F4F4F5',
   },
 
   // Route Connector with Distance (PWA-matching design)
@@ -770,21 +800,21 @@ const styles = StyleSheet.create({
   routeGradientTop: {
     width: 2,
     height: 6,
-    backgroundColor: '#5eead4',
+    backgroundColor: '#A1A1AA',
     borderRadius: 1,
   },
   routeDot: {
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     borderWidth: 1.5,
-    borderColor: '#99f6ef',
+    borderColor: '#A1A1AA',
   },
   routeGradientBottom: {
     width: 2,
     height: 6,
-    backgroundColor: '#5eead4',
+    backgroundColor: '#A1A1AA',
     borderRadius: 1,
   },
   distanceBadge: {

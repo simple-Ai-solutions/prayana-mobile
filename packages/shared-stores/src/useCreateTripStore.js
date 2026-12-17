@@ -500,7 +500,12 @@ const useCreateTripStore = create()(
             currency: tripData.currency || "INR",
             coverImage: tripData.coverImage || null,
             destinations: tripData.destinations || [],
-            days: tripData.days || [],
+            // A trip saved with places but no days (a draft left at step 2)
+            // gets its empty days back, so the planner has something to plan.
+            days:
+              Array.isArray(tripData.days) && tripData.days.length
+                ? tripData.days
+                : regenerateDays(tripData.destinations || [], tripData.startDate, []),
             currentStep: tripData.lastEditedStep || 1,
             hasUnsavedChanges: false,
             errors: {},
