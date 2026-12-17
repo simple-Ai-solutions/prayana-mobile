@@ -85,3 +85,69 @@ test('a place far from the rest gets no pin, so the map stays on the trip', () =
   ];
   assert.deepEqual(numberPlaces('', places as any).map((x) => x.place.name), ['Baga', 'Old Goa', 'Palolem']);
 });
+
+import { compareRows } from '../components/chat/message/compare';
+import { VOICE_LANGS, isVoiceLang } from '../components/chat/useVoiceInput';
+import { useChatStore } from '../components/chat/useChatStore';
+
+const cab = (title: string, price: number | null, rating?: number, reviewCount?: number, extra: object = {}) =>
+  ({ kind: 'cab', title, price, currency: 'INR', rating, reviewCount, ...extra }) as any;
+
+test('compare: cheapest and best rated are tagged, only one each', () => {
+  const rows = compareRows([
+    cab('Sedan', 4200, 4.6, 120, { distanceKm: 280 }),
+    cab('SUV', 5600, 4.8, 40),
+    cab('Hatchback', 3900, 4.2, 300),
+  ]);
+  assert.deepEqual(rows.map((r) => [r.item.title, r.tags]), [
+    ['Sedan', []],
+    ['SUV', ['Best rated']],
+    ['Hatchback', ['Cheapest']],
+  ]);
+  assert.equal(rows[0].time, '280 km');
+});
+
+test('compare: an offer price counts; ratings without reviews do not', () => {
+  const rows = compareRows([
+    cab('A', 5000, 4.9, 0, { offer: { finalPrice: 3000 } }),
+    cab('B', 4000, 4.1, 10),
+    cab('C', 4500, 4.5, 10),
+  ]);
+  assert.deepEqual(rows.find((r) => r.item.title === 'A')!.tags, ['Cheapest']);
+  assert.equal(rows.find((r) => r.item.title === 'A')!.rating, null);
+  assert.deepEqual(rows.find((r) => r.item.title === 'C')!.tags, ['Best rated']);
+});
+
+test('compare: nothing for one option, mixed kinds, or no prices or ratings', () => {
+  assert.deepEqual(compareRows([cab('A', 100)]), []);
+  assert.deepEqual(compareRows([cab('A', 100), { kind: 'package', title: 'P', price: 200 } as any]), []);
+  assert.deepEqual(compareRows([cab('A', null), cab('B', null)]), []);
+});
+
+test('compare: a price tie or another currency tags no cheapest', () => {
+  assert.deepEqual(compareRows([cab('A', 100), cab('B', 100)]).flatMap((r) => r.tags), []);
+  const mixed = compareRows([cab('A', 100), { ...cab('B', 50), currency: 'USD' }]);
+  assert.deepEqual(mixed.flatMap((r) => r.tags), []);
+});
+
+test('voice languages: English, Hindi, Kannada', () => {
+  assert.deepEqual(VOICE_LANGS.map((l) => l.code), ['en-IN', 'hi-IN', 'kn-IN']);
+  assert.equal(isVoiceLang('kn-IN'), true);
+  assert.equal(isVoiceLang('fr-FR'), false);
+  assert.match(voiceErrorText('language-not-supported') || '', /language/);
+});
+
+test('a 👎 keeps its reason; a 👍 drops it', () => {
+  useChatStore.setState({
+    messages: [{ id: 'm1', role: 'assistant', content: 'hi', timestamp: new Date().toISOString() } as any],
+    currentSessionId: null,
+  } as any);
+  useChatStore.getState().rateReply('m1', 'down', 'Wrong place');
+  let m = useChatStore.getState().messages[0];
+  assert.equal(m.feedback, 'down');
+  assert.equal(m.feedbackNote, 'Wrong place');
+  useChatStore.getState().rateReply('m1', 'up', 'Wrong place');
+  m = useChatStore.getState().messages[0];
+  assert.equal(m.feedback, 'up');
+  assert.equal(m.feedbackNote, null);
+});

@@ -198,6 +198,7 @@ function slimText(messages: ChatMessage[]): ChatMessage[] {
         ...(m.steps?.length ? { steps: m.steps } : {}),
         ...(m.metadata?.messageId ? { metadata: { messageId: m.metadata.messageId } } : {}),
         ...(m.feedback ? { feedback: m.feedback } : {}),
+        ...(m.feedbackNote ? { feedbackNote: m.feedbackNote } : {}),
         ...(m.senderType ? { senderType: m.senderType, agentName: m.agentName } : {}),
         ...(m.deliveryStatus === 'offline' ? { deliveryStatus: 'offline' as const } : {}),
       };
@@ -305,7 +306,7 @@ export type ChatState = {
 
   saveConversation: () => void;
   syncAccountChats: () => Promise<void>;
-  rateReply: (id: string, rating: 'up' | 'down' | null) => void;
+  rateReply: (id: string, rating: 'up' | 'down' | null, note?: string | null) => void;
   loadConversation: (id: string) => Promise<void>;
   deleteConversation: (id: string) => void;
   togglePinConversation: (id: string) => void;
@@ -1035,13 +1036,15 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     }
   },
 
-  rateReply: (id, rating) => {
+  rateReply: (id, rating, note = null) => {
     const m = get().messages.find((x) => x.id === id);
     if (!m) return;
-    get().updateMessage(id, { feedback: rating });
+    // A reason only goes with a 👎
+    const why = rating === 'down' ? note || null : null;
+    get().updateMessage(id, { feedback: rating, feedbackNote: why });
     const messageId = m.metadata?.messageId as string | undefined;
     const { currentSessionId, currentSessionKey } = get();
-    if (messageId && currentSessionId) chatService.feedback(currentSessionId, currentSessionKey, messageId, rating);
+    if (messageId && currentSessionId) chatService.feedback(currentSessionId, currentSessionKey, messageId, rating, why);
     get().saveConversation();
   },
 

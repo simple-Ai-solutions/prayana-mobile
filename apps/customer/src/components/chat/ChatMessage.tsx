@@ -410,7 +410,7 @@ function IshaReply({ message, isLatest, isAuthenticated }: { message: Msg; isLat
         <OutlineButton label="Keep going" icon="play-forward-outline" onPress={() => useChatStore.getState().continueGenerating()} style={{ alignSelf: 'flex-start' }} />
       )}
 
-      {done && hasContent && type !== 'error' && !interrupted && <ReplyToolbar messageId={message.id} content={content} isLatest={isLatest} feedback={message.feedback ?? null} />}
+      {done && hasContent && type !== 'error' && !interrupted && <ReplyToolbar messageId={message.id} content={content} isLatest={isLatest} feedback={message.feedback ?? null} feedbackNote={message.feedbackNote ?? null} />}
     </View>
   );
 }

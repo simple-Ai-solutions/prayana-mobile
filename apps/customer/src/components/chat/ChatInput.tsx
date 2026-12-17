@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useIsha } from './ishaTheme';
 import { MAX_MESSAGE_LENGTH, useChatStore } from './useChatStore';
-import { useVoiceInput } from './useVoiceInput';
+import { VOICE_LANGS, useVoiceInput } from './useVoiceInput';
 import type { ChatContext } from './types';
 
 // What the page chip calls the page the user came from
@@ -57,7 +57,25 @@ const ChatInput = forwardRef<TextInput, { isOnline: boolean }>(function ChatInpu
     status = (
       <View style={styles.status} accessibilityLiveRegion="polite">
         <View style={[styles.liveDot, { backgroundColor: t.text }]} />
-        <Text style={[styles.statusText, { color: t.text, fontWeight: '500' }]}>Listening… speak now</Text>
+        <Text style={[styles.statusText, { color: t.text, fontWeight: '500' }]}>Listening…</Text>
+        <View style={styles.langs} accessibilityRole="radiogroup" accessibilityLabel="Speaking in">
+          {VOICE_LANGS.map((l) => {
+            const on = voice.lang === l.code;
+            return (
+              <Pressable
+                key={l.code}
+                onPress={() => voice.setLang(l.code)}
+                hitSlop={6}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: on }}
+                accessibilityLabel={`Speak in ${l.label}`}
+                style={[styles.lang, on ? { backgroundColor: t.ink, borderColor: t.ink } : { borderColor: t.borderStrong }]}
+              >
+                <Text style={[styles.langText, { color: on ? t.onInk : t.body }]}>{l.label}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
     );
   } else if (voice.error) {
@@ -249,5 +267,8 @@ const styles = StyleSheet.create({
   stopSquare: { width: 10, height: 10, borderRadius: 2 },
   stopText: { fontSize: 13, fontWeight: '500' },
   liveDot: { width: 8, height: 8, borderRadius: 4 },
+  langs: { flexDirection: 'row', gap: 6, marginLeft: 'auto' },
+  lang: { height: 26, paddingHorizontal: 10, borderRadius: 13, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
+  langText: { fontSize: 12.5, fontWeight: '600' },
   limit: { fontSize: 12, marginTop: 6, paddingHorizontal: 4 },
 });

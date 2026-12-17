@@ -182,6 +182,8 @@ export interface ChatMessage {
   metadata?: Record<string, unknown>;
   /** 👍 / 👎 given to this reply (saved on the server too). */
   feedback?: 'up' | 'down' | null;
+  /** Why a 👎: the reason picked under the reply */
+  feedbackNote?: string | null;
 }
 
 /** A finished reply, whether it came over /send or /stream. */

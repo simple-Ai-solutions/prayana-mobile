@@ -174,13 +174,13 @@ export const chatService = {
   },
 
   /** 👍 / 👎 on one of Isha's replies; null takes it back. */
-  async feedback(sessionId: string, sessionKey: string | null, messageId: string, rating: 'up' | 'down' | null) {
+  async feedback(sessionId: string, sessionKey: string | null, messageId: string, rating: 'up' | 'down' | null, note: string | null = null) {
     try {
       await makeChatAPICall('/chat/feedback', {
         method: 'POST',
         timeout: 10000,
         headers: sessionHeaders(sessionKey),
-        body: JSON.stringify({ sessionId, messageId, rating }),
+        body: JSON.stringify({ sessionId, messageId, rating, ...(note ? { note } : {}) }),
       });
     } catch {
       /* the thumbs still show; losing one rating isn't worth an error */
