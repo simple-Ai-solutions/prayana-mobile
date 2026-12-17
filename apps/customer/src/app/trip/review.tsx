@@ -17,6 +17,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme }
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { createTripAPI, makeAPICall } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { ReviewExtras } from '../../components/trip/ReviewExtras';
 import { goBack } from '../../lib/goBack';
 
 const P = {
@@ -467,6 +468,9 @@ export default function ReviewScreen() {
 
         {/* ── Stats Row ── */}
         {renderStatsRow()}
+
+        {/* ── Get ready: book the stops, packing list, emergency numbers ── */}
+        <ReviewExtras destinations={destinations} days={days} />
 
         {/* ── Destinations List ── */}
         <View style={styles.sectionContainer}>

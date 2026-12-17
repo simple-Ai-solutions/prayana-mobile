@@ -25,6 +25,9 @@ import * as Haptics from 'expo-haptics';
 import { colors, fontSize, fontWeight, spacing, borderRadius } from '@prayana/shared-ui';
 import { calculateActivityDistance, hasValidCoords } from '@prayana/shared-utils';
 import ActivityImage from './ActivityImage';
+import { router } from 'expo-router';
+import * as WebBrowser from 'expo-web-browser';
+import { useStopBookings, monumentHref, type StopBooking } from '../../lib/tripPlan/stopBooking';
 
 type TimeSlotKey = 'morning' | 'afternoon' | 'evening' | 'night';
 
@@ -66,6 +69,8 @@ interface DraggableActivityListProps {
   onReorder: (dayIndex: number, fromIndex: number, toIndex: number) => void;
   onDragStart?: () => void;
   onDragEnd?: () => void;
+  /** The day's date, so "Book entry" opens tickets for that day. */
+  dayDate?: string | null;
 }
 
 // ─── Single Draggable Card ───
@@ -86,6 +91,8 @@ interface DraggableCardProps {
   onDragEnd?: () => void;
   onPhoto: (url: string) => void;
   hidePhoto: boolean;
+  booking?: StopBooking | null;
+  dayDate?: string | null;
 }
 
 const DraggableCard: React.FC<DraggableCardProps> = ({
@@ -104,6 +111,8 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
   onDragEnd,
   onPhoto,
   hidePhoto,
+  booking,
+  dayDate,
 }) => {
   const translateY = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(1)).current;
@@ -332,6 +341,25 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
             )}
           </View>
 
+          {/* Book: our monument entry for this day, else a partner ticket */}
+          {booking ? (
+            <TouchableOpacity
+              style={styles.bookBtn}
+              activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel={`${booking.label} for ${activity.name}`}
+              onPress={() =>
+                booking.kind === 'monument'
+                  ? router.push(monumentHref(booking, dayDate) as any)
+                  : WebBrowser.openBrowserAsync(booking.ticket.url).catch(() => Linking.openURL(booking.ticket.url))
+              }
+            >
+              <Ionicons name="ticket-outline" size={13} color="#FFFFFF" />
+              <Text style={styles.bookBtnText} numberOfLines={1}>{booking.label}</Text>
+              {booking.kind === 'ticket' ? <Ionicons name="open-outline" size={11} color="#FFFFFF" /> : null}
+            </TouchableOpacity>
+          ) : null}
+
           {/* Expand/Collapse */}
           {(activity.description || activity.notes) ? (
             <TouchableOpacity
@@ -420,7 +448,9 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
   onReorder,
   onDragStart,
   onDragEnd,
+  dayDate,
 }) => {
+  const bookings = useStopBookings(activities, destinationName || '');
   // Each card's photo, by card key. A photo shows on the first card (in the
   // day's order) that has it; a later stop at the same place gets the icon,
   // so no two cards share a photo.
@@ -483,6 +513,8 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
           onDragEnd={onDragEnd}
           onPhoto={(url) => notePhoto(keyOf(activity, index), url)}
           hidePhoto={hidden.has(keyOf(activity, index))}
+          booking={bookings[activity.name] || null}
+          dayDate={dayDate}
         />
       ))}
     </View>
@@ -776,6 +808,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: borderRadius.full,
     backgroundColor: colors.gray[100],
+  },
+  bookBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    marginTop: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#111111',
+  },
+  bookBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   deleteBtn: {
     width: 28,

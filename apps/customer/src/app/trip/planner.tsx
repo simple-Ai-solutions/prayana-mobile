@@ -1196,6 +1196,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           dayIndex={selectedDayIndex}
           activities={currentActivities}
           destinationName={currentDestination?.name}
+          dayDate={days[selectedDayIndex]?.date || null}
           expandedCards={expandedCards}
           onToggleExpand={toggleCardExpand}
           onEditActivity={handleEditActivity}

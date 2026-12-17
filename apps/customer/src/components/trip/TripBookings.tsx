@@ -7,21 +7,21 @@ import { Bed, Car, Ticket, Wifi, ChevronRight } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useTheme, colors, spacing, fontSize, fontWeight, borderRadius, shadow } from '@prayana/shared-ui';
 
-const TEAL = '#2EC4B6';
 
 interface Props {
   destination: string;
 }
 
 export const TripBookings: React.FC<Props> = ({ destination }) => {
-  const { themeColors } = useTheme();
+  const { themeColors, isDarkMode } = useTheme();
+  const ink = isDarkMode ? '#FFFFFF' : '#111111';
   const city = encodeURIComponent(destination || '');
 
   const rows = [
-    { id: 'stay', icon: Bed, color: '#3B82F6', title: 'Book a Stay', sub: `Hotels & homestays in ${destination}`, go: () => router.push(`/hotels?city=${city}` as any) },
-    { id: 'activities', icon: Ticket, color: '#F97316', title: 'Things to Do', sub: 'Tours, tickets & experiences', go: () => router.push(`/global-experiences?city=${city}` as any) },
-    { id: 'transport', icon: Car, color: '#10B981', title: 'Rent a Vehicle', sub: 'Cars, bikes & self-drive', go: () => router.push('/transport' as any) },
-    { id: 'esim', icon: Wifi, color: '#6366F1', title: 'Travel eSIM', sub: 'Stay connected on your trip', go: () => router.push('/esim' as any) },
+    { id: 'stay', icon: Bed, color: '', title: 'Stays', sub: 'Coming soon · join the waiting list', go: () => router.push(`/hotels?city=${city}` as any) },
+    { id: 'activities', icon: Ticket, color: '', title: 'Things to Do', sub: 'Tours, tickets & experiences', go: () => router.push({ pathname: '/global-experiences', params: { q: destination } } as any) },
+    { id: 'transport', icon: Car, color: '', title: 'Rent a Vehicle', sub: 'Cars, bikes & self-drive', go: () => router.push('/transport' as any) },
+    { id: 'esim', icon: Wifi, color: '', title: 'Travel eSIM', sub: 'Stay connected on your trip', go: () => router.push('/esim' as any) },
   ];
 
   return (
@@ -38,8 +38,8 @@ export const TripBookings: React.FC<Props> = ({ destination }) => {
             activeOpacity={0.85}
             onPress={r.go}
           >
-            <View style={[styles.iconWrap, { backgroundColor: r.color + '22' }]}>
-              <Icon size={20} color={r.color} />
+            <View style={[styles.iconWrap, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : '#F4F4F5' }]}>
+              <Icon size={20} color={ink} />
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.rowTitle, { color: themeColors.text }]}>{r.title}</Text>
