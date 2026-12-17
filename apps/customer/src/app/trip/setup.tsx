@@ -18,6 +18,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme }
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { createTripAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { ViewOnlyBanner, useIsViewer } from '../../components/trip/ViewOnlyBanner';
 import { goBack } from '../../lib/goBack';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -71,6 +72,7 @@ function formatDateShort(date: Date | null): { day: string; month: string; year:
 
 export default function TripSetupScreen() {
   const router = useRouter();
+  const isViewer = useIsViewer();
   const { themeColors, isDarkMode } = useTheme();
 
   // Store state
@@ -350,6 +352,7 @@ export default function TripSetupScreen() {
             );
           })}
         </View>
+        <ViewOnlyBanner />
 
         <ScrollView
           style={styles.flex}
@@ -357,6 +360,8 @@ export default function TripSetupScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Viewers can read the details but not change them. */}
+          <View pointerEvents={isViewer ? 'none' : 'auto'}>
           {/* ── Trip Name ── */}
           <View style={styles.section}>
             <Text style={[styles.sectionLabel, { color: themeColors.text }]}>Trip Name</Text>
@@ -646,6 +651,8 @@ export default function TripSetupScreen() {
                 );
               })}
             </View>
+          </View>
+
           </View>
 
           {/* Bottom spacer for button */}

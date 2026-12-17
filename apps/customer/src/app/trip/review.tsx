@@ -17,6 +17,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme }
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { createTripAPI, makeAPICall } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { ViewOnlyBanner, useIsViewer } from '../../components/trip/ViewOnlyBanner';
 import { ReviewExtras } from '../../components/trip/ReviewExtras';
 import { goBack } from '../../lib/goBack';
 
@@ -101,6 +102,7 @@ function toCategoryEnum(raw?: string): string {
 
 export default function ReviewScreen() {
   const router = useRouter();
+  const isViewer = useIsViewer();
   const { user } = useAuth();
   const { themeColors } = useTheme();
 
@@ -421,6 +423,7 @@ export default function ReviewScreen() {
           );
         })}
       </View>
+      <ViewOnlyBanner />
 
       <ScrollView
         style={styles.flex}
@@ -572,10 +575,18 @@ export default function ReviewScreen() {
 
       {/* ── Bottom Bar ── */}
       <View style={[styles.bottomBar, { backgroundColor: themeColors.surface, borderTopColor: themeColors.border }]}>
-        <TouchableOpacity style={styles.shareBtn} onPress={handleShare} activeOpacity={0.7}>
+        <TouchableOpacity
+          // Alone (viewers have no Update Trip), Share takes the whole bar.
+          containerStyle={isViewer ? { flex: 1 } : undefined}
+          style={[styles.shareBtn, isViewer && { justifyContent: 'center' }]}
+          onPress={handleShare}
+          activeOpacity={0.7}
+        >
           <Ionicons name="share-social-outline" size={20} color={P[500]} />
           <Text style={styles.shareBtnText} numberOfLines={1}>Share</Text>
         </TouchableOpacity>
+        {/* Viewers can share the plan but not save changes to it. */}
+        {!isViewer && (
         <TouchableOpacity
           // Gesture-handler touchables put `style` on an inner view; the
           // outer one needs flex too, or the button shrinks to its text.
@@ -599,6 +610,7 @@ export default function ReviewScreen() {
             </>
           )}
         </TouchableOpacity>
+        )}
       </View>
     </SafeAreaView>
   );

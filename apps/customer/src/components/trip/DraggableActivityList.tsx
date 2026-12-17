@@ -71,6 +71,8 @@ interface DraggableActivityListProps {
   onDragEnd?: () => void;
   /** The day's date, so "Book entry" opens tickets for that day. */
   dayDate?: string | null;
+  /** A viewer: no dragging, editing or removing. */
+  readOnly?: boolean;
 }
 
 // ─── Single Draggable Card ───
@@ -93,6 +95,7 @@ interface DraggableCardProps {
   hidePhoto: boolean;
   booking?: StopBooking | null;
   dayDate?: string | null;
+  readOnly?: boolean;
 }
 
 const DraggableCard: React.FC<DraggableCardProps> = ({
@@ -113,6 +116,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
   hidePhoto,
   booking,
   dayDate,
+  readOnly = false,
 }) => {
   const translateY = useRef(new Animated.Value(0)).current;
   const scale = useRef(new Animated.Value(1)).current;
@@ -240,7 +244,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
         </View>
 
         {/* Drag Handle — PanResponder attached here */}
-        <View style={styles.dragHandle} {...panResponder.panHandlers}>
+        <View style={[styles.dragHandle, readOnly && { opacity: 0 }]} {...(readOnly ? {} : panResponder.panHandlers)}>
           <View style={styles.dragDots}>
             <View style={[styles.dragDot, isDragging && styles.dragDotActive]} />
             <View style={[styles.dragDot, isDragging && styles.dragDotActive]} />
@@ -395,7 +399,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
         </View>
 
         {/* Right Actions */}
-        <View style={styles.actions}>
+        {!readOnly && <View style={styles.actions}>
           <TouchableOpacity
             onPress={onEdit}
             hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
@@ -410,7 +414,7 @@ const DraggableCard: React.FC<DraggableCardProps> = ({
           >
             <Ionicons name="trash-outline" size={14} color="#52525B" />
           </TouchableOpacity>
-        </View>
+        </View>}
       </Animated.View>
 
       {/* Route Connector with Distance Display between cards */}
@@ -449,6 +453,7 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
   onDragStart,
   onDragEnd,
   dayDate,
+  readOnly = false,
 }) => {
   const bookings = useStopBookings(activities, destinationName || '');
   // Each card's photo, by card key. A photo shows on the first card (in the
@@ -488,7 +493,7 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
   return (
     <View style={styles.container}>
       {/* Drag hint */}
-      {activities.length > 1 && (
+      {activities.length > 1 && !readOnly && (
         <View style={styles.dragHint}>
           <Ionicons name="hand-left-outline" size={13} color={colors.textTertiary} />
           <Text style={styles.dragHintText}>Hold & drag the dots to reorder</Text>
@@ -506,7 +511,6 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
           isExpanded={!!expandedCards[index]}
           nextActivity={index < activities.length - 1 ? activities[index + 1] : undefined}
           onToggleExpand={() => onToggleExpand(index)}
-          onEdit={() => onEditActivity(index, activity)}
           onRemove={() => onRemoveActivity(index)}
           onReorder={onReorder}
           onDragStart={onDragStart}
@@ -515,6 +519,8 @@ const DraggableActivityList: React.FC<DraggableActivityListProps> = ({
           hidePhoto={hidden.has(keyOf(activity, index))}
           booking={bookings[activity.name] || null}
           dayDate={dayDate}
+          readOnly={readOnly}
+          onEdit={readOnly ? () => {} : () => onEditActivity(index, activity)}
         />
       ))}
     </View>

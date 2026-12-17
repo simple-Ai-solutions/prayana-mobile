@@ -20,6 +20,7 @@ import { useAuth } from '@prayana/shared-hooks';
 import { isGuest } from '../../lib/guestSession';
 import { useRequireAuth } from '../../lib/useRequireAuth';
 import { useGoBack } from '../../lib/goBack';
+import { tripRoleFor } from '../../lib/tripRole';
 
 type Mode = 'share' | 'invite';
 type Status = 'loading' | 'login' | 'working' | 'success' | 'error' | 'needs_credits';
@@ -68,13 +69,13 @@ export function TripJoinScreen({ mode, token }: { mode: Mode; token: string }) {
     setTimeout(() => {
       if (!alive.current) return;
       if (trip && (trip.tripId || trip._id)) {
-        loadTrip({ ...trip, tripId: trip.tripId || trip._id });
+        loadTrip({ ...trip, tripId: trip.tripId || trip._id, userRole: tripRoleFor(trip, user?.uid) });
         router.replace('/trip/planner' as any);
       } else {
         router.replace('/(tabs)/trips' as any);
       }
     }, delay);
-  }, [loadTrip, router]);
+  }, [loadTrip, router, user?.uid]);
 
   const call = useCallback(async () => {
     // The web sends the ID token as a query param too, since a proxy in front

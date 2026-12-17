@@ -27,6 +27,7 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme } from '@prayana/shared-ui';
 import { useCreateTripStore } from '@prayana/shared-stores';
+import { ViewOnlyBanner, useIsViewer } from '../../components/trip/ViewOnlyBanner';
 import { geocodePlace, isValidCoords } from '../../lib/geocoding';
 import { makeAPICall } from '@prayana/shared-services';
 import { useImageEnrichment, useCoordinateEnrichment, useCollaboration } from '@prayana/shared-hooks';
@@ -131,6 +132,8 @@ function bookableRoute(card: { kind: string; id?: string; url?: string }): strin
 
 export default function DayPlannerScreen() {
   const router = useRouter();
+  // A viewer sees the plan but not the tools that change it.
+  const isViewer = useIsViewer();
   const openBookable = useCallback(
     (card: { kind: string; id?: string; url?: string }) => router.push(bookableRoute(card) as any),
     [router]
@@ -1121,6 +1124,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           );
         })}
       </View>
+      <ViewOnlyBanner />
 
       {/* ── Day Tabs ── */}
       {renderDayTabs()}
@@ -1137,7 +1141,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
               ) : null}
             </View>
           </View>
-          <View style={styles.dayInfoActions}>
+          {!isViewer && <View style={styles.dayInfoActions}>
             <OptimizeRouteButton dayIndex={selectedDayIndex} />
             {/* Labelled so AI is discoverable — these were bare icons a user
                 couldn't tell generated an itinerary. "Auto-Plan" opens the full
@@ -1154,7 +1158,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
               <Ionicons name="sparkles" size={14} color="#ffffff" />
               <Text style={styles.aiLabelBtnText}>AI</Text>
             </TouchableOpacity>
-          </View>
+          </View>}
         </View>
       )}
 
@@ -1204,10 +1208,11 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           onReorder={reorderActivities}
           onDragStart={() => setScrollEnabled(false)}
           onDragEnd={() => setScrollEnabled(true)}
+          readOnly={isViewer}
         />
 
         {/* ── Add Activity Inline Panel ── */}
-        {showAddPanel ? (
+        {isViewer ? null : showAddPanel ? (
           <View style={styles.addPanel}>
             {/* Time slot row */}
             <View style={styles.addPanelSlotRow}>
@@ -1413,7 +1418,8 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
           </TouchableOpacity>
         )}
 
-        {/* ── Day Notes ── */}
+        {/* ── Day Notes ── (viewers see the owner's notes, if any, read-only) */}
+        {isViewer && !dayNotesText ? null : (
         <View style={styles.dayNotesSection}>
           <View style={styles.dayNotesHeader}>
             <Ionicons name="document-text-outline" size={16} color={themeColors.textSecondary} />
@@ -1424,6 +1430,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
             value={dayNotesText}
             onChangeText={setDayNotesText}
             onBlur={handleSaveDayNotes}
+            editable={!isViewer}
             placeholder="Add notes for this day..."
             placeholderTextColor={themeColors.textTertiary}
             multiline
@@ -1431,6 +1438,7 @@ Return ONLY valid JSON (no markdown, no explanation, no code blocks):
             textAlignVertical="top"
           />
         </View>
+        )}
 
         {/* Bottom spacer for floating buttons */}
         <View style={{ height: 120 }} />

@@ -515,6 +515,11 @@ const useCreateTripStore = create()(
             budgetCategories: tripData.budgetCategories || { accommodation: 0, food: 0, transport: 0, activities: 0, shopping: 0, misc: 0 },
             offlineMembers: tripData.offlineMembers || [],
             settledTransactions: tripData.settledTransactions || {},
+            // Your role in this trip, worked out by the caller from the trip
+            // record (lib/tripRole). Kept across restarts, so a viewer stays
+            // a viewer.
+            userRole: tripData.userRole || null,
+            collaborators: tripData.collaborators || [],
           }),
 
         // === RESET ===
@@ -713,6 +718,7 @@ const useCreateTripStore = create()(
           expenses: state.expenses,
           offlineMembers: state.offlineMembers,
           settledTransactions: state.settledTransactions,
+          userRole: state.userRole,
         }),
       }
     ),
@@ -720,4 +726,29 @@ const useCreateTripStore = create()(
   )
 );
 
-export { useCreateTripStore };
+// A viewer can look but not change the plan: these actions do nothing for
+// them (the server refuses a viewer's edits too; this keeps the phone's copy
+// from drifting away from the real trip). Expenses and settling up stay open
+// to every member.
+const PLAN_EDITS = [
+  "setName", "setDates", "setTravelers", "setKids", "setBudget", "setTripType", "setCurrency",
+  "setCoverImage", "setDescription", "addDestination", "removeDestination", "reorderDestinations",
+  "setDestinationDuration", "updateDestinationNotes", "addActivity", "removeActivity",
+  "reorderActivities", "moveActivityBetweenDays", "updateDayNotes", "updateActivityNotes",
+  "setTransportToNext",
+];
+(() => {
+  const base = useCreateTripStore.getState();
+  const guarded = {};
+  for (const k of PLAN_EDITS) {
+    const fn = base[k];
+    if (typeof fn !== "function") continue;
+    guarded[k] = (...args) => {
+      if (useCreateTripStore.getState().userRole === "viewer") return undefined;
+      return fn(...args);
+    };
+  }
+  useCreateTripStore.setState(guarded);
+})();
+
+export { useCreateTripStore, PLAN_EDITS };

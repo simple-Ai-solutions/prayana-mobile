@@ -17,6 +17,8 @@ import { colors, useTheme } from '@prayana/shared-ui';
 import { createTripAPI } from '@prayana/shared-services';
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { useGoBack } from '../../lib/goBack';
+import { useAuth } from '@prayana/shared-hooks';
+import { tripRoleFor } from '../../lib/tripRole';
 
 export default function OpenTripScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -24,6 +26,7 @@ export default function OpenTripScreen() {
   const goBack = useGoBack('/(tabs)/trips');
   const { themeColors } = useTheme();
   const loadTrip = useCreateTripStore((s: any) => s.loadTrip);
+  const { user, isLoading: authLoading } = useAuth();
   const [error, setError] = useState<string | null>(null);
 
   const open = useCallback(async () => {
@@ -36,7 +39,7 @@ export default function OpenTripScreen() {
         setError('This trip could not be found. It may have been deleted.');
         return;
       }
-      loadTrip({ ...trip, tripId: trip.tripId || trip._id });
+      loadTrip({ ...trip, tripId: trip.tripId || trip._id, userRole: tripRoleFor(trip, user?.uid) });
       // Open the step the trip has reached: a draft without dates goes to
       // setup, one without places to destinations, else the planner (it used
       // to always open the planner, which is empty for a draft).
@@ -53,9 +56,10 @@ export default function OpenTripScreen() {
             : 'Could not open this trip. Check your connection and try again.',
       );
     }
-  }, [id, loadTrip, router]);
+  }, [id, loadTrip, router, user?.uid]);
 
-  useEffect(() => { open(); }, [open]);
+  // Wait for sign-in to load, so your role in the trip is known.
+  useEffect(() => { if (!authLoading) open(); }, [open, authLoading]);
 
   return (
     <SafeAreaView style={[styles.container, { backgroundColor: themeColors.background }]}>

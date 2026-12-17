@@ -22,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme } from '@prayana/shared-ui';
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { makeAPICall } from '@prayana/shared-services';
+import { ViewOnlyBanner, useIsViewer } from '../../components/trip/ViewOnlyBanner';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { useDebounce, useCollaboration } from '@prayana/shared-hooks';
 import type { BottomModalRef } from '../../components/common/BottomModal';
@@ -71,6 +72,7 @@ function normalizeSearchResult(item: any, fallbackQuery?: string): SearchResult 
 
 export default function DestinationsScreen() {
   const router = useRouter();
+  const isViewer = useIsViewer();
   const { themeColors, isDarkMode } = useTheme();
 
   // Store state
@@ -506,8 +508,10 @@ export default function DestinationsScreen() {
             );
           })}
         </View>
+        <ViewOnlyBanner />
 
-        {/* ── Search Bar ── */}
+        {/* ── Search Bar ── (viewers can't add places) */}
+        {!isViewer && (
         <View style={styles.searchContainer}>
           <View style={[styles.searchInputWrapper, { backgroundColor: themeColors.inputBackground, borderColor: themeColors.border }]}>
             <Ionicons name="search" size={18} color={themeColors.textTertiary} />
@@ -583,6 +587,7 @@ export default function DestinationsScreen() {
             </View>
           )}
         </View>
+        )}
 
         {/* ── Error Message ── */}
         {error ? (
@@ -670,6 +675,7 @@ export default function DestinationsScreen() {
                       </Text>
                     ) : null}
                   </View>
+                  {!isViewer && (
                   <TouchableOpacity
                     onPress={() => handleRemoveDestination(index)}
                     style={styles.destRemoveBtn}
@@ -677,12 +683,18 @@ export default function DestinationsScreen() {
                   >
                     <Ionicons name="close" size={18} color="#111111" />
                   </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Duration Editor */}
                 <View style={[styles.durationRow, { borderTopColor: themeColors.border }]}>
                   <Ionicons name="time-outline" size={16} color={themeColors.textSecondary} />
                   <Text style={[styles.durationLabel, { color: themeColors.textSecondary }]}>Duration</Text>
+                  {isViewer ? (
+                    <Text style={[styles.durationValue, { color: themeColors.text, marginLeft: 'auto' }]}>
+                      {dest.duration || 1} {(dest.duration || 1) === 1 ? 'day' : 'days'}
+                    </Text>
+                  ) : (
                   <View style={styles.durationControls}>
                     <TouchableOpacity
                       style={[
@@ -724,13 +736,14 @@ export default function DestinationsScreen() {
                       />
                     </TouchableOpacity>
                   </View>
+                  )}
                 </View>
               </View>
             ))
           )}
 
           {/* ── AI Destination Suggestions ── */}
-          {destinations.length > 0 && (aiSuggestions.length > 0 || isLoadingAI) && (
+          {!isViewer && destinations.length > 0 && (aiSuggestions.length > 0 || isLoadingAI) && (
             <View style={styles.aiSection}>
               <View style={styles.aiSectionHeader}>
                 <Ionicons name="sparkles" size={16} color={P[500]} />
