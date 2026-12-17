@@ -22,37 +22,35 @@ import {
   spacing,
   fontSize,
   fontWeight,
-  borderRadius,
+  useTheme,
 } from '@prayana/shared-ui';
 import { transportAPI } from '@prayana/shared-services';
 import { useRequireAuth } from '../../lib/useRequireAuth';
 import { goBack } from '../../lib/goBack';
+import {
+  canBook,
+  cancelRule,
+  isSelfDrive,
+  isTwoWheeler,
+  kmRule,
+  minDriverAge,
+  pickupPointsOf,
+  rupees,
+  shopPlace,
+  vehicleName,
+  vehiclePhotos,
+  vehiclePlace,
+  vehicleRate,
+  word,
+  type Vehicle,
+} from '../../lib/vehicles';
 
 const { width: SCREEN_W } = Dimensions.get('window');
-
-type Vehicle = {
-  _id: string;
-  name: string;
-  type?: string;
-  description?: string;
-  city?: string;
-  state?: string;
-  images?: { url: string }[];
-  pricing?: { perKm?: number; perDay?: number; perHour?: number; basePrice?: number; deposit?: number; currency?: string };
-  rating?: { average?: number; count?: number };
-  capacity?: { passengers?: number; luggage?: number };
-  fuelType?: string;
-  transmission?: string;
-  features?: string[];
-  inclusions?: string[];
-  exclusions?: string[];
-  driverIncluded?: boolean;
-  pickupPoints?: { name: string; address?: string }[];
-};
 
 export default function TransportDetailScreen() {
   const router = useRouter();
   const requireAuth = useRequireAuth();
+  const { themeColors } = useTheme();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loading, setLoading] = useState(true);
@@ -63,7 +61,7 @@ export default function TransportDetailScreen() {
     setLoading(true);
     try {
       const res = await transportAPI.getVehicleBySlug(id);
-      setVehicle(res?.data || res?.vehicle || null);
+      setVehicle(res?.data || null);
     } catch (err: any) {
       console.warn('[TransportDetail] fetch failed:', err?.message);
     } finally {
@@ -77,7 +75,7 @@ export default function TransportDetailScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary[500]} />
         </View>
@@ -87,28 +85,40 @@ export default function TransportDetailScreen() {
 
   if (!vehicle) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
-          <Text style={styles.errorTitle}>Vehicle not found</Text>
-          <Button title="Browse" onPress={() => router.replace('/transport')} variant="primary" size="md" />
+          <Text style={[styles.errorTitle, { color: themeColors.text }]}>This vehicle isn&apos;t available</Text>
+          <Button title="See other vehicles" onPress={() => router.replace('/transport')} variant="primary" size="md" />
         </View>
       </SafeAreaView>
     );
   }
 
-  const images = vehicle.images?.length ? vehicle.images : [{ url: '' }];
-  const headlinePrice =
-    vehicle.pricing?.perDay
-      ? `₹${vehicle.pricing.perDay.toLocaleString('en-IN')} / day`
-      : vehicle.pricing?.perKm
-        ? `₹${vehicle.pricing.perKm} / km`
-        : vehicle.pricing?.perHour
-          ? `₹${vehicle.pricing.perHour} / hr`
-          : '—';
+  const photos = vehiclePhotos(vehicle);
+  const images = photos.length ? photos : [''];
+  const rate = vehicleRate(vehicle);
+  const place = vehiclePlace(vehicle);
+  const name = vehicleName(vehicle);
+  const details = vehicle.vehicleDetails || {};
+  const points = pickupPointsOf(vehicle);
+  const deposit = Number(vehicle.pricing?.securityDeposit) || 0;
+  const km = kmRule(vehicle);
+  const cancel = cancelRule(vehicle.cancellationPolicy);
+  const features = (details.features || []).filter(Boolean);
+  const bike = isTwoWheeler(vehicle);
+  const needs = isSelfDrive(vehicle)
+    ? [
+        `A driver aged ${minDriverAge(vehicle)} or over`,
+        'The original driving licence and a government ID',
+        deposit ? `A ${rupees(deposit)} refundable deposit, paid at the shop when you collect it` : '',
+      ].filter(Boolean)
+    : [];
+  const text = { color: themeColors.text };
+  const muted = { color: themeColors.textSecondary };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: themeColors.backgroundSecondary }]} edges={['top']}>
       <TouchableOpacity
         onPress={() => goBack()}
         style={styles.fab}
@@ -125,9 +135,9 @@ export default function TransportDetailScreen() {
             showsHorizontalScrollIndicator={false}
             onMomentumScrollEnd={(e) => setActiveImg(Math.round(e.nativeEvent.contentOffset.x / SCREEN_W))}
           >
-            {images.map((img, idx) =>
-              img.url ? (
-                <Image key={idx} source={{ uri: img.url }} style={styles.carouselImage} contentFit="cover" />
+            {images.map((url, idx) =>
+              url ? (
+                <Image key={url} source={{ uri: url }} style={styles.carouselImage} contentFit="cover" />
               ) : (
                 <LinearGradient key={idx} colors={[colors.gray[300], colors.gray[400]]} style={styles.carouselImage} />
               ),
@@ -142,118 +152,141 @@ export default function TransportDetailScreen() {
           ) : null}
         </View>
 
-        <View style={styles.headerSection}>
-          {vehicle.type ? (
-            <Badge label={vehicle.type.replace(/_/g, ' ').toUpperCase()} variant="primary" size="sm" />
-          ) : null}
-          <Text style={styles.title}>{vehicle.name}</Text>
-          {vehicle.city ? (
+        <View style={[styles.headerSection, { backgroundColor: themeColors.background }]}>
+          <Badge label={[word(vehicle.serviceType), word(vehicle.vehicleType)].filter(Boolean).join(' · ') || 'Vehicle'} variant="primary" size="sm" />
+          <Text style={[styles.title, text]}>{name}</Text>
+          {place ? (
             <View style={styles.metaRow}>
-              <Ionicons name="location-outline" size={15} color={colors.textSecondary} />
-              <Text style={styles.metaText}>
-                {[vehicle.city, vehicle.state].filter(Boolean).join(', ')}
-              </Text>
+              <Ionicons name="location-outline" size={15} color={themeColors.textSecondary} />
+              <Text style={[styles.metaText, muted]}>{place}</Text>
+            </View>
+          ) : null}
+          {vehicle.business?.businessName ? (
+            <View style={styles.metaRow}>
+              <Ionicons name="storefront-outline" size={15} color={themeColors.textSecondary} />
+              <Text style={[styles.metaText, muted]}>Rented out by {vehicle.business.businessName}</Text>
             </View>
           ) : null}
           {vehicle.rating?.average ? (
             <View style={styles.metaRow}>
               <StarRating rating={vehicle.rating.average} size={14} />
-              <Text style={styles.metaText}>
+              <Text style={[styles.metaText, muted]}>
                 {vehicle.rating.average.toFixed(1)} ({vehicle.rating.count || 0} ratings)
               </Text>
             </View>
           ) : null}
         </View>
 
-        {/* Quick specs grid */}
         <Card style={styles.specCard}>
           <View style={styles.specGrid}>
-            <SpecCell icon="people-outline" label="Capacity" value={`${vehicle.capacity?.passengers || '—'} pax`} />
-            <SpecCell icon="briefcase-outline" label="Luggage" value={`${vehicle.capacity?.luggage || '—'} bags`} />
-            <SpecCell icon="speedometer-outline" label="Transmission" value={vehicle.transmission || '—'} />
-            <SpecCell icon="flash-outline" label="Fuel" value={vehicle.fuelType || '—'} />
+            <SpecCell icon="people-outline" label="Seats" value={details.seatingCapacity ? String(details.seatingCapacity) : '-'} />
+            {bike ? (
+              <SpecCell icon="speedometer-outline" label="Engine" value={vehicle.twoWheelerDetails?.engineCC ? `${vehicle.twoWheelerDetails.engineCC} cc` : '-'} />
+            ) : (
+              <SpecCell icon="briefcase-outline" label="Bags" value={details.luggageCapacity ? String(details.luggageCapacity) : '-'} />
+            )}
+            <SpecCell icon="cog-outline" label="Gears" value={word(details.transmission) || '-'} />
+            <SpecCell icon="water-outline" label="Fuel" value={word(details.fuelType) || '-'} />
           </View>
         </Card>
 
         {vehicle.description ? (
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>About this vehicle</Text>
-            <Text style={styles.bodyText}>{vehicle.description}</Text>
+            <Text style={[styles.sectionTitle, text]}>About this vehicle</Text>
+            <Text style={[styles.bodyText, muted]}>{vehicle.description}</Text>
           </Card>
         ) : null}
 
-        {vehicle.features && vehicle.features.length > 0 ? (
+        {needs.length ? (
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Features</Text>
+            <Text style={[styles.sectionTitle, text]}>What you need</Text>
+            {needs.map((n) => (
+              <View key={n} style={styles.checkRow}>
+                <Ionicons name="checkmark-circle" size={18} color={colors.success} />
+                <Text style={[styles.checkText, text]}>{n}</Text>
+              </View>
+            ))}
+          </Card>
+        ) : null}
+
+        <Card style={styles.section}>
+          <Text style={[styles.sectionTitle, text]}>Where you collect it</Text>
+          {points.length ? (
+            points.map((p) => (
+              <View key={p._id} style={styles.checkRow}>
+                <Ionicons name={p.isAirport ? 'airplane-outline' : p.isRailway ? 'train-outline' : 'location-outline'} size={18} color={themeColors.textSecondary} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.checkText, text]}>{p.name}{Number(p.deliveryCharge) > 0 ? ` (+${rupees(p.deliveryCharge)})` : ''}</Text>
+                  {p.address ? <Text style={[styles.metaText, muted]}>{p.address}</Text> : null}
+                </View>
+              </View>
+            ))
+          ) : (
+            <Text style={[styles.bodyText, muted]}>
+              {isSelfDrive(vehicle)
+                ? `${shopPlace(vehicle)}. The shop shares the exact address after you book. No home delivery.`
+                : 'The driver picks you up. You add the place when you book.'}
+            </Text>
+          )}
+        </Card>
+
+        {features.length ? (
+          <Card style={styles.section}>
+            <Text style={[styles.sectionTitle, text]}>Features</Text>
             <View style={styles.featRow}>
-              {vehicle.features.map((f, i) => (
-                <Badge key={i} label={f} variant="default" size="sm" />
+              {features.map((f) => (
+                <Badge key={f} label={f} variant="default" size="sm" />
               ))}
             </View>
           </Card>
         ) : null}
 
-        {vehicle.inclusions && vehicle.inclusions.length > 0 ? (
+        {cancel || km ? (
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>What's included</Text>
-            {vehicle.inclusions.map((inc, i) => (
-              <View key={i} style={styles.checkRow}>
-                <Ionicons name="checkmark-circle" size={18} color={colors.success} />
-                <Text style={styles.checkText}>{inc}</Text>
-              </View>
-            ))}
-          </Card>
-        ) : null}
-
-        {vehicle.exclusions && vehicle.exclusions.length > 0 ? (
-          <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Not included</Text>
-            {vehicle.exclusions.map((ex, i) => (
-              <View key={i} style={styles.checkRow}>
-                <Ionicons name="close-circle" size={18} color={colors.error} />
-                <Text style={styles.checkText}>{ex}</Text>
-              </View>
-            ))}
-          </Card>
-        ) : null}
-
-        {vehicle.pricing?.deposit ? (
-          <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Security deposit</Text>
-            <Text style={styles.bodyText}>
-              ₹{vehicle.pricing.deposit.toLocaleString('en-IN')} refundable on return.
-            </Text>
+            <Text style={[styles.sectionTitle, text]}>Good to know</Text>
+            {cancel ? <Text style={[styles.bodyText, muted]}>If you cancel: {cancel.charAt(0).toLowerCase() + cancel.slice(1)}</Text> : null}
+            {km ? <Text style={[styles.bodyText, muted]}>{km}</Text> : null}
           </Card>
         ) : null}
       </ScrollView>
 
-      <View style={styles.cta}>
+      <View style={[styles.cta, { backgroundColor: themeColors.background, borderTopColor: themeColors.border }]}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.priceLabel}>Starting at</Text>
-          <Text style={styles.priceValue}>{headlinePrice}</Text>
+          <Text style={[styles.priceLabel, muted]}>{rate ? `Price ${rate.per}` : 'Price'}</Text>
+          <Text style={[styles.priceValue, text]}>
+            {rate ? rate.price : 'Ask us'}
+            {rate?.was ? <Text style={styles.wasGap}>  <Text style={[styles.was, { color: themeColors.textTertiary }]}>{rate.was}</Text></Text> : null}
+          </Text>
         </View>
-        <Button
-          title="Book now"
-          onPress={() => {
-            const path = `/transport/checkout/${encodeURIComponent(vehicle._id)}`;
-            if (!requireAuth({ reason: 'Sign in to book this vehicle. Trip details and payment will be saved to your account.', redirectAfter: path })) return;
-            router.push(path);
-          }}
-          variant="primary"
-          size="lg"
-          icon={<Ionicons name="car" size={18} color="#fff" />}
-        />
+        {canBook(vehicle) ? (
+          <Button
+            title="Choose dates"
+            onPress={() => {
+              // By slug: the server doesn't open a listing by its _id, so the
+              // booking screen used to say "Vehicle not found"
+              const path = `/transport/checkout/${encodeURIComponent(vehicle.slug!)}`;
+              if (!requireAuth({ reason: 'Sign in to book this vehicle. Trip details and payment will be saved to your account.', redirectAfter: path })) return;
+              router.push(path as any);
+            }}
+            variant="primary"
+            size="lg"
+            icon={<Ionicons name="calendar" size={18} color="#fff" />}
+          />
+        ) : (
+          <Button title="Ask us" onPress={() => router.push('/support' as any)} variant="primary" size="lg" />
+        )}
       </View>
     </SafeAreaView>
   );
 }
 
 function SpecCell({ icon, label, value }: { icon: keyof typeof Ionicons.glyphMap; label: string; value: string }) {
+  const { themeColors } = useTheme();
   return (
     <View style={styles.specCell}>
       <Ionicons name={icon} size={20} color={colors.primary[500]} />
-      <Text style={styles.specLabel}>{label}</Text>
-      <Text style={styles.specValue}>{value}</Text>
+      <Text style={[styles.specLabel, { color: themeColors.textSecondary }]}>{label}</Text>
+      <Text style={[styles.specValue, { color: themeColors.text }]}>{value}</Text>
     </View>
   );
 }
@@ -323,6 +356,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
+  wasGap: { fontSize: fontSize.sm },
+  was: { fontSize: fontSize.sm, fontWeight: fontWeight.normal, textDecorationLine: 'line-through' },
   priceLabel: { fontSize: fontSize.xs, color: colors.textTertiary },
   priceValue: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.primary[600] },
 });

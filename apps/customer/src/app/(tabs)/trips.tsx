@@ -588,7 +588,8 @@ export default function TripsScreen() {
   // --- Navigate to trip ---
   const handleTripPress = useCallback(
     (trip: any) => {
-      const id = trip._id || trip.tripId;
+      // The server finds a trip by its tripId only; the database _id opened "Trip not found".
+      const id = trip.tripId || trip._id;
       if (id) {
         router.push(`/trip/${id}` as any);
       }

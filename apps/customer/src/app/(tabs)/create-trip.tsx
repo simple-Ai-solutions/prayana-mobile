@@ -106,7 +106,8 @@ export default function CreateTripScreen() {
   // --- Handle continue draft ---
   const handleContinueDraft = useCallback(
     (draft: any) => {
-      const id = draft._id || draft.tripId;
+      // tripId first: it's the only id the server finds a trip by.
+      const id = draft.tripId || draft._id;
       if (id) {
         router.push(`/trip/${id}`);
       }

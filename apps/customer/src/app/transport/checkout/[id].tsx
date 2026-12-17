@@ -1,373 +1,420 @@
-import React, { useEffect, useState } from 'react';
+// Booking a rental: the dates and place, who drives, then pay.
+//
+// `id` in the route is the vehicle's SLUG (the server opens listings by slug).
+// The price is always the server's own estimate for the chosen dates, GST and
+// platform fee included, never one the app works out.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   ScrollView,
   StyleSheet,
+  Text,
   TouchableOpacity,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Keyboard,
-  Platform,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import Toast from 'react-native-toast-message';
-import {
-  Button,
-  Card,
-  TextInput,
-  Stepper,
-  colors,
-  spacing,
-  fontSize,
-  fontWeight,
-} from '@prayana/shared-ui';
-import {
-  transportAPI,
-  openCheckout,
-  toPaise,
-} from '@prayana/shared-services';
+import { Button, Card, Stepper, TextInput, colors, fontSize, fontWeight, spacing, useTheme } from '@prayana/shared-ui';
+import { transportAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
-import { ENV } from '../../../config/env';
+import { DateField } from '../../../components/common/DateField';
+import { InfoLine, PointPicker, RentalBill, TimeChips } from '../../../components/transport/RentalBits';
 import { requiredDocsFor } from '../../../lib/legalRegistry';
-import { phoneChange } from '../../../lib/phoneInput';
+import { cleanPhone, fullIndianPhone, indianPhoneInput, indianPhoneOk } from '../../../lib/phoneInput';
 import { goBack } from '../../../lib/goBack';
+import { openInApp, SITE_URL } from '../../../lib/openInApp';
+import { isGuest } from '../../../lib/guestSession';
+import { useRidePayment } from '../../../lib/useRidePayment';
+import {
+  RENTAL_TIMES,
+  addDays,
+  bookingBody,
+  canBook,
+  cancelRule,
+  clock,
+  dayToDate,
+  driverProblem,
+  dropPointsOf,
+  estimateQuery,
+  firstFreePoint,
+  isSelfDrive,
+  isTwoWheeler,
+  minDriverAge,
+  pickupPointsOf,
+  pickupTimes,
+  pointName,
+  shopPlace,
+  shortDay,
+  tripProblem,
+  vehicleName,
+  type PriceEstimate,
+  type RentalForm,
+  type Vehicle,
+} from '../../../lib/vehicles';
 
-type Step = 'trip' | 'contact' | 'pay';
+type Step = 'trip' | 'driver' | 'pay';
+const STEPS: Step[] = ['trip', 'driver', 'pay'];
 
-type Vehicle = {
-  _id: string;
-  name: string;
-  type?: string;
-  serviceType?: string; // 'chauffeur_driven' | self-drive variants — picks the legal context
-  pricing?: { perDay?: number; perKm?: number; perHour?: number; basePrice?: number; deposit?: number };
+type Quote =
+  | { state: 'idle' | 'loading' }
+  | { state: 'ready'; price: PriceEstimate }
+  | { state: 'taken' }
+  | { state: 'error' };
+
+const EMPTY: RentalForm = {
+  pickupDate: '', dropDate: '', pickupTime: '10:00', dropTime: '10:00',
+  pickupPointId: '', dropPointId: '', pickupText: '', dropText: '',
+  name: '', age: '', phone: '', email: '',
 };
-
-// The server gates transport bookings on legal acceptance, by serviceType.
-const legalContextFor = (serviceType?: string) =>
-  serviceType === 'chauffeur_driven' ? 'booking:transport_chauffeur' : 'booking:transport_self_drive';
 
 export default function TransportCheckoutScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
+  const { themeColors, brand } = useTheme();
 
   const [vehicle, setVehicle] = useState<Vehicle | null>(null);
   const [loading, setLoading] = useState(true);
   const [step, setStep] = useState<Step>('trip');
-  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState<RentalForm>(EMPTY);
+  const [quote, setQuote] = useState<Quote>({ state: 'idle' });
+  const [agreed, setAgreed] = useState(false);
+  const [booking, setBooking] = useState(false);
+  const { pay, busy: paying } = useRidePayment();
+  const submitting = booking || paying;
+
+  // Each step starts at its top, not wherever the last one was scrolled to
+  const scroller = useRef<ScrollView>(null);
+  useEffect(() => { scroller.current?.scrollTo({ y: 0, animated: false }); }, [step]);
+
+  const set = useCallback((patch: Partial<RentalForm>) => setForm((f) => ({ ...f, ...patch })), []);
 
   const [keyboardUp, setKeyboardUp] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
-      () => setKeyboardUp(true),
-    );
-    const hide = Keyboard.addListener(
-      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
-      () => setKeyboardUp(false),
-    );
+    const ios = Platform.OS === 'ios';
+    const show = Keyboard.addListener(ios ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener(ios ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardUp(false));
     return () => { show.remove(); hide.remove(); };
   }, []);
-  const [bookingId, setBookingId] = useState<string | null>(null);
-
-  // Trip
-  const [pickupLocation, setPickupLocation] = useState('');
-  const [dropLocation, setDropLocation] = useState('');
-  const [pickupDate, setPickupDate] = useState('');
-  const [pickupTime, setPickupTime] = useState('');
-  const [dropDate, setDropDate] = useState('');
-
-  // Contact
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [phone, setPhone] = useState('');
-  const [notes, setNotes] = useState('');
-
-  // Legal acceptance (required by the server before a transport booking)
-  const [agreedLegal, setAgreedLegal] = useState(false);
 
   useEffect(() => {
-    let mounted = true;
+    let live = true;
     (async () => {
       if (!id) return;
       setLoading(true);
       try {
-        const res = await transportAPI.getVehicleBySlug(id);
-        if (mounted) setVehicle(res?.data || res?.vehicle || null);
-      } catch {}
-      finally {
-        if (mounted) setLoading(false);
+        const res: any = await transportAPI.getVehicleBySlug(id);
+        if (!live) return;
+        const v: Vehicle | null = res?.data || null;
+        setVehicle(v);
+        set({ pickupPointId: firstFreePoint(pickupPointsOf(v)), dropPointId: firstFreePoint(dropPointsOf(v)) });
+      } catch {
+        // falls through to "isn't available"
+      } finally {
+        if (live) setLoading(false);
       }
     })();
-    return () => {
-      mounted = false;
-    };
-  }, [id]);
+    return () => { live = false; };
+  }, [id, set]);
 
+  // Who's signed in, as a start; anything typed stays
   useEffect(() => {
-    if (!user) return;
-    if (!name && user.displayName) setName(user.displayName);
-    if (!email && user.email) setEmail(user.email);
-    if (!phone && user.phoneNumber) setPhone(user.phoneNumber);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!user || isGuest(user)) return;
+    setForm((f) => ({
+      ...f,
+      name: f.name || user.displayName || '',
+      email: f.email || user.email || '',
+      phone: f.phone || indianPhoneInput(user.phoneNumber || ''),
+    }));
   }, [user]);
 
-  const stepIndex = step === 'trip' ? 0 : step === 'contact' ? 1 : 2;
+  const selfDrive = isSelfDrive(vehicle);
+  const now = new Date();
+  const times = pickupTimes(form.pickupDate, now);
+  const datesReady = !!vehicle && !!form.pickupDate && !!form.dropDate && form.dropDate >= form.pickupDate;
 
-  const validate = (s: Step): boolean => {
-    if (s === 'trip') {
-      if (!pickupLocation.trim() || !pickupDate || !pickupTime) {
-        Toast.show({ type: 'error', text1: 'Pickup location, date & time required' });
-        return false;
-      }
-      return true;
+  // The booking already made for exactly these details, so going back from the
+  // payment sheet and paying again doesn't book the vehicle twice.
+  const held = useRef<{ id: string; key: string } | null>(null);
+  const letGo = useCallback(async () => {
+    const old = held.current;
+    held.current = null;
+    if (old) await transportAPI.cancelBooking(old.id, { reason: 'Details changed before payment' }).catch(() => {});
+  }, []);
+
+  // The price and whether it's free, asked again whenever the dates or the
+  // pickup point change. A slow answer for old dates is dropped.
+  const query = useMemo(
+    () => (datesReady ? estimateQuery(form) : null),
+    [datesReady, form.pickupDate, form.dropDate, form.pickupTime, form.dropTime, form.pickupPointId, form.dropPointId], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const ask = useRef(0);
+  const loadQuote = useCallback(async () => {
+    const turn = ++ask.current;
+    if (!vehicle || !query) {
+      setQuote({ state: 'idle' });
+      return;
     }
-    if (s === 'contact') {
-      if (!name.trim() || !/^\S+@\S+\.\S+$/.test(email.trim()) || phone.replace(/\D/g, '').length < 10) {
-        Toast.show({ type: 'error', text1: 'Complete contact details' });
-        return false;
-      }
-      return true;
+    setQuote({ state: 'loading' });
+    // Our own unpaid hold would make the vehicle look taken
+    if (held.current) await letGo();
+    try {
+      const [free, price]: any[] = await Promise.all([
+        transportAPI.checkAvailability(vehicle._id, { startDate: query.pickupDate, endDate: query.dropDate }),
+        transportAPI.getPriceEstimate(vehicle._id, query),
+      ]);
+      if (turn !== ask.current) return;
+      if (free?.data?.available === false) setQuote({ state: 'taken' });
+      else if (Number(price?.data?.totalAmount) > 0) setQuote({ state: 'ready', price: price.data });
+      else setQuote({ state: 'error' });
+    } catch {
+      if (turn === ask.current) setQuote({ state: 'error' });
     }
-    return true;
-  };
+  }, [vehicle, query, letGo]);
+  useEffect(() => { loadQuote(); }, [loadQuote]);
 
-  const handleNext = () => {
-    if (!validate(step)) return;
-    Haptics.selectionAsync();
-    setStep(step === 'trip' ? 'contact' : 'pay');
-  };
-
-  const estimatedTotal =
-    vehicle?.pricing?.perDay ||
-    vehicle?.pricing?.basePrice ||
-    vehicle?.pricing?.perHour ||
-    vehicle?.pricing?.perKm ||
-    0;
+  const openRide = (bookingId: string, params = '') => router.replace(`/bookings/ride/${bookingId}${params}` as any);
 
   const handlePay = async () => {
-    if (!vehicle) return;
-    if (!agreedLegal) {
+    if (!vehicle || quote.state !== 'ready' || submitting) return;
+    if (!agreed) {
       Toast.show({ type: 'error', text1: 'Please accept the terms to continue' });
       return;
     }
-    setSubmitting(true);
-    try {
-      let currentBookingId = bookingId;
-      if (!currentBookingId) {
-        const createRes = await transportAPI.createBooking({
-          vehicleId: vehicle._id,
-          pickupLocation: pickupLocation.trim(),
-          dropLocation: dropLocation.trim() || undefined,
-          pickupDate,
-          pickupTime,
-          dropDate: dropDate || pickupDate,
-          customerName: name.trim(),
-          customerEmail: email.trim(),
-          customerPhone: phone.trim(),
-          notes: notes.trim() || undefined,
-          // Required — server rejects the booking (400) without these, per serviceType.
-          acceptedLegalDocs: requiredDocsFor(legalContextFor(vehicle.serviceType)).map((d) => ({ slug: d.slug, version: d.version })),
-        });
-        if (!createRes?.success || !createRes?.data?._id) {
-          Toast.show({ type: 'error', text1: 'Could not create booking', text2: createRes?.message });
-          setSubmitting(false);
-          return;
+    const legal = requiredDocsFor(selfDrive ? 'booking:transport_self_drive' : 'booking:transport_chauffeur')
+      .map((d) => ({ slug: d.slug, version: d.version }));
+    const body = bookingBody(vehicle, form, { phone: fullIndianPhone(form.phone), legal });
+    const key = JSON.stringify(body);
+
+    if (held.current?.key !== key) {
+      setBooking(true);
+      try {
+        // Details changed: the old hold would block these very dates
+        await letGo();
+        const res: any = await transportAPI.createBooking(body);
+        if (!res?.data?._id) throw new Error(res?.message || 'Please try again.');
+        held.current = { id: res.data._id, key };
+      } catch (e: any) {
+        Toast.show({ type: 'error', text1: "Couldn't book it", text2: e?.message || 'Please try again.' });
+        if (e?.code === 'VEHICLE_JUST_BOOKED' || /no vehicles available|blocked dates/i.test(e?.message || '')) {
+          setStep('trip');
+          loadQuote();
         }
-        currentBookingId = createRes.data._id;
-        setBookingId(currentBookingId);
-      }
-
-      const orderRes = await transportAPI.createPaymentOrder(currentBookingId!);
-      if (!orderRes?.success || !orderRes?.data?.orderId) {
-        Toast.show({ type: 'error', text1: 'Payment unavailable', text2: orderRes?.message });
-        setSubmitting(false);
         return;
+      } finally {
+        setBooking(false);
       }
-      const { orderId, amount, currency, keyId } = orderRes.data;
+    }
 
-      const result = await openCheckout({
-        keyId: keyId || ENV.razorpayKeyId,
-        orderId,
-        amountInPaise: amount || toPaise(estimatedTotal),
-        currency: currency || 'INR',
-        description: `${vehicle.name} booking`,
-        prefill: { email, contact: phone, name },
-        notes: { bookingId: currentBookingId!, vehicleId: vehicle._id },
-      });
-
-      // Backing out of the payment sheet is not an error — return quietly.
-      if (result.status === 'cancelled') {
-        setSubmitting(false);
-        return;
-      }
-      if (result.status === 'failed') {
-        Toast.show({ type: 'error', text1: 'Payment failed', text2: result.reason });
-        setSubmitting(false);
-        return;
-      }
-
-      const verifyRes = await transportAPI.verifyPayment(currentBookingId!, {
-        razorpay_order_id: result.orderId,
-        razorpay_payment_id: result.paymentId,
-        razorpay_signature: result.signature,
-      });
-
-      if (verifyRes?.success) {
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        Toast.show({ type: 'success', text1: 'Vehicle booked', text2: 'Track your ride from My Bookings.' });
-        router.replace('/bookings');
-      } else {
-        Toast.show({ type: 'error', text1: 'Verification failed', text2: verifyRes?.message });
-      }
-    } catch (err: any) {
-      Toast.show({ type: 'error', text1: 'Something went wrong', text2: err?.message });
-    } finally {
-      setSubmitting(false);
+    const bookingId = held.current!.id;
+    const r = await pay({
+      bookingId,
+      description: vehicleName(vehicle),
+      contact: { name: form.name.trim(), email: form.email.trim(), phone: fullIndianPhone(form.phone) },
+    });
+    if (r.status === 'paid') {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      Toast.show({ type: 'success', text1: 'Booked and paid', text2: 'The shop has your booking.' });
+      openRide(bookingId);
+    } else if (r.status === 'unsure') {
+      Toast.show({ type: 'info', text1: 'Checking your payment', text2: r.message });
+      openRide(bookingId, '?checking=1');
+    } else if (r.status === 'expired') {
+      held.current = null;
+      Toast.show({ type: 'error', text1: 'That took over 15 minutes', text2: 'Press Pay again to book it afresh.' });
+      loadQuote();
+    } else if (r.status === 'failed') {
+      Toast.show({ type: 'error', text1: "Payment didn't go through", text2: r.message });
+    } else {
+      Toast.show({ type: 'info', text1: 'Not paid yet', text2: 'We keep the vehicle for you for 15 minutes.' });
     }
   };
 
+  const next = () => {
+    const problem =
+      step === 'trip'
+        ? tripProblem(vehicle, form, new Date())
+        : driverProblem(vehicle, form) || (indianPhoneOk(form.phone) ? null : 'Check the phone number');
+    if (problem) {
+      Toast.show({ type: 'error', text1: problem });
+      return;
+    }
+    if (quote.state !== 'ready') {
+      const text1 =
+        quote.state === 'taken' ? 'Not free on these dates' : quote.state === 'loading' ? 'Getting the price…' : "Couldn't get the price";
+      Toast.show({ type: quote.state === 'loading' ? 'info' : 'error', text1 });
+      if (quote.state === 'error') loadQuote();
+      return;
+    }
+    Haptics.selectionAsync();
+    setStep(step === 'trip' ? 'driver' : 'pay');
+  };
+
+  const back = () => {
+    const i = STEPS.indexOf(step);
+    if (i > 0) setStep(STEPS[i - 1]);
+    else goBack('/transport');
+  };
+
+  const page = [styles.container, { backgroundColor: themeColors.backgroundSecondary }];
+  const text = { color: themeColors.text };
+  const muted = { color: themeColors.textSecondary };
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={colors.primary[500]} />
-        </View>
+      <SafeAreaView style={page} edges={['top']}>
+        <View style={styles.center}><ActivityIndicator size="large" color={colors.primary[500]} /></View>
       </SafeAreaView>
     );
   }
 
-  if (!vehicle) {
+  if (!vehicle || !canBook(vehicle)) {
     return (
-      <SafeAreaView style={styles.container} edges={['top']}>
+      <SafeAreaView style={page} edges={['top']}>
         <View style={styles.center}>
           <Ionicons name="alert-circle-outline" size={48} color={colors.error} />
-          <Text style={styles.errorTitle}>Vehicle not found</Text>
-          <Button title="Browse" onPress={() => router.replace('/transport')} variant="primary" size="md" />
+          <Text style={[styles.errorTitle, text]}>This vehicle isn&apos;t available</Text>
+          <Button title="See other vehicles" onPress={() => router.replace('/transport' as any)} variant="primary" size="md" />
         </View>
       </SafeAreaView>
     );
   }
 
+  const pickups = pickupPointsOf(vehicle);
+  const drops = dropPointsOf(vehicle);
+  const shop = shopPlace(vehicle);
+  const collectFrom = form.pickupPointId ? pointName(vehicle, form.pickupPointId) : selfDrive ? shop : form.pickupText.trim();
+  const returnTo = form.dropPointId ? pointName(vehicle, form.dropPointId) : selfDrive ? shop : form.dropText.trim() || collectFrom;
+  const minAge = minDriverAge(vehicle);
+  const cancel = cancelRule(vehicle.cancellationPolicy);
+  const price = quote.state === 'ready' ? quote.price : null;
+  const docs = requiredDocsFor(selfDrive ? 'booking:transport_self_drive' : 'booking:transport_chauffeur');
+
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.topBar}>
-        <TouchableOpacity onPress={() => goBack()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-          <Ionicons name="chevron-back" size={26} color={colors.text} />
+    <SafeAreaView style={page} edges={['top']}>
+      <View style={[styles.topBar, { backgroundColor: themeColors.background, borderBottomColor: themeColors.border }]}>
+        <TouchableOpacity onPress={back} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }} accessibilityRole="button" accessibilityLabel="Back">
+          <Ionicons name="chevron-back" size={26} color={themeColors.text} />
         </TouchableOpacity>
-        <Text style={styles.topBarTitle}>Book {vehicle.name}</Text>
+        <Text style={[styles.topBarTitle, text]} numberOfLines={1}>{vehicleName(vehicle)}</Text>
         <View style={{ width: 26 }} />
       </View>
 
       <View style={{ paddingHorizontal: spacing.lg, paddingTop: spacing.md }}>
-        <Stepper steps={['Trip', 'Contact', 'Pay']} currentStep={stepIndex} />
+        <Stepper steps={['Dates', selfDrive ? 'Driver' : 'Contact', 'Pay']} currentStep={STEPS.indexOf(step)} />
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-          <Card style={styles.summary}>
-            <Text style={styles.summaryTitle}>{vehicle.name}</Text>
-            <Text style={styles.summaryMeta}>{vehicle.type?.replace(/_/g, ' ') || ''}</Text>
-            <View style={styles.summaryPriceRow}>
-              <Text style={styles.summaryLabel}>Estimated</Text>
-              <Text style={styles.summaryPrice}>₹{estimatedTotal.toLocaleString('en-IN')}</Text>
-            </View>
-            {vehicle.pricing?.deposit ? (
-              <Text style={styles.summaryHint}>
-                + ₹{vehicle.pricing.deposit.toLocaleString('en-IN')} refundable deposit
-              </Text>
-            ) : null}
-          </Card>
-
+        <ScrollView ref={scroller} contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
           {step === 'trip' && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Trip details</Text>
-              <TextInput
-                label="Pickup location"
-                value={pickupLocation}
-                onChangeText={setPickupLocation}
-                placeholder="Airport / Hotel / City"
+              <DateField
+                label="Collect on"
+                value={form.pickupDate}
+                minimumDate={now}
+                onChange={(d) => {
+                  const open = pickupTimes(d, new Date());
+                  set({
+                    pickupDate: d,
+                    // Keep the length sensible: the return is never before the pickup
+                    dropDate: !form.dropDate || form.dropDate < d ? addDays(d, 1) : form.dropDate,
+                    pickupTime: open.includes(form.pickupTime) ? form.pickupTime : open[0] || '',
+                  });
+                }}
               />
-              <TextInput
-                label="Drop location (optional)"
-                value={dropLocation}
-                onChangeText={setDropLocation}
-                placeholder="Destination"
+              {form.pickupDate ? (
+                <TimeChips label="Collect at" value={form.pickupTime} options={times} onChange={(t) => set({ pickupTime: t })} />
+              ) : null}
+              <DateField
+                label="Return on"
+                value={form.dropDate}
+                minimumDate={dayToDate(form.pickupDate) || now}
+                onChange={(d) => set({ dropDate: d })}
               />
-              <View style={styles.row2}>
-                <View style={{ flex: 1 }}>
-                  <TextInput label="Pickup date" value={pickupDate} onChangeText={setPickupDate} placeholder="YYYY-MM-DD" />
-                </View>
-                <View style={{ width: spacing.md }} />
-                <View style={{ flex: 1 }}>
-                  <TextInput label="Pickup time" value={pickupTime} onChangeText={setPickupTime} placeholder="14:00" />
-                </View>
-              </View>
-              <TextInput label="Drop date (optional)" value={dropDate} onChangeText={setDropDate} placeholder="YYYY-MM-DD" />
+              {form.dropDate ? (
+                <TimeChips label="Return by" value={form.dropTime} options={RENTAL_TIMES} onChange={(t) => set({ dropTime: t })} />
+              ) : null}
+
+              {pickups.length ? (
+                <PointPicker question="Where do you collect it?" points={pickups} shop={shop} value={form.pickupPointId} onChange={(v) => set({ pickupPointId: v })} />
+              ) : selfDrive ? (
+                <Card style={styles.card}>
+                  <InfoLine icon="storefront-outline" title={`Collect from ${shop}`} text="The shop shares the exact address after you book. No home delivery." />
+                </Card>
+              ) : (
+                <TextInput label="Where should the driver pick you up?" value={form.pickupText} onChangeText={(t) => set({ pickupText: t.slice(0, 120) })} placeholder="Airport, hotel or area" />
+              )}
+              {drops.length ? (
+                <PointPicker question="Where do you return it?" points={drops} shop={shop} value={form.dropPointId} onChange={(v) => set({ dropPointId: v })} />
+              ) : !selfDrive ? (
+                <TextInput label="Where to? (optional)" value={form.dropText} onChangeText={(t) => set({ dropText: t.slice(0, 120) })} placeholder="Same as pickup if left empty" />
+              ) : null}
             </View>
           )}
 
-          {step === 'contact' && (
+          {step === 'driver' && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Contact details</Text>
-              <TextInput label="Name" value={name} onChangeText={setName} placeholder="Your name" />
-              <TextInput
-                label="Email"
-                value={email}
-                onChangeText={setEmail}
-                placeholder="you@example.com"
-                keyboardType="email-address"
-                autoCapitalize="none"
-              />
+              <Text style={[styles.sectionTitle, text]}>{selfDrive ? "Who's driving?" : 'Who should the driver ask for?'}</Text>
+              <TextInput label={selfDrive ? "Driver's full name" : 'Your name'} value={form.name} onChangeText={(t) => set({ name: t.slice(0, 80) })} placeholder={selfDrive ? 'As on the driving licence' : 'Full name'} autoComplete="name" textContentType="name" />
+              {selfDrive ? (
+                <TextInput label="Driver's age" hint={`${minAge} or over for this ${isTwoWheeler(vehicle) ? 'bike' : 'car'}`} value={form.age} onChangeText={(t) => set({ age: t.replace(/\D/g, '').slice(0, 2) })} placeholder={String(minAge + 4)} keyboardType="number-pad" maxLength={2} />
+              ) : null}
               <TextInput
                 label="Phone"
-                value={phone}
-                onChangeText={phoneChange(setPhone, { allowPlus: true })}
-                placeholder="+91 98xxx xxxxx"
+                value={form.phone}
+                onChangeText={(t) => set({ phone: indianPhoneInput(cleanPhone(t, { allowPlus: true })) })}
+                placeholder="98765 43210"
                 keyboardType="phone-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+                leftIcon={form.phone.startsWith('+') ? undefined : <Text style={[styles.dial, muted]}>+91</Text>}
+                hint="The shop calls this number about the pickup"
               />
-              <TextInput
-                label="Notes for driver / operator (optional)"
-                value={notes}
-                onChangeText={setNotes}
-                placeholder="Flight number, special requests..."
-                multiline
-                numberOfLines={3}
-              />
+              <TextInput label="Email" value={form.email} onChangeText={(t) => set({ email: t })} placeholder="you@example.com" keyboardType="email-address" autoCapitalize="none" autoComplete="email" textContentType="emailAddress" />
+              {selfDrive ? (
+                <Card style={styles.card}>
+                  <InfoLine
+                    icon="card-outline"
+                    title="Bring the original driving licence"
+                    text={`The shop checks it when you collect the ${isTwoWheeler(vehicle) ? 'bike' : 'car'}, along with a government ID. Nothing to upload here.`}
+                  />
+                </Card>
+              ) : null}
             </View>
           )}
 
           {step === 'pay' && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Review & pay</Text>
-              <Card style={styles.review}>
-                <Row label="Pickup" value={`${pickupLocation} · ${pickupDate} ${pickupTime}`} />
-                {dropLocation ? <Row label="Drop" value={dropLocation} /> : null}
-                <Row label="Contact" value={`${name} · ${phone}`} />
-                <Row label="Email" value={email} />
+              <Card style={styles.card}>
+                <InfoLine icon="calendar-outline" title={`${shortDay(form.pickupDate)}, ${clock(form.pickupTime)}`} text={collectFrom} />
+                <InfoLine icon="flag-outline" title={`${shortDay(form.dropDate)}, ${clock(form.dropTime)}`} text={returnTo} />
+                <InfoLine icon="person-outline" title={`${form.name.trim()}${selfDrive && form.age ? `, ${form.age}` : ''}`} text={`${fullIndianPhone(form.phone).replace(/^\+91(\d{5})(\d{5})$/, '+91 $1 $2')}\n${form.email.trim()}`} />
               </Card>
-
-              {/* Legal acceptance — required by the server before booking */}
+              {cancel ? (
+                <Card style={styles.card}><InfoLine icon="refresh-outline" title="If you cancel" text={cancel} /></Card>
+              ) : null}
               <TouchableOpacity
                 style={styles.legalRow}
                 activeOpacity={0.7}
-                onPress={() => setAgreedLegal((v) => !v)}
+                onPress={() => setAgreed((v) => !v)}
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: agreedLegal }}
+                accessibilityState={{ checked: agreed }}
               >
-                <View style={[styles.checkbox, agreedLegal && styles.checkboxOn]}>
-                  {agreedLegal && <Ionicons name="checkmark" size={14} color="#fff" />}
+                <View style={[styles.checkbox, { borderColor: themeColors.border }, agreed && { backgroundColor: brand[500], borderColor: brand[500] }]}>
+                  {agreed && <Ionicons name="checkmark" size={14} color="#fff" />}
                 </View>
-                <Text style={styles.legalText}>
+                <Text style={[styles.legalText, muted]}>
                   I agree to the{' '}
-                  {requiredDocsFor(legalContextFor(vehicle?.serviceType)).map((d, i, arr) => (
+                  {docs.map((d, i) => (
                     <Text key={d.slug}>
-                      <Text style={styles.legalLink}>{d.title}</Text>
-                      {i < arr.length - 1 ? (i === arr.length - 2 ? ' & ' : ', ') : ''}
+                      <Text style={styles.legalLink} onPress={() => openInApp(`${SITE_URL}${d.href}`)}>{d.title}</Text>
+                      {i < docs.length - 1 ? (i === docs.length - 2 ? ' & ' : ', ') : ''}
                     </Text>
                   ))}
                   .
@@ -375,93 +422,67 @@ export default function TransportCheckoutScreen() {
               </TouchableOpacity>
             </View>
           )}
+
+          {datesReady ? (
+            <Card style={[styles.card, { marginTop: spacing.lg }]}>
+              {price ? (
+                <RentalBill price={price} total={Number(price.totalAmount)} totalLabel="Total to pay now" deposit={Number(price.securityDeposit) || 0} />
+              ) : quote.state === 'taken' ? (
+                <InfoLine icon="close-circle-outline" title="Not free on these dates" text="Someone has it then. Try other dates or another vehicle." />
+              ) : quote.state === 'error' ? (
+                <TouchableOpacity onPress={loadQuote} accessibilityRole="button">
+                  <InfoLine icon="cloud-offline-outline" title="Couldn't get the price" text="Tap to try again." />
+                </TouchableOpacity>
+              ) : (
+                <ActivityIndicator color={colors.primary[500]} />
+              )}
+            </Card>
+          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
 
       {/* Outside the KeyboardAvoidingView: this footer is absolutely positioned
           at bottom:0, so inside it rode up over the field being typed into. */}
       {keyboardUp ? null : (
-      <View style={styles.footer}>
+        <SafeAreaView edges={['bottom']} style={[styles.footer, { backgroundColor: themeColors.background, borderTopColor: themeColors.border }]}>
           <Button
-            title={step === 'pay' ? `Pay ₹${estimatedTotal.toLocaleString('en-IN')}` : 'Continue'}
-            onPress={step === 'pay' ? handlePay : handleNext}
+            title={step === 'pay' ? (price ? `Pay ₹${Math.round(Number(price.totalAmount)).toLocaleString('en-IN')}` : 'Getting the price…') : 'Continue'}
+            onPress={step === 'pay' ? handlePay : next}
             variant="primary"
             size="lg"
             fullWidth
             loading={submitting}
-            disabled={submitting || (step === 'pay' && !agreedLegal)}
+            disabled={submitting || (step === 'pay' && (!agreed || !price))}
             icon={<Ionicons name={step === 'pay' ? 'lock-closed' : 'arrow-forward'} size={18} color="#fff" />}
           />
-      </View>
+        </SafeAreaView>
       )}
     </SafeAreaView>
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
-  if (!value) return null;
-  return (
-    <View style={styles.reviewRow}>
-      <Text style={styles.reviewLabel}>{label}</Text>
-      <Text style={styles.reviewValue} numberOfLines={1}>{value}</Text>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.backgroundSecondary },
+  container: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: spacing.lg, padding: spacing.lg },
-  errorTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
+  errorTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold },
   topBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: spacing.md,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
-    backgroundColor: colors.background,
     borderBottomWidth: 1,
-    borderBottomColor: colors.border,
   },
-  topBarTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text },
-  scroll: { paddingHorizontal: spacing.lg, paddingBottom: 120 },
-  summary: { marginTop: spacing.lg, padding: spacing.lg },
-  summaryTitle: { fontSize: fontSize.md, fontWeight: fontWeight.semibold, color: colors.text },
-  summaryMeta: { fontSize: fontSize.xs, color: colors.textSecondary, marginTop: 4 },
-  summaryPriceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  summaryLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  summaryPrice: { fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: colors.primary[600] },
-  summaryHint: { fontSize: fontSize.xs, color: colors.textTertiary, marginTop: 4 },
-
-  section: { marginTop: spacing.xl, gap: spacing.md },
-  sectionTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold, color: colors.text },
-  row2: { flexDirection: 'row', alignItems: 'flex-end' },
-
-  review: { padding: spacing.lg, gap: spacing.sm },
-  legalRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginTop: spacing.md },
-  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
-  checkboxOn: { backgroundColor: colors.primary[600], borderColor: colors.primary[600] },
-  legalText: { flex: 1, fontSize: fontSize.xs, color: colors.textSecondary, lineHeight: 18 },
+  topBarTitle: { flex: 1, textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
+  scroll: { paddingHorizontal: spacing.lg, paddingBottom: 140 },
+  section: { marginTop: spacing.xl, gap: spacing.lg },
+  sectionTitle: { fontSize: fontSize.lg, fontWeight: fontWeight.semibold },
+  card: { padding: spacing.lg, gap: spacing.md },
+  dial: { fontSize: fontSize.md },
+  legalRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
+  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, alignItems: 'center', justifyContent: 'center', marginTop: 1 },
+  legalText: { flex: 1, fontSize: fontSize.sm, lineHeight: 20 },
   legalLink: { color: colors.primary[600], fontWeight: fontWeight.semibold },
-  reviewRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: spacing.xs, gap: spacing.md },
-  reviewLabel: { fontSize: fontSize.sm, color: colors.textSecondary },
-  reviewValue: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.text, flexShrink: 1, textAlign: 'right' },
-
-  footer: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    padding: spacing.lg,
-    backgroundColor: colors.background,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
+  footer: { position: 'absolute', left: 0, right: 0, bottom: 0, padding: spacing.lg, borderTopWidth: 1 },
 });

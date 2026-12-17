@@ -39,13 +39,16 @@ import {
   isPartnerPointBooking,
   bookingCustomer,
 } from '@prayana/shared-ui';
-import { bookingAPI, esimAPI, holidayPackagesAPI } from '@prayana/shared-services';
+import { bookingAPI, esimAPI, holidayPackagesAPI, transportAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { CompleteYourTrip } from '../../components/bookings/CompleteYourTrip';
+import { RideBookingCard } from '../../components/bookings/RideBookingCard';
 import { CountryFlag } from '../../components/esim/CountryFlag';
 import { countryImage } from '../../lib/countryAssets';
 import { fallbackPhoto } from '../../lib/fallbackPhoto';
 import { goBack } from '../../lib/goBack';
+import { bookingTitle, bookingTotal } from '../../lib/bookingAmount';
+import { filterRides, rentalsOnly, type RideBooking } from '../../lib/vehicles';
 
 // ===== Types =====
 
@@ -83,6 +86,7 @@ interface Booking {
     | 'auto_refunded'
     | 'no_show';
   activity: BookingActivity;
+  activitySnapshot?: { title?: string };
   bookingDate: string;
   timeSlot?: {
     startTime?: string;
@@ -94,7 +98,9 @@ interface Booking {
     children: number;
   };
   pricing?: {
-    total: number;
+    total?: number;
+    /** Server field name (models/Booking.js). */
+    totalAmount?: number;
     subtotal?: number;
     discount?: number;
     tax?: number;
@@ -196,6 +202,7 @@ const CATEGORIES = [
   { key: 'esim', label: 'eSIMs' },
   { key: 'activities', label: 'Activities' },
   { key: 'packages', label: 'Packages' },
+  { key: 'rides', label: 'Vehicles' },
 ] as const;
 
 type CategoryKey = typeof CATEGORIES[number]['key'];
@@ -424,6 +431,9 @@ export default function MyBookingsScreen() {
   const [packageBookings, setPackageBookings] = useState<PackageBooking[]>([]);
   const [packageLoading, setPackageLoading] = useState(false);
   const [packageLoaded, setPackageLoaded] = useState(false);
+  const [rides, setRides] = useState<RideBooking[]>([]);
+  const [ridesLoading, setRidesLoading] = useState(false);
+  const [ridesLoaded, setRidesLoaded] = useState(false);
 
   // Review modal state
   const [reviewModalVisible, setReviewModalVisible] = useState(false);
@@ -522,6 +532,30 @@ export default function MyBookingsScreen() {
     if (category === 'packages' && !packageLoaded) fetchPackageBookings();
   }, [category, packageLoaded, fetchPackageBookings]);
 
+  // Vehicle rentals, the first time that pill is opened.
+  const fetchRides = useCallback(async () => {
+    if (isGuest) return;
+    setRidesLoading(true);
+    try {
+      const res: any = await transportAPI.getMyBookings({ limit: 50 });
+      setRides(rentalsOnly(Array.isArray(res?.data) ? res.data : []));
+    } catch (error: any) {
+      Toast.show({
+        type: 'error',
+        text1: 'Failed to load vehicle bookings',
+        text2: error?.message || 'Please try again later',
+        visibilityTime: 3000,
+      });
+    } finally {
+      setRidesLoading(false);
+      setRidesLoaded(true);
+    }
+  }, [isGuest]);
+
+  useEffect(() => {
+    if (category === 'rides' && !ridesLoaded) fetchRides();
+  }, [category, ridesLoaded, fetchRides]);
+
   // Deep-link: ?reviewBookingId=xxx auto-opens the review modal.
   // Used by booking detail's "Write Review" button.
   useEffect(() => {
@@ -542,7 +576,8 @@ export default function MyBookingsScreen() {
     // Also refresh whichever secondary list the user is looking at.
     if (category === 'esim' && esimLoaded) fetchEsimOrders();
     if (category === 'packages' && packageLoaded) fetchPackageBookings();
-  }, [fetchBookings, category, esimLoaded, packageLoaded, fetchEsimOrders, fetchPackageBookings]);
+    if (category === 'rides' && ridesLoaded) fetchRides();
+  }, [fetchBookings, category, esimLoaded, packageLoaded, ridesLoaded, fetchEsimOrders, fetchPackageBookings, fetchRides]);
 
   // ===== Cancel Booking =====
 
@@ -657,6 +692,7 @@ export default function MyBookingsScreen() {
   const filteredBookings = filterBookings(bookings, activeTab);
   const filteredEsimOrders = filterEsimOrders(esimOrders, activeTab);
   const filteredPackageBookings = filterPackageBookings(packageBookings, activeTab);
+  const filteredRides = filterRides(rides, activeTab);
 
   // ===== Render Functions =====
 
@@ -705,6 +741,8 @@ export default function MyBookingsScreen() {
             ? filterEsimOrders(esimOrders, tab.key).length
             : category === 'packages'
             ? filterPackageBookings(packageBookings, tab.key).length
+            : category === 'rides'
+            ? filterRides(rides, tab.key).length
             : filterBookings(bookings, tab.key).length;
 
         return (
@@ -777,7 +815,7 @@ export default function MyBookingsScreen() {
         ? `${formatTime(item.timeSlot.startTime)} - ${formatTime(item.timeSlot.endTime)}`
         : item.timeSlot?.label || '';
 
-    const totalAmount = item.pricing?.total || item.totalAmount || 0;
+    const totalAmount = bookingTotal(item);
     const partnerPoint = isPartnerPointBooking(item);
     const walkIn = partnerPoint ? bookingCustomer(item) : null;
 
@@ -814,7 +852,7 @@ export default function MyBookingsScreen() {
             <StatusBadge status={item.status} />
           </View>
               <Text style={[styles.activityTitle, { color: themeColors.text }]} numberOfLines={2}>
-                {activity?.title || 'Activity'}
+                {bookingTitle(item)}
               </Text>
 
               <Text style={[styles.bookingRef, { color: themeColors.textTertiary }]} numberOfLines={1}>
@@ -1158,6 +1196,13 @@ export default function MyBookingsScreen() {
         actionLabel: 'Browse Packages',
         onAction: () => router.push('/packages' as any),
       },
+      rides: {
+        icon: 'car-outline',
+        title: 'No vehicle bookings yet',
+        description: 'Cars and bikes you rent show here, with the pickup details.',
+        actionLabel: 'See cars and bikes',
+        onAction: () => router.push('/transport' as any),
+      },
     };
     const meta = emptyMeta[category];
     if (!isFiltered) {
@@ -1320,13 +1365,14 @@ export default function MyBookingsScreen() {
         <View style={styles.headerSpacer} />
       </View>
 
-      {/* Category pills — eSIMs · Activities · Packages, like the web page */}
+      {/* Category pills — eSIMs · Activities · Packages · Vehicles */}
       {!isGuest && renderCategoryPills()}
 
       {/* Status Tabs */}
       {((category === 'activities' && !isLoading && bookings.length > 0) ||
         (category === 'esim' && esimLoaded && esimOrders.length > 0) ||
-        (category === 'packages' && packageLoaded && packageBookings.length > 0)) &&
+        (category === 'packages' && packageLoaded && packageBookings.length > 0) ||
+        (category === 'rides' && ridesLoaded && rides.length > 0)) &&
         renderStatusTabs()}
 
       {/* Content */}
@@ -1336,6 +1382,29 @@ export default function MyBookingsScreen() {
         renderSkeletonList()
       ) : category === 'packages' && (packageLoading || !packageLoaded) && !isGuest ? (
         renderSkeletonList()
+      ) : category === 'rides' && (ridesLoading || !ridesLoaded) && !isGuest ? (
+        renderSkeletonList()
+      ) : category === 'rides' ? (
+        <FlatList
+          data={filteredRides}
+          keyExtractor={(item) => item._id}
+          renderItem={({ item }) => <RideBookingCard booking={item} />}
+          contentContainerStyle={[
+            styles.listContent,
+            filteredRides.length === 0 && styles.listContentEmpty,
+          ]}
+          showsVerticalScrollIndicator={false}
+          ListEmptyComponent={renderEmptyState}
+          refreshControl={
+            <RefreshControl
+              refreshing={isRefreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.primary[500]}
+              colors={[colors.primary[500]]}
+            />
+          }
+          ItemSeparatorComponent={() => <View style={styles.listSeparator} />}
+        />
       ) : category === 'esim' ? (
         <FlatList
           data={filteredEsimOrders}
@@ -1462,7 +1531,8 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
   },
   categoryPill: {
-    flex: 1,
+    flexGrow: 1, // each as wide as its word needs, so a fourth one fits
+    paddingHorizontal: 6,
     alignItems: 'center',
     paddingVertical: spacing.sm + 2,
     borderRadius: borderRadius.full,
@@ -1481,6 +1551,7 @@ const styles = StyleSheet.create({
   // Status Tabs
   tabsScrollView: {
     flexGrow: 0,
+    flexShrink: 0, // a long list below used to squeeze the labels
     backgroundColor: colors.background,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,

@@ -12,6 +12,7 @@ export default function BookingsLayout() {
       <Stack.Screen name="[id]" />
       <Stack.Screen name="memories/[id]" />
       <Stack.Screen name="package/[id]" />
+      <Stack.Screen name="ride/[id]" />
     </Stack>
   );
 }

@@ -1,5 +1,5 @@
 // transportAPI.js - Transport rentals + bookings (taxi, self-drive 2W/4W, airport transfer)
-import { makeAPICall, getAuthHeaders } from "../apiConfig";
+import { API_CONFIG, makeAPICall, getAuthHeaders } from "../apiConfig";
 
 class TransportAPI {
   // ===== Vehicle catalogue (public) =====
@@ -43,8 +43,8 @@ class TransportAPI {
     });
   }
 
-  async getMyBookings() {
-    return makeAPICall(`/transport-bookings/my-bookings`, {
+  async getMyBookings({ limit = 50 } = {}) {
+    return makeAPICall(`/transport-bookings/my-bookings?limit=${limit}`, {
       headers: await getAuthHeaders(),
     });
   }
@@ -77,6 +77,15 @@ class TransportAPI {
       headers: await getAuthHeaders(),
       body: JSON.stringify(payload),
     });
+  }
+
+  // The tax invoice PDF. Needs the sign-in header: see invoiceHeaders().
+  invoiceUrl(bookingId) {
+    return `${API_CONFIG.BASE_URL}/transport-bookings/${bookingId}/invoice`;
+  }
+
+  async invoiceHeaders() {
+    return getAuthHeaders();
   }
 
   // ===== Tracking =====

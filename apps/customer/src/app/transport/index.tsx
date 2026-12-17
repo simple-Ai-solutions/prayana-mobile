@@ -17,7 +17,6 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { FlashList } from '@shopify/flash-list';
 import {
   Card,
-  Badge,
   EmptyState,
   StarRating,
   colors,
@@ -29,52 +28,36 @@ import {
   useTheme,
 } from '@prayana/shared-ui';
 import { transportAPI } from '@prayana/shared-services';
-
-type VehicleType = 'all' | 'taxi' | 'self_drive_car' | 'self_drive_bike' | 'airport_transfer' | 'tempo' | 'bus';
-
-const TYPES: { key: VehicleType; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { key: 'all', label: 'All', icon: 'apps-outline' },
-  { key: 'taxi', label: 'Taxi', icon: 'car-sport-outline' },
-  { key: 'self_drive_car', label: 'Self-drive 4W', icon: 'car-outline' },
-  { key: 'self_drive_bike', label: 'Self-drive 2W', icon: 'bicycle-outline' },
-  { key: 'airport_transfer', label: 'Airport', icon: 'airplane-outline' },
-  { key: 'tempo', label: 'Tempo', icon: 'cube-outline' },
-  { key: 'bus', label: 'Bus', icon: 'bus-outline' },
-];
-
-type Vehicle = {
-  _id: string;
-  slug?: string;
-  name: string;
-  type?: string;
-  category?: string;
-  city?: string;
-  state?: string;
-  images?: { url: string }[];
-  pricing?: { perKm?: number; perDay?: number; perHour?: number; basePrice?: number; currency?: string };
-  rating?: { average?: number; count?: number };
-  capacity?: { passengers?: number; luggage?: number };
-  fuelType?: string;
-  transmission?: string;
-};
+import {
+  VEHICLE_FILTERS,
+  vehicleName,
+  vehiclePhotos,
+  vehiclePlace,
+  vehicleRate,
+  word,
+  type Vehicle,
+} from '../../lib/vehicles';
 
 export default function TransportScreen() {
   const router = useRouter();
   const { themeColors } = useTheme();
-  const [type, setType] = useState<VehicleType>('all');
+  const [type, setType] = useState('all');
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const res = await transportAPI.listVehicles({
-        type: type !== 'all' ? type : undefined,
-        limit: 30,
+        serviceType: VEHICLE_FILTERS.find((f) => f.key === type)?.serviceType,
+        limit: 60,
       });
-      setVehicles(res?.data || res?.vehicles || []);
+      setVehicles(Array.isArray(res?.data) ? res.data : []);
+      setFailed(false);
     } catch (err: any) {
       console.warn('[Transport] load failed:', err?.message);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -105,7 +88,7 @@ export default function TransportScreen() {
       >
         <Text style={styles.heroTitle}>Move freely, anywhere</Text>
         <Text style={styles.heroSubtitle}>
-          Taxis, self-drive cars & bikes, airport transfers
+          Self-drive cars and bikes, rented by the day
         </Text>
       </LinearGradient>
 
@@ -132,8 +115,9 @@ export default function TransportScreen() {
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.typeRow}
+        style={styles.typeScroll}
       >
-        {TYPES.map((t) => {
+        {VEHICLE_FILTERS.map((t) => {
           const active = type === t.key;
           return (
             <TouchableOpacity
@@ -146,7 +130,7 @@ export default function TransportScreen() {
               ]}
               activeOpacity={0.7}
             >
-              <Ionicons name={t.icon} size={16} color={active ? '#fff' : themeColors.textSecondary} />
+              <Ionicons name={t.icon as keyof typeof Ionicons.glyphMap} size={16} color={active ? '#fff' : themeColors.textSecondary} />
               <Text style={[styles.typeChipText, { color: themeColors.textSecondary }, active && styles.typeChipTextActive]}>{t.label}</Text>
             </TouchableOpacity>
           );
@@ -157,6 +141,17 @@ export default function TransportScreen() {
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary[500]} />
         </View>
+      ) : vehicles.length === 0 && failed ? (
+        <EmptyState
+          icon={<Ionicons name="cloud-offline-outline" size={56} color={colors.gray[300]} />}
+          title="Couldn't load the vehicles"
+          description="Check your connection and try again."
+          actionLabel="Try again"
+          onAction={() => {
+            setLoading(true);
+            load();
+          }}
+        />
       ) : vehicles.length === 0 ? (
         <EmptyState
           icon={<Ionicons name="car-outline" size={56} color={colors.gray[300]} />}
@@ -193,20 +188,25 @@ export default function TransportScreen() {
 
 function VehicleCard({ vehicle, onPress }: { vehicle: Vehicle; onPress: () => void }) {
   const { themeColors } = useTheme();
-  const img = vehicle.images?.[0]?.url;
-  const perDay = vehicle.pricing?.perDay;
-  const perKm = vehicle.pricing?.perKm;
-  const perHour = vehicle.pricing?.perHour;
-  const headline = perDay
-    ? `₹${perDay.toLocaleString('en-IN')}/day`
-    : perKm
-      ? `₹${perKm}/km`
-      : perHour
-        ? `₹${perHour}/hr`
-        : '—';
+  const img = vehiclePhotos(vehicle)[0];
+  const rate = vehicleRate(vehicle);
+  const place = vehiclePlace(vehicle);
+  const d = vehicle.vehicleDetails || {};
+  const specs = [
+    d.seatingCapacity ? `${d.seatingCapacity} seats` : '',
+    word(d.transmission),
+    word(d.fuelType),
+  ].filter(Boolean);
+  const rating = vehicle.rating;
 
   return (
-    <TouchableOpacity activeOpacity={0.85} onPress={onPress} style={styles.cardWrap}>
+    <TouchableOpacity
+      activeOpacity={0.85}
+      onPress={onPress}
+      style={styles.cardWrap}
+      accessibilityRole="button"
+      accessibilityLabel={[vehicleName(vehicle), place, rate ? `${rate.price} ${rate.per}` : ''].filter(Boolean).join(', ')}
+    >
       <Card style={styles.card}>
         <View style={styles.cardImageWrap}>
           {img ? (
@@ -214,52 +214,39 @@ function VehicleCard({ vehicle, onPress }: { vehicle: Vehicle; onPress: () => vo
           ) : (
             <LinearGradient colors={[colors.gray[200], colors.gray[300]]} style={styles.cardImage} />
           )}
-          {vehicle.type ? (
+          {vehicle.vehicleType ? (
             <View style={styles.typeBadge}>
-              <Text style={styles.typeBadgeText}>{vehicle.type.replace(/_/g, ' ').toUpperCase()}</Text>
+              <Text style={styles.typeBadgeText}>{word(vehicle.vehicleType)}</Text>
             </View>
           ) : null}
         </View>
         <View style={styles.cardBody}>
-          <Text style={[styles.cardTitle, { color: themeColors.text }]} numberOfLines={1}>{vehicle.name}</Text>
-          {vehicle.city ? (
+          <Text style={[styles.cardTitle, { color: themeColors.text }]} numberOfLines={2}>{vehicleName(vehicle)}</Text>
+          {place ? (
             <View style={styles.metaRow}>
               <Ionicons name="location-outline" size={13} color={themeColors.textTertiary} />
-              <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{[vehicle.city, vehicle.state].filter(Boolean).join(', ')}</Text>
+              <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{place}</Text>
             </View>
           ) : null}
-          <View style={styles.metaRow}>
-            {vehicle.capacity?.passengers ? (
-              <>
-                <Ionicons name="people-outline" size={13} color={themeColors.textTertiary} />
-                <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{vehicle.capacity.passengers} pax</Text>
-              </>
-            ) : null}
-            {vehicle.transmission ? (
-              <>
-                <Text style={[styles.dot, { color: themeColors.textTertiary }]}>·</Text>
-                <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{vehicle.transmission}</Text>
-              </>
-            ) : null}
-            {vehicle.fuelType ? (
-              <>
-                <Text style={[styles.dot, { color: themeColors.textTertiary }]}>·</Text>
-                <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{vehicle.fuelType}</Text>
-              </>
-            ) : null}
-          </View>
-          {vehicle.rating?.average ? (
+          {specs.length ? (
+            <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>{specs.join(' · ')}</Text>
+          ) : null}
+          {rating?.average ? (
             <View style={styles.metaRow}>
-              <StarRating rating={vehicle.rating.average} size={12} />
+              <StarRating rating={rating.average} size={12} />
               <Text style={[styles.metaText, { color: themeColors.textSecondary }]}>
-                {vehicle.rating.average.toFixed(1)} ({vehicle.rating.count || 0})
+                {rating.average.toFixed(1)} ({rating.count || 0})
               </Text>
             </View>
           ) : null}
           <View style={[styles.priceRow, { borderTopColor: themeColors.border }]}>
-            <Text style={styles.priceValue}>{headline}</Text>
+            <Text style={[styles.priceValue, { color: themeColors.text }]}>
+              {rate ? rate.price : 'Ask for price'}
+              {rate ? <Text style={[styles.metaText, { color: themeColors.textSecondary }]}> {rate.per}</Text> : null}
+              {rate?.was ? <Text style={styles.wasGap}>  <Text style={[styles.was, { color: themeColors.textTertiary }]}>{rate.was}</Text></Text> : null}
+            </Text>
             <View style={styles.cta}>
-              <Text style={styles.ctaText}>Book</Text>
+              <Text style={styles.ctaText}>View</Text>
               <Ionicons name="arrow-forward" size={14} color="#fff" />
             </View>
           </View>
@@ -295,6 +282,7 @@ const styles = StyleSheet.create({
   cabBannerTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold },
   cabBannerSub: { fontSize: fontSize.xs, marginTop: 2 },
 
+  typeScroll: { flexGrow: 0, flexShrink: 0 },
   typeRow: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, gap: spacing.sm },
   typeChip: {
     flexDirection: 'row',
@@ -340,6 +328,8 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   priceValue: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.primary[600] },
+  wasGap: { fontSize: fontSize.sm },
+  was: { fontSize: fontSize.sm, fontWeight: fontWeight.normal, textDecorationLine: 'line-through' },
   cta: {
     flexDirection: 'row',
     alignItems: 'center',

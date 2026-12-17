@@ -38,6 +38,7 @@ import {
 import { bookingAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
 import { goBack } from '../../lib/goBack';
+import { bookingTitle, bookingTotal } from '../../lib/bookingAmount';
 import { BookingTripPass, isUpcomingTrip } from '../../components/bookings/BookingTripPass';
 
 // ===== Types =====
@@ -71,6 +72,7 @@ interface BookingDetail {
     | 'auto_refunded'
     | 'no_show';
   activity: BookingActivity;
+  activitySnapshot?: { title?: string };
   bookingDate: string;
   timeSlot?: {
     startTime?: string;
@@ -82,7 +84,9 @@ interface BookingDetail {
     children: number;
   };
   pricing?: {
-    total: number;
+    total?: number;
+    /** Server field name (models/Booking.js). */
+    totalAmount?: number;
     subtotal?: number;
     discount?: number;
     tax?: number;
@@ -545,7 +549,7 @@ export default function BookingDetailScreen() {
   if (customer.phone) customerRows.push({ icon: 'call-outline', label: 'Phone', value: customer.phone });
   const canCancel = booking.status === 'pending' || booking.status === 'confirmed';
   const canReview = booking.status === 'completed' && !booking.review;
-  const totalAmount = booking.pricing?.total || booking.totalAmount || 0;
+  const totalAmount = bookingTotal(booking);
   const subtotal = booking.pricing?.subtotal || totalAmount;
   const discount = booking.pricing?.discount || 0;
   const tax = booking.pricing?.tax || 0;
@@ -659,7 +663,7 @@ export default function BookingDetailScreen() {
             </LinearGradient>
           )}
           <View style={styles.activityInfo}>
-            <Text style={[styles.activityTitle, { color: themeColors.text }]}>{activity?.title || 'Activity'}</Text>
+            <Text style={[styles.activityTitle, { color: themeColors.text }]}>{bookingTitle(booking)}</Text>
             {locationText ? (
               <View style={styles.locationRow}>
                 <Ionicons name="location-outline" size={14} color={themeColors.textSecondary} />
