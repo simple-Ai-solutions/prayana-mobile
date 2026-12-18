@@ -38,7 +38,13 @@ import useIsOnline from '../../components/chat/useIsOnline';
 import { useChatStore } from '../../components/chat/useChatStore';
 import type { ChatMessage as Msg } from '../../components/chat/types';
 
-class ChatErrorBoundary extends Component<{ children: React.ReactNode; colors: { text: string; muted: string; ink: string; onInk: string } }, { hasError: boolean }> {
+class ChatErrorBoundary extends Component<
+  {
+    children: React.ReactNode;
+    colors: { text: string; muted: string; ink: string; onInk: string };
+  },
+  { hasError: boolean }
+> {
   state = { hasError: false };
   static getDerivedStateFromError() {
     return { hasError: true };
@@ -51,9 +57,14 @@ class ChatErrorBoundary extends Component<{ children: React.ReactNode; colors: {
     if (this.state.hasError) {
       return (
         <View style={styles.boundary} accessibilityRole="alert">
-          <Text style={[styles.boundaryTitle, { color: c.text }]}>Something went wrong showing this chat</Text>
+          <Text style={[styles.boundaryTitle, { color: c.text }]}>
+            Something went wrong showing this chat
+          </Text>
           <Text style={{ color: c.muted, fontSize: 14 }}>Your messages are safe.</Text>
-          <Pressable onPress={() => this.setState({ hasError: false })} style={[styles.boundaryBtn, { backgroundColor: c.ink }]}>
+          <Pressable
+            onPress={() => this.setState({ hasError: false })}
+            style={[styles.boundaryBtn, { backgroundColor: c.ink }]}
+          >
             <Text style={{ color: c.onInk, fontWeight: '600' }}>Try again</Text>
           </Pressable>
         </View>
@@ -63,17 +74,28 @@ class ChatErrorBoundary extends Component<{ children: React.ReactNode; colors: {
   }
 }
 
+const sameAsk = (text?: string | null) =>
+  String(text || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
 // Asked once per launch, and only when already allowed: never a permission
 // prompt just for opening the chat (the menu has "Share my location")
 let triedSilentLocation = false;
 
 async function locate(ask: boolean) {
-  const perm = ask ? await Location.requestForegroundPermissionsAsync() : await Location.getForegroundPermissionsAsync();
+  const perm = ask
+    ? await Location.requestForegroundPermissionsAsync()
+    : await Location.getForegroundPermissionsAsync();
   if (perm.status !== 'granted') return null;
   const pos =
     (await Location.getLastKnownPositionAsync({ maxAge: 30 * 60 * 1000 }).catch(() => null)) ||
     (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }));
-  const places = await Location.reverseGeocodeAsync({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }).catch(() => []);
+  const places = await Location.reverseGeocodeAsync({
+    latitude: pos.coords.latitude,
+    longitude: pos.coords.longitude,
+  }).catch(() => []);
   const p = places?.[0];
   return {
     lat: pos.coords.latitude,
@@ -84,13 +106,28 @@ async function locate(ask: boolean) {
 }
 
 // `context` values that name the screen, not a place
-const GENERIC_CONTEXTS = new Set(['home', 'profile', 'search', 'place', 'bus', 'hotels', 'trips', 'plan', 'esim', 'chat']);
+const GENERIC_CONTEXTS = new Set([
+  'home',
+  'profile',
+  'search',
+  'place',
+  'bus',
+  'hotels',
+  'trips',
+  'plan',
+  'esim',
+  'chat',
+]);
 
 export default function ChatScreen() {
   const t = useIsha();
   const insets = useSafeAreaInsets();
   // FloatingChatFAB and EmbeddedChatWidget push /chat with these
-  const params = useLocalSearchParams<{ initialMessage?: string; context?: string; kind?: string }>();
+  const params = useLocalSearchParams<{
+    initialMessage?: string;
+    context?: string;
+    kind?: string;
+  }>();
   const { user, isAuthenticated } = useAuth();
   const isOnline = useIsOnline();
   const inputRef = useRef<TextInput>(null);
@@ -133,7 +170,7 @@ export default function ChatScreen() {
                 ...(pageKind === 'destination' ? { destination: pageName } : {}),
                 pageEntity: { kind: pageKind, name: pageName },
               }
-            : { pageEntity: null },
+            : { pageEntity: null }
         )
         .then(() => {
           const initial = (params.initialMessage || '').trim();
@@ -146,7 +183,7 @@ export default function ChatScreen() {
         active = false;
         useChatStore.getState().closeChat();
       };
-    }, [pageName, pageKind, params.initialMessage]),
+    }, [pageName, pageKind, params.initialMessage])
   );
 
   // A person from the team joins over the /customer-chat socket; the session
@@ -180,7 +217,7 @@ export default function ChatScreen() {
               visibilityTime: 6000,
             }),
         },
-        sessionKey,
+        sessionKey
       ) as unknown as () => void;
     })();
     return () => {
@@ -209,11 +246,18 @@ export default function ChatScreen() {
     try {
       const loc = await locate(true);
       if (!loc) {
-        Toast.show({ type: 'error', text1: 'Location is off for Prayana', text2: 'Allow it in Settings to get answers near you.' });
+        Toast.show({
+          type: 'error',
+          text1: 'Location is off for Prayana',
+          text2: 'Allow it in Settings to get answers near you.',
+        });
         return;
       }
       useChatStore.getState().setUserLocation(loc);
-      Toast.show({ type: 'success', text1: loc.city ? `Isha knows you're near ${loc.city}` : 'Location shared' });
+      Toast.show({
+        type: 'success',
+        text1: loc.city ? `Isha knows you're near ${loc.city}` : 'Location shared',
+      });
     } catch {
       Toast.show({ type: 'error', text1: "Couldn't find your location" });
     } finally {
@@ -225,7 +269,13 @@ export default function ChatScreen() {
     useChatStore
       .getState()
       .escalateToHuman()
-      .catch(() => Toast.show({ type: 'error', text1: "Couldn't reach our team", text2: 'Try again in a moment.' }));
+      .catch(() =>
+        Toast.show({
+          type: 'error',
+          text1: "Couldn't reach our team",
+          text2: 'Try again in a moment.',
+        })
+      );
   }, []);
 
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -234,25 +284,36 @@ export default function ChatScreen() {
   const data = useMemo(() => messages.slice().reverse(), [messages]);
   const latestReplyId = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'assistant' && messages[i].senderType !== 'agent') return messages[i].id;
+      if (messages[i].role === 'assistant' && messages[i].senderType !== 'agent')
+        return messages[i].id;
     }
     return null;
   }, [messages]);
 
   // Its follow-ups sit above the composer, where the next message starts
-  const lastReply = !isSending && latestReplyId ? messages.find((m) => m.id === latestReplyId) : null;
+  const lastReply =
+    !isSending && latestReplyId ? messages.find((m) => m.id === latestReplyId) : null;
+  // Never offer back the question they just asked
+  const asked = useMemo(() => {
+    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+    return sameAsk(lastUser?.content);
+  }, [messages]);
   const followUps = (lastReply?.suggestions || [])
-    .slice(0, 3)
     .map((s) => plainLabel(s.text))
-    .filter(Boolean);
+    .filter((label) => label && sameAsk(label) !== asked)
+    .slice(0, 3);
 
   const renderItem = useCallback(
     ({ item }: { item: Msg }) => (
       <View style={styles.item}>
-        <ChatMessage message={item} isLatest={item.id === latestReplyId} isAuthenticated={signedIn} />
+        <ChatMessage
+          message={item}
+          isLatest={item.id === latestReplyId}
+          isAuthenticated={signedIn}
+        />
       </View>
     ),
-    [latestReplyId, signedIn],
+    [latestReplyId, signedIn]
   );
 
   // Follow the conversation while the reader is at the bottom; if they've
@@ -280,8 +341,14 @@ export default function ChatScreen() {
 
   const [keyboardUp, setKeyboardUp] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', () => setKeyboardUp(true));
-    const hide = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKeyboardUp(false));
+    const show = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      () => setKeyboardUp(true)
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardUp(false)
+    );
     return () => {
       show.remove();
       hide.remove();
@@ -315,7 +382,10 @@ export default function ChatScreen() {
       />
 
       {!isOnline && (
-        <View accessibilityRole="alert" style={[styles.offline, { backgroundColor: t.warnBg, borderBottomColor: t.warnBorder }]}>
+        <View
+          accessibilityRole="alert"
+          style={[styles.offline, { backgroundColor: t.warnBg, borderBottomColor: t.warnBorder }]}
+        >
           <Ionicons name="cloud-offline-outline" size={16} color={t.warnText} />
           <Text style={[styles.offlineText, { color: t.warnText }]}>
             You're offline. Nothing is lost: messages send as soon as you're back.
@@ -323,7 +393,10 @@ export default function ChatScreen() {
         </View>
       )}
 
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <View style={styles.flex}>
           {messages.length === 0 ? (
             <ScrollView
@@ -349,7 +422,9 @@ export default function ChatScreen() {
                 scrollEventThrottle={64}
                 // At the bottom the inverted list follows new words by itself;
                 // scrolled up to read, the view holds still while Isha writes
-                maintainVisibleContentPosition={awayFromBottom ? { minIndexForVisible: 1 } : undefined}
+                maintainVisibleContentPosition={
+                  awayFromBottom ? { minIndexForVisible: 1 } : undefined
+                }
                 initialNumToRender={8}
                 maxToRenderPerBatch={6}
                 windowSize={9}
@@ -358,28 +433,35 @@ export default function ChatScreen() {
             </ChatErrorBoundary>
           )}
 
-          {/* In the corner, so it never sits on a card's button */}
-          {awayFromBottom && messages.length > 0 && (
-            <Pressable
-              onPress={() => toBottom(true)}
-              accessibilityRole="button"
-              accessibilityLabel="Jump to the latest message"
-              style={({ pressed }) => [
-                styles.jump,
-                isSending && styles.jumpWide,
-                { borderColor: t.border, backgroundColor: t.surface, shadowColor: t.shadow },
-                pressed && { opacity: 0.85 },
-              ]}
-            >
-              <Ionicons name="arrow-down" size={16} color={t.body} />
-              {isSending && <Text style={[styles.jumpText, { color: t.body }]}>Isha is replying</Text>}
-            </Pressable>
-          )}
+          {/* Floats only when there's no chip row to sit in: over the cards it
+              covered their buttons (Compare, a card's heart) */}
+          {awayFromBottom &&
+            messages.length > 0 &&
+            !(followUps.length > 0 && mode === 'ai' && !isSending) && (
+              <Pressable
+                onPress={() => toBottom(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Jump to the latest message"
+                style={({ pressed }) => [
+                  styles.jump,
+                  isSending && styles.jumpWide,
+                  { borderColor: t.border, backgroundColor: t.surface, shadowColor: t.shadow },
+                  pressed && { opacity: 0.85 },
+                ]}
+              >
+                <Ionicons name="arrow-down" size={16} color={t.body} />
+                {isSending && (
+                  <Text style={[styles.jumpText, { color: t.body }]}>Isha is replying</Text>
+                )}
+              </Pressable>
+            )}
         </View>
 
         <HandoffBanners />
 
-        <View style={[styles.composer, { paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 12) }]}>
+        <View
+          style={[styles.composer, { paddingBottom: keyboardUp ? 8 : Math.max(insets.bottom, 12) }]}
+        >
           {followUps.length > 0 && mode === 'ai' && (
             <ScrollView
               horizontal
@@ -388,12 +470,33 @@ export default function ChatScreen() {
               style={styles.followRail}
               contentContainerStyle={styles.follow}
             >
+              {awayFromBottom && (
+                <Pressable
+                  onPress={() => toBottom(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Jump to the latest message"
+                  style={({ pressed }) => [
+                    styles.followChip,
+                    styles.jumpChip,
+                    {
+                      borderColor: t.borderStrong,
+                      backgroundColor: pressed ? t.pressed : t.surface,
+                    },
+                  ]}
+                >
+                  <Ionicons name="arrow-down" size={14} color={t.text} />
+                  <Text style={[styles.followText, { color: t.text }]}>Latest</Text>
+                </Pressable>
+              )}
               {followUps.map((label) => (
                 <Pressable
                   key={label}
                   onPress={() => useChatStore.getState().sendMessage(label)}
                   accessibilityRole="button"
-                  style={({ pressed }) => [styles.followChip, { borderColor: t.border, backgroundColor: pressed ? t.pressed : t.surface }]}
+                  style={({ pressed }) => [
+                    styles.followChip,
+                    { borderColor: t.border, backgroundColor: pressed ? t.pressed : t.surface },
+                  ]}
                 >
                   <Text style={[styles.followText, { color: t.body }]} numberOfLines={1}>
                     {label}
@@ -420,9 +523,16 @@ export default function ChatScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   flex: { flex: 1 },
-  offline: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
+  offline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   offlineText: { flex: 1, fontSize: 12.5, lineHeight: 17 },
-  welcome: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 24 },
+  welcome: { paddingHorizontal: 16, paddingTop: 20, paddingBottom: 48 },
   list: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20 },
   item: { paddingVertical: 10 },
   jump: {
@@ -447,10 +557,24 @@ const styles = StyleSheet.create({
   composer: { paddingHorizontal: 16, paddingTop: 8 },
   followRail: { marginHorizontal: -16, marginBottom: 10, flexGrow: 0 },
   follow: { gap: 8, paddingHorizontal: 16 },
-  followChip: { height: 34, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, justifyContent: 'center', maxWidth: 260 },
+  followChip: {
+    height: 34,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: 'center',
+    maxWidth: 260,
+  },
   followText: { fontSize: 13, fontWeight: '500' },
+  jumpChip: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   footnote: { fontSize: 11.5, lineHeight: 16, textAlign: 'center', marginTop: 8 },
   boundary: { alignItems: 'center', gap: 12, paddingHorizontal: 24, paddingVertical: 40 },
   boundaryTitle: { fontSize: 16, fontWeight: '600', textAlign: 'center' },
-  boundaryBtn: { height: 40, paddingHorizontal: 16, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  boundaryBtn: {
+    height: 40,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
