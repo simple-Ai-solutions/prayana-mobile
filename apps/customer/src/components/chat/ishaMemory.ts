@@ -32,7 +32,7 @@ export function cleanCount(v: unknown): number | null {
  */
 export function learnFrom(service: string, answers: Record<string, unknown>): Partial<IshaPrefs> {
   const out: Partial<IshaPrefs> = {};
-  if (service === 'cab' || service === 'bus' || service === 'trip') {
+  if (service === 'cab' || service === 'bus' || service === 'flight' || service === 'trip') {
     const city = cleanCity(answers.from);
     if (city) out.homeCity = city;
   }

@@ -20,6 +20,7 @@ const HEADERS: Record<string, string> = {
   global_activity: 'Experiences to book',
   captain_tour: 'Captain-led group trips',
   bus: 'Buses',
+  flight: 'Flights',
   monument: 'Tickets',
   screen: 'Open in the app',
   mixed: 'Available to book',
@@ -34,6 +35,7 @@ const KIND_ICON: Record<string, IconName> = {
   global_activity: 'compass-outline',
   captain_tour: 'people-outline',
   bus: 'bus-outline',
+  flight: 'airplane-outline',
   monument: 'business-outline',
   screen: 'arrow-forward-circle-outline',
 };

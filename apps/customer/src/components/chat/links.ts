@@ -68,6 +68,7 @@ export function appRouteFor(href?: string | null): string | null {
       return '/quick-itinerary';
     // The app's bus screen is still "coming soon": the website books them
     case 'bus':
+    case 'flights': // no flight screen in the app yet
       return null;
     default:
       return routeForLink(path);

@@ -45,6 +45,7 @@ const STARTERS: Array<{
 
 // Everything else Isha can find and book, one tap each
 const MORE: Array<{ label: string; text: string }> = [
+  { label: 'Flights', text: 'I need a flight' },
   { label: 'Bus tickets', text: 'I need a bus ticket' },
   { label: 'Hotels', text: 'Find me a hotel' },
   { label: 'Temple & monument tickets', text: 'Book temple or monument tickets' },

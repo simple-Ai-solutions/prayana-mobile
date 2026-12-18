@@ -81,6 +81,10 @@ test('Isha learns the starting city and a whole number of people, nothing else',
   });
   assert.deepEqual(learnFrom('cab', { from: 'Your location', people: '7+' }), {});
   assert.deepEqual(learnFrom('hotel', { from: 'Delhi', people: '3' }), { travellers: 3 });
+  assert.deepEqual(learnFrom('flight', { from: 'Bengaluru', people: '2' }), {
+    homeCity: 'Bengaluru',
+    travellers: 2,
+  });
   assert.deepEqual(learnFrom('trip', { from: 'Mysuru', who: 'Couple' }), {
     homeCity: 'Mysuru',
     travellers: 2,
