@@ -5,6 +5,7 @@ import type { useRouter } from 'expo-router';
 import { mapWebPath } from '../../lib/deepLinks';
 import { routeForLink } from '../../lib/notifications';
 import { openInApp } from '../../lib/openInApp';
+import { tidyHref } from './tidyHref';
 
 type Router = ReturnType<typeof useRouter>;
 
@@ -21,7 +22,7 @@ export const qs = (obj: Record<string, unknown>) => {
 /** The app route for a website path or URL, or null when it's a page elsewhere. */
 export function appRouteFor(href?: string | null): string | null {
   if (!href) return null;
-  let path = href;
+  let path = tidyHref(href);
   if (/^https?:\/\//i.test(href)) {
     try {
       const u = new URL(href);
@@ -90,6 +91,7 @@ export function openHref(router: Router, href?: string | null) {
 /** A link the browser can open: site paths ("/bus?…") get the site's address. */
 export function webUrlFor(href?: string | null): string | null {
   if (!href) return null;
+  href = tidyHref(href);
   if (/^(https?:|mailto:|tel:)/i.test(href)) return href;
   if (href.startsWith('/')) return `${SITE}${href}`;
   return null;
