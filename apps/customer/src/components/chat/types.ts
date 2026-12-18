@@ -1,7 +1,9 @@
 // The shapes the Isha chat works with: messages, the cards a reply carries,
 // and the server's reply payload (see server/routes/chat.js /send and /stream).
 
-export type ChatImage = string | { url?: string; mediumUrl?: string; imageUrl?: string; caption?: string };
+export type ChatImage =
+  | string
+  | { url?: string; mediumUrl?: string; imageUrl?: string; caption?: string };
 
 export interface Place {
   id?: string;
@@ -45,7 +47,19 @@ export interface ChatMap {
 
 /** Prayana's own bookable product the agent returns in `inventory[]`. */
 export interface InventoryItem {
-  kind: 'activity' | 'package' | 'transport' | 'cab' | 'captain_tour' | 'global_activity' | string;
+  kind:
+    | 'activity'
+    | 'package'
+    | 'transport'
+    | 'cab'
+    | 'captain_tour'
+    | 'global_activity'
+    | 'bus'
+    | 'monument'
+    | 'screen'
+    | string;
+  /** Buses: seats still free on this departure */
+  seatsLeft?: number | null;
   id?: string;
   slug?: string;
   title: string;
@@ -105,7 +119,15 @@ export interface AskCardData {
 
 /** One-tap prompts the agent sets up in `actionCards[]`. */
 export interface ActionCard {
-  type: 'confirm_booking' | 'book_cab' | 'buy_esim' | 'save_favorite' | 'view_itinerary' | 'trip_choices' | 'ask_details' | string;
+  type:
+    | 'confirm_booking'
+    | 'book_cab'
+    | 'buy_esim'
+    | 'save_favorite'
+    | 'view_itinerary'
+    | 'trip_choices'
+    | 'ask_details'
+    | string;
   label: string;
   requiresAuth?: boolean;
   data?: any;
@@ -257,7 +279,14 @@ export interface SavedConversation {
 export type HandoffMode = 'ai' | 'queued' | 'human' | 'resolved';
 
 export interface PageEntity {
-  kind: 'destination' | 'package' | 'activity' | 'vehicle' | 'captain tour' | 'pilgrimage package' | string;
+  kind:
+    | 'destination'
+    | 'package'
+    | 'activity'
+    | 'vehicle'
+    | 'captain tour'
+    | 'pilgrimage package'
+    | string;
   name: string;
 }
 
@@ -265,6 +294,11 @@ export interface ChatContext {
   destination: string | null;
   pageEntity: PageEntity | null;
   currentView: string;
-  userLocation: { lat?: number; lng?: number; city?: string | null; country?: string | null } | null;
+  userLocation: {
+    lat?: number;
+    lng?: number;
+    city?: string | null;
+    country?: string | null;
+  } | null;
   [key: string]: unknown;
 }

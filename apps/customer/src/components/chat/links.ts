@@ -9,6 +9,7 @@ import { openInApp } from '../../lib/openInApp';
 type Router = ReturnType<typeof useRouter>;
 
 const SITE_HOSTS = /^(www\.)?prayanaai\.com$/i;
+const SITE = 'https://www.prayanaai.com';
 
 export const qs = (obj: Record<string, unknown>) => {
   const parts = Object.entries(obj)
@@ -49,7 +50,8 @@ export function appRouteFor(href?: string | null): string | null {
       const params = new URLSearchParams(search);
       if (parts[1] === 'checkout') {
         const bundle = parts[2] || params.get('bundle');
-        if (bundle) return `/esim/checkout/${encodeURIComponent(bundle)}${qs({ country: params.get('country') })}`;
+        if (bundle)
+          return `/esim/checkout/${encodeURIComponent(bundle)}${qs({ country: params.get('country') })}`;
       }
       if (parts[1] === 'my-orders' || parts[1] === 'order') return `${bare}${query}`;
       const country = parts[1] || params.get('country');
@@ -62,6 +64,11 @@ export function appRouteFor(href?: string | null): string | null {
     case 'destination':
     case 'monuments':
       return `${bare}${query}`;
+    case 'quick-plan':
+      return '/quick-itinerary';
+    // The app's bus screen is still "coming soon": the website books them
+    case 'bus':
+      return null;
     default:
       return routeForLink(path);
   }
@@ -75,7 +82,16 @@ export function openHref(router: Router, href?: string | null) {
     router.push(route as never);
     return;
   }
-  if (/^(https?:|mailto:|tel:)/i.test(href)) openInApp(href);
+  const web = webUrlFor(href);
+  if (web) openInApp(web);
+}
+
+/** A link the browser can open: site paths ("/bus?…") get the site's address. */
+export function webUrlFor(href?: string | null): string | null {
+  if (!href) return null;
+  if (/^(https?:|mailto:|tel:)/i.test(href)) return href;
+  if (href.startsWith('/')) return `${SITE}${href}`;
+  return null;
 }
 
 export function goToLogin(router: Router) {

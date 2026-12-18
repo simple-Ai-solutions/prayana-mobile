@@ -332,7 +332,11 @@ export default function ChatScreen() {
   useEffect(() => {
     const lastUser = [...messages].reverse().find((m) => m.role === 'user');
     if (lastUser && lastUser.id !== lastUserId.current) {
-      if (lastUserId.current !== null) toBottom(true);
+      if (lastUserId.current !== null) {
+        // Off first: while it's held still for reading, the jump was undone
+        setAway(false);
+        requestAnimationFrame(() => toBottom(true));
+      }
       lastUserId.current = lastUser.id;
     } else if (!lastUser) {
       lastUserId.current = null;

@@ -6,7 +6,7 @@ import { useRouter } from 'expo-router';
 import { normalizeImageUrl } from '../../../lib/imageUrl';
 import { openInApp } from '../../../lib/openInApp';
 import { useIsha, type IshaPalette } from '../ishaTheme';
-import { appRouteFor } from '../links';
+import { appRouteFor, webUrlFor } from '../links';
 import { SectionLabel } from '../ui';
 import type { InventoryItem } from '../types';
 import { compareRows, type CompareRow } from './compare';
@@ -19,6 +19,9 @@ const HEADERS: Record<string, string> = {
   activity: 'Things to book',
   global_activity: 'Experiences to book',
   captain_tour: 'Captain-led group trips',
+  bus: 'Buses',
+  monument: 'Tickets',
+  screen: 'Open in the app',
   mixed: 'Available to book',
 };
 
@@ -30,6 +33,9 @@ const KIND_ICON: Record<string, IconName> = {
   activity: 'ticket-outline',
   global_activity: 'compass-outline',
   captain_tour: 'people-outline',
+  bus: 'bus-outline',
+  monument: 'business-outline',
+  screen: 'arrow-forward-circle-outline',
 };
 
 // Partner inventory is priced in its own currency, so ₹ can't be assumed
@@ -59,6 +65,8 @@ function detailLine(item: InventoryItem) {
   const parts: string[] = [];
   if (item.nights != null && item.days != null) parts.push(`${item.nights}N / ${item.days}D`);
   if (item.duration) parts.push(item.duration);
+  if (typeof item.seatsLeft === 'number' && item.seatsLeft > 0 && item.seatsLeft <= 10)
+    parts.push(`${item.seatsLeft} seats left`);
   if (item.location) parts.push(item.location);
   return parts.join(' · ');
 }
@@ -272,11 +280,48 @@ export default function InventoryCards({ inventory }: { inventory: InventoryItem
   const open = (item: InventoryItem) => {
     const web = !!item.url && /^https?:/i.test(item.url);
     const route = appRouteFor(item.url);
+    const browser = webUrlFor(item.url);
     if (item.external && web) openInApp(item.url as string);
     else if (route) router.push(route as never);
-    else if (web) openInApp(item.url as string);
+    else if (browser) openInApp(browser);
     else router.push('/activities' as never);
   };
+
+  // Pages in the app (My expenses, Travel guides…): plain rows to tap through
+  if (items.every((i) => i.kind === 'screen')) {
+    return (
+      <View
+        style={[styles.screens, { borderColor: t.border, backgroundColor: t.surface }]}
+        accessibilityLabel="Open in the app"
+      >
+        {items.map((item, i) => (
+          <Pressable
+            key={item.id || item.title}
+            onPress={() => open(item)}
+            accessibilityRole="button"
+            accessibilityLabel={`Open ${item.title}`}
+            style={({ pressed }) => [
+              styles.screenRow,
+              i > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.divider },
+              pressed && { backgroundColor: t.pressed },
+            ]}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[styles.screenTitle, { color: t.text }]} numberOfLines={1}>
+                {item.title}
+              </Text>
+              {!!item.location && (
+                <Text style={[styles.detail, { color: t.muted }]} numberOfLines={2}>
+                  {item.location.charAt(0).toUpperCase() + item.location.slice(1)}
+                </Text>
+              )}
+            </View>
+            <Ionicons name="chevron-forward" size={18} color={t.faint} />
+          </Pressable>
+        ))}
+      </View>
+    );
+  }
 
   return (
     <View style={{ gap: 10 }} accessibilityLabel={HEADERS[kindOf(items)]}>
@@ -319,7 +364,8 @@ export default function InventoryCards({ inventory }: { inventory: InventoryItem
               pressed && { opacity: 0.9 },
             ]}
           >
-            <View>
+            {/* No photo (monument tickets): no empty grey box, just the details */}
+            <View style={!pick.image && items.length === 1 ? { display: 'none' } : undefined}>
               <Thumb item={pick} style={styles.pickPhoto} iconSize={32} t={t} />
               {items.length > 1 && (
                 <View style={[styles.badge, { backgroundColor: t.ink }]}>
@@ -400,6 +446,16 @@ export default function InventoryCards({ inventory }: { inventory: InventoryItem
 }
 
 const styles = StyleSheet.create({
+  screens: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
+  screenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 52,
+  },
+  screenTitle: { fontSize: 14.5, fontWeight: '600' },
   pick: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
   pickPhoto: { width: '100%', height: 132 },
   badge: {
