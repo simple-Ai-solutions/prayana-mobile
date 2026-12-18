@@ -35,6 +35,7 @@ function toChatResponse(ai: any, data: any): ChatResponse {
     destinationData: ai?.destinationData || null,
     detectedDestination: ai?.detectedDestination || null,
     esimPlans: ai?.esimPlans || [],
+    sources: ai?.sources || [],
     actionCards: ai?.actionCards || [],
     itinerary: ai?.itinerary || null,
     inventory: ai?.inventory || [],
@@ -158,17 +159,6 @@ export const chatService = {
       });
       return Array.isArray(res?.data) ? res.data : [];
     } catch {
-      return [];
-    }
-  },
-
-  /** The signed-in person's chats from any device, newest first. */
-  async myChats(): Promise<Array<{ sessionId: string; title: string; destination: string | null; lastActivity: string }>> {
-    try {
-      const res = await makeChatAPICall('/chat/mine?limit=30', { timeout: 10000 });
-      return Array.isArray(res?.data) ? res.data : [];
-    } catch {
-      // An older server (404) or offline: the phone's own list still shows
       return [];
     }
   },

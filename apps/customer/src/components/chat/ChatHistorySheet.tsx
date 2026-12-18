@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import Toast from 'react-native-toast-message';
-import { ActivityIndicator, Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -16,18 +16,12 @@ function when(timestamp: string) {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
-/** Saved conversations. Opening one resumes it, with Isha's memory of it. */
+/** This visit's conversations (deleted when the app is closed). Opening one resumes it. */
 export default function ChatHistorySheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const t = useIsha();
   const history = useChatStore((s) => s.conversationHistory);
   const currentId = useChatStore((s) => s.currentConversationId);
-  const loadingAccount = useChatStore((s) => s.accountChatsLoading);
   const [query, setQuery] = useState('');
-
-  // Chats from the website or another phone join the list when it opens
-  useEffect(() => {
-    if (visible) useChatStore.getState().syncAccountChats().catch(() => {});
-  }, [visible]);
 
   const open = async (conv: SavedConversation) => {
     onClose();
@@ -66,7 +60,7 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
 
   const onPhone = history.filter((c) => !c.remote).length;
   const deleteAll = () =>
-    Alert.alert(`Delete all ${onPhone} chats saved on this phone?`, "This can't be undone.", [
+    Alert.alert(`Delete all ${onPhone} chats?`, "This can't be undone.", [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Delete all', style: 'destructive', onPress: () => useChatStore.getState().clearAllConversations() },
     ]);
@@ -137,13 +131,9 @@ export default function ChatHistorySheet({ visible, onClose }: { visible: boolea
             );
           }}
           ListEmptyComponent={
-            loadingAccount ? (
-              <ActivityIndicator style={{ paddingVertical: 40 }} color={t.muted} accessibilityLabel="Loading your chats" />
-            ) : (
-              <Text style={[styles.empty, { color: t.muted }]}>
-                {q ? `No chats match “${query}”` : 'Your chats with Isha will show up here.'}
-              </Text>
-            )
+            <Text style={[styles.empty, { color: t.muted }]}>
+              {q ? `No chats match “${query}”` : 'Your chats with Isha show up here until you close the app.'}
+            </Text>
           }
         />
 

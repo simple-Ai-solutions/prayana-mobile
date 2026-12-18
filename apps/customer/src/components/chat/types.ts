@@ -190,6 +190,12 @@ export interface TripFormData {
   preferences?: Record<string, unknown>;
 }
 
+/** A web page an answer from Google Search drew on. */
+export interface Source {
+  title: string;
+  url: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -218,6 +224,7 @@ export interface ChatMessage {
   destinationData?: any;
   detectedDestination?: string | null;
   esimPlans?: EsimPlan[];
+  sources?: Source[];
   actionCards?: ActionCard[];
   itinerary?: ItineraryRef | null;
   itineraryRef?: ItineraryRef | null;
@@ -246,6 +253,7 @@ export interface ChatResponse {
   destinationData?: any;
   detectedDestination?: string | null;
   esimPlans?: EsimPlan[];
+  sources?: Source[];
   actionCards?: ActionCard[];
   itinerary?: ItineraryRef | null;
   inventory?: InventoryItem[];

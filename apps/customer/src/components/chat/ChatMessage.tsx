@@ -25,6 +25,7 @@ import PlacesMapCard from './message/PlacesMapCard';
 import { numberByName, numberPlaces } from './placeNumbers';
 import { shortReply } from './message/readMore';
 import ReplySteps from './message/ReplySteps';
+import SourceLinks from './message/SourceLinks';
 import ReplyToolbar from './message/ReplyToolbar';
 import { runLegacyAction } from './message/legacyActions';
 import { useIsha } from './ishaTheme';
@@ -345,6 +346,7 @@ function IshaReply({
     detectedDestination,
     isStreaming,
     esimPlans,
+    sources,
     actionCards,
     itinerary,
     inventory,
@@ -435,6 +437,7 @@ function IshaReply({
               {expanded ? 'Show less' : 'Read more'}
             </Text>
           )}
+          {done && !!sources?.length && <SourceLinks sources={sources} />}
 
           {interrupted && (
             <Notice
