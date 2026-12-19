@@ -14,6 +14,7 @@ import { openInApp } from '../../lib/openInApp';
 import { useIsha, type IshaPalette } from './ishaTheme';
 import { OutlineButton } from './ui';
 import type { Place } from './types';
+import TripTotalCard, { type PlanStop } from './TripTotalCard';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
 const SLOT_ICONS: Record<string, IconName> = { morning: 'partly-sunny-outline', afternoon: 'sunny-outline', evening: 'moon-outline' };
@@ -329,16 +330,24 @@ export default function ItineraryDayCards({
   duration,
   fallbackPlaces = NO_PLACES,
   onClose,
+  from,
 }: {
   markdown: string | null;
   destination?: string | null;
   duration?: number | string | null;
   fallbackPlaces?: Place[];
   onClose?: () => void;
+  /** Where the trip starts, for the cab there. */
+  from?: string | null;
 }) {
   const t = useIsha();
   const router = useRouter();
   const plan = useMemo(() => parseItinerary(markdown), [markdown]);
+  // Every sight in the plan with the day it's on, for "Book this trip"
+  const planStops = useMemo<PlanStop[]>(
+    () => (plan ? plan.days.flatMap((d) => sights(d).map((name) => ({ name, day: d.n }))) : []),
+    [plan],
+  );
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [tickets, setTickets] = useState<Record<number, Record<string, Ticket[]>>>({});
 
@@ -442,6 +451,8 @@ export default function ItineraryDayCards({
       {plan.days.map((day) => (
         <DayCard key={day.n} day={day} photo={photos[leadStop(day) || '']} destination={destination} tickets={tickets[day.n]} />
       ))}
+
+      {!!destination && <TripTotalCard stops={planStops} destination={destination} from={from} />}
 
       <View style={styles.footer}>
         {onClose && <OutlineButton label="Hide itinerary" icon="chevron-up" onPress={onClose} style={{ flex: 1, height: 42 }} />}

@@ -16,7 +16,7 @@ import { createPoll, getTripPolls, voteOnPoll, closePoll, deletePoll } from '@pr
 import { useAuth } from '@prayana/shared-hooks';
 import BottomModal, { BottomModalRef, BottomModalScrollView } from '../common/BottomModal';
 
-const CYAN = '#06B6D4';
+const CYAN = '#111111';
 
 const CATEGORIES = [
   { key: 'activity', label: 'Activity', icon: 'compass-outline' },
@@ -265,7 +265,7 @@ const PollsSheet: React.FC<Props> = ({ sheetRef, tripId }) => {
                         </TouchableOpacity>
                       )}
                       <TouchableOpacity onPress={() => handleDelete(poll)} hitSlop={6}>
-                        <Ionicons name="trash-outline" size={16} color="#E11D48" />
+                        <Ionicons name="trash-outline" size={16} color="#52525B" />
                       </TouchableOpacity>
                     </View>
                   )}
@@ -287,7 +287,7 @@ const PollsSheet: React.FC<Props> = ({ sheetRef, tripId }) => {
                       <View style={styles.optContent}>
                         <View style={styles.optLeft}>
                           {voted && <Ionicons name="checkmark-circle" size={15} color={CYAN} />}
-                          {isWinner && <Ionicons name="trophy" size={14} color="#059669" />}
+                          {isWinner && <Ionicons name="trophy" size={14} color="#111111" />}
                           <Text style={[styles.optText, { color: themeColors.text }]} numberOfLines={1}>{opt.text}</Text>
                         </View>
                         <Text style={[styles.optPct, { color: themeColors.textSecondary }]}>{pct}% · {count}</Text>
@@ -337,7 +337,7 @@ const styles = StyleSheet.create({
   pollHead: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: spacing.sm },
   pollQ: { flex: 1, fontSize: fontSize.md, fontWeight: fontWeight.bold },
   pollActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  closedTag: { fontSize: 10, fontWeight: fontWeight.bold, color: '#059669', letterSpacing: 0.5 },
+  closedTag: { fontSize: 10, fontWeight: fontWeight.bold, color: '#111111', letterSpacing: 0.5 },
   optRow: { position: 'relative', borderWidth: 1, borderRadius: borderRadius.md, overflow: 'hidden', minHeight: 42, justifyContent: 'center' },
   optFill: { position: 'absolute', left: 0, top: 0, bottom: 0 },
   optContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: spacing.sm },

@@ -45,6 +45,10 @@ interface ActivityImageProps {
   fallbackColor?: string;
   fallbackIconColor?: string;
   style?: any;
+  /** Told the photo found, so a list can keep each photo to one card. */
+  onResolved?: (url: string) => void;
+  /** Show the icon instead: another card in the list already shows this photo. */
+  hidePhoto?: boolean;
 }
 
 const ActivityImage: React.FC<ActivityImageProps> = ({
@@ -55,6 +59,8 @@ const ActivityImage: React.FC<ActivityImageProps> = ({
   fallbackColor = colors.gray[100],
   fallbackIconColor = colors.gray[400],
   style,
+  onResolved,
+  hidePhoto = false,
 }) => {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,6 +145,11 @@ const ActivityImage: React.FC<ActivityImageProps> = ({
     };
   }, [activity?.name, destinationName]);
 
+  useEffect(() => {
+    if (imageUrl && !error) onResolved?.(imageUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imageUrl, error]);
+
   const containerStyle = [
     { width: size, height: size, borderRadius },
     style,
@@ -152,7 +163,7 @@ const ActivityImage: React.FC<ActivityImageProps> = ({
     );
   }
 
-  if (imageUrl && !error) {
+  if (imageUrl && !error && !hidePhoto) {
     return (
       <Image
         source={{ uri: imageUrl }}

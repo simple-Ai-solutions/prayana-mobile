@@ -195,7 +195,7 @@ const InviteSheet: React.FC<InviteSheetProps> = ({ sheetRef }) => {
   return (
     <BottomModal ref={sheetRef} maxHeightPercent={0.92} fillHeight>
       <View style={styles.header}>
-        <Ionicons name="people" size={20} color={colors.primary[500]} />
+        <Ionicons name="people" size={20} color={'#111111'} />
         <Text style={styles.headerTitle}>Invite Collaborators</Text>
         <TouchableOpacity onPress={() => sheetRef.current?.close()}>
           <Ionicons name="close" size={22} color={colors.textSecondary} />
@@ -209,7 +209,7 @@ const InviteSheet: React.FC<InviteSheetProps> = ({ sheetRef }) => {
           <View style={styles.linkRow}>
             <View style={styles.linkBox}>
               {generatingLink ? (
-                <ActivityIndicator size="small" color={colors.primary[500]} />
+                <ActivityIndicator size="small" color={'#111111'} />
               ) : (
                 <Ionicons name="link" size={16} color={colors.textTertiary} />
               )}
@@ -235,7 +235,7 @@ const InviteSheet: React.FC<InviteSheetProps> = ({ sheetRef }) => {
                 <Ionicons
                   name={copied ? 'checkmark' : 'copy-outline'}
                   size={16}
-                  color={copied ? colors.success : colors.primary[500]}
+                  color={copied ? '#111111' : '#111111'}
                 />
               </TouchableOpacity>
             )}
@@ -292,7 +292,7 @@ const InviteSheet: React.FC<InviteSheetProps> = ({ sheetRef }) => {
 
             {/* Email */}
             <TouchableOpacity
-              style={[styles.platformBtn, { backgroundColor: colors.primary[500] }, (!shareLink || generatingLink) && styles.platformBtnDisabled]}
+              style={[styles.platformBtn, { backgroundColor: '#111111' }, (!shareLink || generatingLink) && styles.platformBtnDisabled]}
               onPress={handleShareEmail}
               disabled={!shareLink || generatingLink}
               activeOpacity={0.8}
@@ -334,7 +334,7 @@ const InviteSheet: React.FC<InviteSheetProps> = ({ sheetRef }) => {
 
         {/* Info */}
         <View style={styles.infoCard}>
-          <Ionicons name="information-circle-outline" size={18} color={colors.primary[500]} />
+          <Ionicons name="information-circle-outline" size={18} color={'#111111'} />
           <Text style={styles.infoText}>
             {tripId
               ? 'Collaborators can edit activities, add notes, and chat in real-time. Maximum 10 users.'
@@ -381,15 +381,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: borderRadius.lg,
     borderWidth: 1,
-    borderColor: colors.primary[200],
-    backgroundColor: colors.primary[50],
+    borderColor: '#D4D4D8',
+    backgroundColor: '#F4F4F5',
   },
-  copyBtnCopied: { borderColor: colors.success, backgroundColor: colors.successLight },
+  copyBtnCopied: { borderColor: '#111111', backgroundColor: '#F4F4F5' },
   generateBtn: {
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
   },
   generateBtnText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: '#ffffff' },
   shareBtn: {
@@ -399,7 +399,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingVertical: spacing.lg,
     borderRadius: borderRadius.xl,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     ...shadow.md,
   },
   shareBtnDisabled: { backgroundColor: colors.gray[300] },
@@ -446,17 +446,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.lg,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
   },
-  sendBtnLoading: { backgroundColor: colors.primary[300] },
+  sendBtnLoading: { backgroundColor: '#A1A1AA' },
   infoCard: {
     flexDirection: 'row',
     gap: spacing.sm,
     padding: spacing.md,
-    backgroundColor: colors.primary[50],
+    backgroundColor: '#F4F4F5',
     borderRadius: borderRadius.lg,
   },
-  infoText: { flex: 1, fontSize: fontSize.xs, color: colors.primary[600], lineHeight: 18 },
+  infoText: { flex: 1, fontSize: fontSize.xs, color: '#111111', lineHeight: 18 },
 });
 
 export default InviteSheet;

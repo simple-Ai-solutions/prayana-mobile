@@ -447,7 +447,7 @@ const s = StyleSheet.create({
   legText: { fontFamily: fonts.semibold, fontSize: 12.5 },
   stop: { borderWidth: 1, borderRadius: 16, padding: 12 },
   stopTop: { flexDirection: 'row', gap: 12 },
-  stopPhotoWrap: { height: 150, borderRadius: 12, overflow: 'hidden', marginBottom: 12 },
+  stopPhotoWrap: { height: 120, borderRadius: 12, overflow: 'hidden', marginBottom: 12 },
   stopPhoto: { width: '100%', height: '100%' },
   stopPhotoNum: { position: 'absolute', left: 10, top: 10, minWidth: 28, height: 28, borderRadius: 14, paddingHorizontal: 8, backgroundColor: '#111111', borderWidth: 2, borderColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   stopPhotoNumText: { color: '#FFFFFF', fontFamily: fonts.bold, fontSize: 12 },

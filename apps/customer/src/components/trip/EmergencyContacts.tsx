@@ -6,7 +6,6 @@ import { Phone, ShieldAlert, Info } from 'lucide-react-native';
 import { useTheme, colors, spacing, fontSize, fontWeight, borderRadius, shadow } from '@prayana/shared-ui';
 import { getEmergencyNumbers } from '@prayana/shared-utils';
 
-const TEAL = '#2EC4B6';
 
 const SAFETY_TIPS = [
   'Save these numbers offline before you travel.',
@@ -36,7 +35,8 @@ function guessCountry(destination: string): string {
 }
 
 export const EmergencyContacts: React.FC<Props> = ({ destination }) => {
-  const { themeColors } = useTheme();
+  const { themeColors, isDarkMode } = useTheme();
+  const TEAL = isDarkMode ? '#FFFFFF' : '#111111';
   const country = useMemo(() => guessCountry(destination), [destination]);
   const numbers = useMemo(() => getEmergencyNumbers(country) as any[], [country]);
 
@@ -63,8 +63,8 @@ export const EmergencyContacts: React.FC<Props> = ({ destination }) => {
             activeOpacity={0.85}
             onPress={() => call(n.number)}
           >
-            <View style={[styles.numIcon, { backgroundColor: (n.color || TEAL) + '22' }]}>
-              <Phone size={18} color={n.color || TEAL} />
+            <View style={[styles.numIcon, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : '#F4F4F5' }]}>
+              <Phone size={18} color={TEAL} />
             </View>
             <Text style={[styles.numLabel, { color: themeColors.textSecondary }]}>{n.label}</Text>
             <Text style={[styles.numValue, { color: themeColors.text }]}>{n.number}</Text>
@@ -80,7 +80,7 @@ export const EmergencyContacts: React.FC<Props> = ({ destination }) => {
         </View>
         {SAFETY_TIPS.map((t, i) => (
           <View key={i} style={styles.tipRow}>
-            <View style={styles.bullet} />
+            <View style={[styles.bullet, { backgroundColor: TEAL }]} />
             <Text style={[styles.tipText, { color: themeColors.textSecondary }]}>{t}</Text>
           </View>
         ))}
@@ -103,6 +103,6 @@ const styles = StyleSheet.create({
   tipsHeader: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, marginBottom: spacing.md },
   tipsTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold },
   tipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm, marginBottom: spacing.sm },
-  bullet: { width: 6, height: 6, borderRadius: 3, backgroundColor: TEAL, marginTop: 6 },
+  bullet: { width: 6, height: 6, borderRadius: 3, marginTop: 6 },
   tipText: { fontSize: fontSize.sm, flex: 1, lineHeight: 19 },
 });

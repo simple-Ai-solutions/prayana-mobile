@@ -27,10 +27,13 @@ export const EMERGENCY_NUMBERS = {
     { label: "Medical", number: "120", color: "#06B6D4" }
   ],
   "India": [
+    // 112 reaches police, fire and ambulance anywhere in India (ERSS).
+    { label: "All emergencies", number: "112", color: "#F43F5E" },
+    { label: "Ambulance", number: "108", color: "#06B6D4" },
     { label: "Police", number: "100", color: "#F43F5E" },
     { label: "Fire", number: "101", color: "#F97316" },
     { label: "Medical", number: "102", color: "#06B6D4" },
-    { label: "Help", number: "1363", color: "#8B5CF6" }
+    { label: "Tourist help", number: "1363", color: "#8B5CF6" }
   ],
   "Indonesia": [
     { label: "Police", number: "110", color: "#F43F5E" },

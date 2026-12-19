@@ -56,7 +56,7 @@ interface ItineraryMapProps {
   destinationName?: string;
 }
 
-const MARKER_COLORS = ['#06B6D4', '#3B82F6', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899', '#06B6D4', '#EF4444'];
+const MARKER_COLORS = ['#111111', '#3F3F46', '#52525B', '#27272A', '#18181B', '#3F3F46', '#52525B', '#27272A', '#111111', '#3F3F46'];
 
 function isValidCoord(p: Place) {
   return (
@@ -135,7 +135,7 @@ export const ItineraryMap: React.FC<ItineraryMapProps> = ({
     if (pendingPlaces.length === 0) return null;
     return (
       <View style={styles.pendingBanner}>
-        <ActivityIndicator size="small" color={colors.primary[500]} style={{ marginRight: 6 }} />
+        <ActivityIndicator size="small" color={'#111111'} style={{ marginRight: 6 }} />
         <Text style={styles.pendingBannerText}>
           Fetching coordinates for {pendingPlaces.length} place{pendingPlaces.length > 1 ? 's' : ''}…
         </Text>
@@ -146,7 +146,7 @@ export const ItineraryMap: React.FC<ItineraryMapProps> = ({
   // ─── No Coordinates State (all places pending) ───
   const renderFetchingState = () => (
     <View style={styles.fetchingContainer}>
-      <ActivityIndicator size="large" color={colors.primary[500]} />
+      <ActivityIndicator size="large" color={'#111111'} />
       <Text style={styles.fetchingTitle}>Locating Places on Map</Text>
       <Text style={styles.fetchingSubtitle}>
         Fetching coordinates for {places.length} place{places.length > 1 ? 's' : ''}
@@ -512,7 +512,7 @@ const styles = StyleSheet.create({
   },
   calloutTime: {
     fontSize: fontSize.xs,
-    color: '#06B6D4',
+    color: '#111111',
     fontWeight: fontWeight.medium,
     marginBottom: 2,
   },

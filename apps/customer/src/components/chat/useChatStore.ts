@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { makeItineraryAPICall } from '@prayana/shared-services';
 import { chatService, type ChatStreamError } from './chatService';
+import { prefsForServer, useIshaMemory } from './ishaMemory';
 import { chatError } from '../../lib/chatStream';
 import type {
   ChatContext,
@@ -27,10 +28,19 @@ export const MAX_MESSAGE_LENGTH = 500;
 const REPLY_TIMEOUT_MS = 120000;
 const MAX_SAVED_CHATS = 10;
 
-const HISTORY_STORAGE = 'prayana.isha.conversations.v1';
-const SESSION_STORAGE = 'prayana.isha.session.v1';
-// Before session keys: an id alone, which the server no longer lets us read
-const LEGACY_SESSION_STORAGE = 'prayana.chat.sessionId';
+// Chats live only while the app is open: closing the app fully deletes them.
+// These are where older builds kept chats on the phone, wiped on start.
+const OLD_CHAT_STORAGE = [
+  'prayana.isha.conversations.v1',
+  'prayana.isha.session.v1',
+  'prayana.chat.sessionId',
+];
+// How many free messages a guest has used, so restarting the app doesn't
+// hand out more
+const GUEST_STORAGE = 'prayana.isha.guest.v1';
+// Cards kept per saved chat (as JSON characters), newest replies first, so ten
+// chats stay well inside what the phone's storage takes in one go
+const CARD_BUDGET_PER_CHAT = 120000;
 
 export const newMessageId = () => `msg-${Date.now()}-${Math.random().toString(36).substring(2, 11)}`;
 const now = () => new Date().toISOString();
@@ -86,23 +96,84 @@ let replyController: ReplyController | null = null;
 let revealTimer: ReturnType<typeof setInterval> | null = null;
 let revealResolve: (() => void) | null = null;
 let hydration: Promise<void> | null = null;
-let storedSession: { sessionId: string | null; sessionKey: string | null } = { sessionId: null, sessionKey: null };
 
-function persistHistory(history: SavedConversation[]) {
-  AsyncStorage.setItem(HISTORY_STORAGE, JSON.stringify(history)).catch(() => {
-    // Too big for storage: keep the five newest
-    AsyncStorage.setItem(HISTORY_STORAGE, JSON.stringify(history.slice(0, 5))).catch(() => {});
-  });
+// The cards on one of Isha's replies, trimmed: photos, places, the map,
+// booking cards and eSIM plans, so a reopened chat looks like it did
+function cardsOf(m: ChatMessage): Partial<ChatMessage> {
+  const cards: Partial<ChatMessage> = {
+    images: (m.images || []).slice(0, 6),
+    topPlaces: (m.topPlaces || []).slice(0, 6),
+    localPlaces: (m.localPlaces || []).slice(0, 6),
+    relatedPlaces: (m.relatedPlaces || []).slice(0, 8),
+    map: m.map || null,
+    inventory: (m.inventory || []).slice(0, 5),
+    actionCards: m.actionCards || [],
+    esimPlans: (m.esimPlans || []).slice(0, 6),
+    sources: (m.sources || []).slice(0, 4),
+    detectedDestination: m.detectedDestination || null,
+    destinationData: m.destinationData || null,
+  };
+  const out: Partial<ChatMessage> = {};
+  for (const [k, v] of Object.entries(cards)) {
+    if (v == null || (Array.isArray(v) && !v.length)) continue;
+    (out as any)[k] = v;
+  }
+  return out;
 }
 
-function rememberSession(sessionId: string | null, sessionKey: string | null) {
-  storedSession = { sessionId, sessionKey };
-  AsyncStorage.setItem(SESSION_STORAGE, JSON.stringify(storedSession)).catch(() => {});
+const sizeOf = (v: unknown) => {
+  try {
+    return JSON.stringify(v).length;
+  } catch {
+    return Infinity;
+  }
+};
+
+// Keep enough of each message to draw the chat again. Isha's newest replies
+// keep their cards (up to a budget per chat); older ones keep their words.
+export function slimMessages(messages: ChatMessage[]): ChatMessage[] {
+  const slimmed = slimText(messages);
+  let budget = CARD_BUDGET_PER_CHAT;
+  for (let i = slimmed.length - 1; i >= 0; i--) {
+    const m = slimmed[i];
+    const full = messages.find((x) => x.id === m.id);
+    if (!full || m.role !== 'assistant' || full.senderType === 'agent') continue;
+    let cards = cardsOf(full);
+    let size = sizeOf(cards);
+    if (size > budget) {
+      // Too big: the photos, places and booking cards matter most
+      const { destinationData, localPlaces, relatedPlaces, ...core } = cards;
+      cards = core;
+      size = sizeOf(cards);
+    }
+    if (size > budget) continue;
+    budget -= size;
+    slimmed[i] = { ...m, ...cards };
+  }
+  return slimmed;
 }
 
-// Keep just enough of each message to draw the chat again: the heavy cards
-// (places, photos, plans) stay behind, a plan's reference comes along
-function slimMessages(messages: ChatMessage[]): ChatMessage[] {
+// The server's copy of a conversation (words only), as chat messages
+function fromServerRows(rows: any[]): ChatMessage[] {
+  return rows
+    .filter((r) => r?.content)
+    .map(
+      (r): ChatMessage => ({
+        id: String(r.messageId || r._id || newMessageId()),
+        role: r.role === 'user' ? 'user' : 'assistant',
+        type: r.role === 'user' ? 'message' : 'response',
+        content: String(r.content),
+        timestamp: r.timestamp || now(),
+        ...(r.role !== 'user' && r.messageId ? { metadata: { messageId: String(r.messageId) } } : {}),
+        ...(r.senderType === 'agent' ? { senderType: 'agent' as const, agentName: r.agentName } : {}),
+        ...(r.metadata?.itineraryRef?.slug || r.metadata?.itineraryRef?.markdownItineraryId
+          ? { itineraryRef: r.metadata.itineraryRef }
+          : {}),
+      }),
+    );
+}
+
+function slimText(messages: ChatMessage[]): ChatMessage[] {
   return messages
     .filter((m) => m.type !== 'loading' && m.type !== 'itinerary_loading' && m.type !== 'trip_planner_form')
     .filter((m) => m.content || m.type === 'itinerary_preview')
@@ -114,6 +185,10 @@ function slimMessages(messages: ChatMessage[]): ChatMessage[] {
         type: m.type,
         timestamp: m.timestamp,
         suggestions: m.suggestions,
+        ...(m.steps?.length ? { steps: m.steps } : {}),
+        ...(m.metadata?.messageId ? { metadata: { messageId: m.metadata.messageId } } : {}),
+        ...(m.feedback ? { feedback: m.feedback } : {}),
+        ...(m.feedbackNote ? { feedbackNote: m.feedbackNote } : {}),
         ...(m.senderType ? { senderType: m.senderType, agentName: m.agentName } : {}),
         ...(m.deliveryStatus === 'offline' ? { deliveryStatus: 'offline' as const } : {}),
       };
@@ -218,6 +293,7 @@ export type ChatState = {
   generateTripItinerary: (form: TripFormData) => Promise<void>;
 
   saveConversation: () => void;
+  rateReply: (id: string, rating: 'up' | 'down' | null, note?: string | null) => void;
   loadConversation: (id: string) => Promise<void>;
   deleteConversation: (id: string) => void;
   togglePinConversation: (id: string) => void;
@@ -285,15 +361,18 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   hydrate: () => {
     if (hydration) return hydration;
     hydration = (async () => {
+      useIshaMemory.getState().load();
       try {
-        const [historyRaw, sessionRaw] = await Promise.all([
-          AsyncStorage.getItem(HISTORY_STORAGE),
-          AsyncStorage.getItem(SESSION_STORAGE),
-        ]);
-        const history = historyRaw ? (JSON.parse(historyRaw) as SavedConversation[]) : [];
-        if (sessionRaw) storedSession = JSON.parse(sessionRaw);
-        set({ conversationHistory: Array.isArray(history) ? history : [] });
-        AsyncStorage.removeItem(LEGACY_SESSION_STORAGE).catch(() => {});
+        AsyncStorage.multiRemove(OLD_CHAT_STORAGE).catch(() => {});
+        const guestRaw = await AsyncStorage.getItem(GUEST_STORAGE);
+        if (guestRaw) {
+          const g = JSON.parse(guestRaw);
+          // Never fewer than this run has already counted
+          set((s) => ({
+            guestMessageCount: Math.max(s.guestMessageCount, Number(g?.used) || 0),
+            loginDismissCount: Math.max(s.loginDismissCount, Number(g?.dismissed) || 0),
+          }));
+        }
       } catch {
         /* a broken store just means starting fresh */
       }
@@ -319,44 +398,8 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
     // A minimised chat comes back as it was: same session, same messages
     if (get().currentSessionId) return;
+    // No session yet (a fresh start, or just signed out): a new, empty one
     set({ connectionStatus: 'connecting' });
-
-    // A saved id without its key predates session keys: the server won't let
-    // us use it, so start a new one instead
-    const { sessionId, sessionKey } = storedSession;
-    if (sessionId && sessionKey) {
-      set({ currentSessionId: sessionId, currentSessionKey: sessionKey, connectionStatus: 'connected' });
-      if (!get().messages.length) {
-        const saved = get().conversationHistory.find((c) => c.sessionId === sessionId);
-        if (saved?.messages?.length) {
-          set({ messages: [...saved.messages], currentConversationId: saved.id });
-        } else {
-          // Not saved here (an older build): the server's copy, words only
-          const rows = await chatService.getHistory(sessionId, sessionKey);
-          if (rows.length && !get().messages.length) {
-            set({
-              messages: rows
-                .filter((r) => r?.content)
-                .map(
-                  (r): ChatMessage => ({
-                    id: String(r.messageId || r._id || newMessageId()),
-                    role: r.role === 'user' ? 'user' : 'assistant',
-                    type: r.role === 'user' ? 'message' : 'response',
-                    content: String(r.content),
-                    timestamp: r.timestamp || now(),
-                    ...(r.senderType === 'agent' ? { senderType: 'agent' as const, agentName: r.agentName } : {}),
-                    ...(r.metadata?.itineraryRef?.slug || r.metadata?.itineraryRef?.markdownItineraryId
-                      ? { itineraryRef: r.metadata.itineraryRef }
-                      : {}),
-                  }),
-                ),
-            });
-          }
-        }
-      }
-      return;
-    }
-
     try {
       await get()._ensureSession();
     } catch {
@@ -428,7 +471,6 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     const existing = get().currentSessionId;
     if (existing) return existing;
     const { sessionId, sessionKey } = await chatService.startSession(get().chatContext);
-    rememberSession(sessionId, sessionKey);
     set({ currentSessionId: sessionId, currentSessionKey: sessionKey, connectionStatus: 'connected' });
     return sessionId;
   },
@@ -437,7 +479,6 @@ export const useChatStore = create<ChatState>()((set, get) => ({
   // when the server refuses the old one (it predates keys, or it's gone).
   _renewSession: async () => {
     const { sessionId, sessionKey } = await chatService.startSession(get().chatContext);
-    rememberSession(sessionId, sessionKey);
     set({ currentSessionId: sessionId, currentSessionKey: sessionKey, connectionStatus: 'connected' });
     return sessionId;
   },
@@ -528,6 +569,10 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     const context: Record<string, unknown> = state.shareContext
       ? { destination: c.destination, pageEntity: c.pageEntity, currentView: c.currentView, userLocation: c.userLocation }
       : { destination: null, pageEntity: null, currentView: 'browsing', userLocation: c.userLocation };
+    // What Isha remembers (preselected, not asked again), and that this app
+    // can draw her tap-to-choose questions
+    context.prefs = prefsForServer(useIshaMemory.getState().prefs);
+    context.cards = ['ask_details'];
 
     try {
       let response: ChatResponse | null = null;
@@ -677,6 +722,7 @@ export const useChatStore = create<ChatState>()((set, get) => ({
       destinationData: response.destinationData || null,
       detectedDestination: response.detectedDestination || null,
       esimPlans: response.esimPlans || [],
+      sources: response.sources || [],
       actionCards: response.actionCards || [],
       itinerary: response.itinerary || null,
       inventory: response.inventory || [],
@@ -889,7 +935,6 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     };
     const history = [conversation, ...state.conversationHistory.filter((c) => c.id !== conversation.id)].slice(0, MAX_SAVED_CHATS);
     set({ conversationHistory: history, currentConversationId: conversation.id });
-    persistHistory(history);
   },
 
   loadConversation: async (id) => {
@@ -898,8 +943,17 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     if (!conversation || state.isSending) return;
     // Keep the chat being left
     if (state.messages.length > 0 && state.currentConversationId !== conversation.id) get().saveConversation();
+    // A chat from another device: its words come from the server (the
+    // signed-in owner may read it without the other phone's key)
+    let messages = conversation.messages;
+    if (conversation.remote && !messages.length && conversation.sessionId) {
+      messages = fromServerRows(await chatService.getHistory(conversation.sessionId, null));
+      if (!messages.length) {
+        throw new Error("Couldn't open that chat. Check your connection and try again.");
+      }
+    }
     set((s) => ({
-      messages: [...conversation.messages],
+      messages: [...messages],
       chatContext: { ...s.chatContext, destination: conversation.context?.destination ?? s.chatContext.destination },
       currentConversationId: conversation.id,
       queuedMessage: null,
@@ -908,27 +962,37 @@ export const useChatStore = create<ChatState>()((set, get) => ({
     }));
     // Talk to the server session that holds these messages, or the screen
     // shows the old chat while Isha answers from an empty history
-    if (conversation.sessionId && conversation.sessionKey) {
-      rememberSession(conversation.sessionId, conversation.sessionKey);
+    if (conversation.sessionId && (conversation.sessionKey || conversation.remote)) {
       set({ currentSessionId: conversation.sessionId, currentSessionKey: conversation.sessionKey, mode: 'ai', assignedAgent: null });
     }
+    // Now it's on this phone too
+    if (conversation.remote) get().saveConversation();
+  },
+
+  rateReply: (id, rating, note = null) => {
+    const m = get().messages.find((x) => x.id === id);
+    if (!m) return;
+    // A reason only goes with a 👎
+    const why = rating === 'down' ? note || null : null;
+    get().updateMessage(id, { feedback: rating, feedbackNote: why });
+    const messageId = m.metadata?.messageId as string | undefined;
+    const { currentSessionId, currentSessionKey } = get();
+    if (messageId && currentSessionId) chatService.feedback(currentSessionId, currentSessionKey, messageId, rating, why);
+    get().saveConversation();
   },
 
   deleteConversation: (id) => {
     const history = get().conversationHistory.filter((c) => c.id !== id);
     set({ conversationHistory: history });
-    persistHistory(history);
   },
 
   togglePinConversation: (id) => {
     const history = get().conversationHistory.map((c) => (c.id === id ? { ...c, pinned: !c.pinned } : c));
     set({ conversationHistory: history });
-    persistHistory(history);
   },
 
   clearAllConversations: () => {
     set({ conversationHistory: [] });
-    AsyncStorage.removeItem(HISTORY_STORAGE).catch(() => {});
   },
 
   // Keep the current chat in history first, then a fresh empty session.
@@ -1041,3 +1105,9 @@ export const useChatStore = create<ChatState>()((set, get) => ({
 
   handleUserLogin: () => set({ guestMessageCount: 0, showLoginPrompt: false, loginDismissCount: 0, forceLogin: false }),
 }));
+
+// Free guest messages survive a restart; signing in clears them
+useChatStore.subscribe((s, prev) => {
+  if (s.guestMessageCount === prev.guestMessageCount && s.loginDismissCount === prev.loginDismissCount) return;
+  AsyncStorage.setItem(GUEST_STORAGE, JSON.stringify({ used: s.guestMessageCount, dismissed: s.loginDismissCount })).catch(() => {});
+});

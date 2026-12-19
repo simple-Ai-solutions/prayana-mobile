@@ -22,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme } from '@prayana/shared-ui';
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { makeAPICall } from '@prayana/shared-services';
+import { ViewOnlyBanner, useIsViewer } from '../../components/trip/ViewOnlyBanner';
 import { normalizeImageUrl } from '../../lib/imageUrl';
 import { useDebounce, useCollaboration } from '@prayana/shared-hooks';
 import type { BottomModalRef } from '../../components/common/BottomModal';
@@ -31,8 +32,8 @@ import { goBack } from '../../lib/goBack';
 
 // ─── Cyan/sky-blue accent palette (PWA theme) ────────────────────────────────
 const P = {
-  50: '#ECFEFF', 100: '#CFFAFE', 200: '#A5F3FC', 300: '#67E8F9',
-  400: '#22D3EE', 500: '#06B6D4', 600: '#0891B2', 700: '#0E7490',
+  50: '#F4F4F5', 100: '#EDEDEE', 200: '#D4D4D8', 300: '#A1A1AA',
+  400: '#3F3F46', 500: '#111111', 600: '#111111', 700: '#111111',
 };
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -71,6 +72,7 @@ function normalizeSearchResult(item: any, fallbackQuery?: string): SearchResult 
 
 export default function DestinationsScreen() {
   const router = useRouter();
+  const isViewer = useIsViewer();
   const { themeColors, isDarkMode } = useTheme();
 
   // Store state
@@ -506,15 +508,17 @@ export default function DestinationsScreen() {
             );
           })}
         </View>
+        <ViewOnlyBanner />
 
-        {/* ── Search Bar ── */}
+        {/* ── Search Bar ── (viewers can't add places) */}
+        {!isViewer && (
         <View style={styles.searchContainer}>
           <View style={[styles.searchInputWrapper, { backgroundColor: themeColors.inputBackground, borderColor: themeColors.border }]}>
             <Ionicons name="search" size={18} color={themeColors.textTertiary} />
             <TextInput
               ref={searchInputRef}
               style={[styles.searchInput, { color: themeColors.text }]}
-              placeholder="Search destinations (e.g., Goa, Paris, Tokyo)"
+              placeholder="Search a place, e.g. Goa"
               placeholderTextColor={themeColors.textTertiary}
               value={searchQuery}
               onChangeText={(text) => {
@@ -583,6 +587,7 @@ export default function DestinationsScreen() {
             </View>
           )}
         </View>
+        )}
 
         {/* ── Error Message ── */}
         {error ? (
@@ -670,19 +675,26 @@ export default function DestinationsScreen() {
                       </Text>
                     ) : null}
                   </View>
+                  {!isViewer && (
                   <TouchableOpacity
                     onPress={() => handleRemoveDestination(index)}
                     style={styles.destRemoveBtn}
                     hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
                   >
-                    <Ionicons name="close" size={18} color={colors.error} />
+                    <Ionicons name="close" size={18} color="#111111" />
                   </TouchableOpacity>
+                  )}
                 </View>
 
                 {/* Duration Editor */}
                 <View style={[styles.durationRow, { borderTopColor: themeColors.border }]}>
                   <Ionicons name="time-outline" size={16} color={themeColors.textSecondary} />
                   <Text style={[styles.durationLabel, { color: themeColors.textSecondary }]}>Duration</Text>
+                  {isViewer ? (
+                    <Text style={[styles.durationValue, { color: themeColors.text, marginLeft: 'auto' }]}>
+                      {dest.duration || 1} {(dest.duration || 1) === 1 ? 'day' : 'days'}
+                    </Text>
+                  ) : (
                   <View style={styles.durationControls}>
                     <TouchableOpacity
                       style={[
@@ -724,13 +736,14 @@ export default function DestinationsScreen() {
                       />
                     </TouchableOpacity>
                   </View>
+                  )}
                 </View>
               </View>
             ))
           )}
 
           {/* ── AI Destination Suggestions ── */}
-          {destinations.length > 0 && (aiSuggestions.length > 0 || isLoadingAI) && (
+          {!isViewer && destinations.length > 0 && (aiSuggestions.length > 0 || isLoadingAI) && (
             <View style={styles.aiSection}>
               <View style={styles.aiSectionHeader}>
                 <Ionicons name="sparkles" size={16} color={P[500]} />
@@ -885,10 +898,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[200],
   },
   stepDotCompleted: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
   stepDotCurrent: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -909,7 +922,7 @@ const styles = StyleSheet.create({
     maxWidth: 50,
   },
   stepConnectorActive: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
 
   // Search
@@ -1082,7 +1095,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   destImagePlaceholder: {
-    backgroundColor: P[50] || '#ECFEFF',
+    backgroundColor: P[50] || '#F4F4F5',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1121,7 +1134,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.full,
-    backgroundColor: colors.errorLight,
+    backgroundColor: '#F4F4F5',
   },
 
   // Duration Row

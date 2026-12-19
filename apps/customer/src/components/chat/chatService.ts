@@ -35,6 +35,7 @@ function toChatResponse(ai: any, data: any): ChatResponse {
     destinationData: ai?.destinationData || null,
     detectedDestination: ai?.detectedDestination || null,
     esimPlans: ai?.esimPlans || [],
+    sources: ai?.sources || [],
     actionCards: ai?.actionCards || [],
     itinerary: ai?.itinerary || null,
     inventory: ai?.inventory || [],
@@ -159,6 +160,20 @@ export const chatService = {
       return Array.isArray(res?.data) ? res.data : [];
     } catch {
       return [];
+    }
+  },
+
+  /** 👍 / 👎 on one of Isha's replies; null takes it back. */
+  async feedback(sessionId: string, sessionKey: string | null, messageId: string, rating: 'up' | 'down' | null, note: string | null = null) {
+    try {
+      await makeChatAPICall('/chat/feedback', {
+        method: 'POST',
+        timeout: 10000,
+        headers: sessionHeaders(sessionKey),
+        body: JSON.stringify({ sessionId, messageId, rating, ...(note ? { note } : {}) }),
+      });
+    } catch {
+      /* the thumbs still show; losing one rating isn't worth an error */
     }
   },
 

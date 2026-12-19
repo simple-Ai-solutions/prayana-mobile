@@ -20,7 +20,7 @@ import { makeAPICall } from '@prayana/shared-services';
 import { useGoBack } from '../../../lib/goBack';
 
 const REFRESH_MS = 30000;
-const ACCENT = '#2563eb';
+const ACCENT = '#111111';
 
 type Point = { lat: number; lng: number; at?: string };
 type ShareData = {

@@ -95,14 +95,14 @@ export default function OutstationCabsScreen() {
 
   const [phase, setPhase] = useState<Phase>('search');
   // Opened from a trip plan: its route and dates, ready to search.
-  const params = useLocalSearchParams<{ from?: string; to?: string; date?: string; returnDate?: string }>();
+  const params = useLocalSearchParams<{ from?: string; to?: string; date?: string; returnDate?: string; time?: string }>();
   const iso = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) && v >= new Date().toISOString().slice(0, 10) ? v : '');
 
   // Search inputs
   const [from, setFrom] = useState(params.from ? String(params.from) : '');
   const [to, setTo] = useState(params.to ? String(params.to) : '');
   const [date, setDate] = useState(iso(params.date));
-  const [time, setTime] = useState('09:00');
+  const [time, setTime] = useState(/^\d{2}:\d{2}$/.test(String(params.time || '')) ? String(params.time) : '09:00');
   const [tripType, setTripType] = useState<TripType>(iso(params.returnDate) && iso(params.date) ? 'round_trip' : 'one_way');
   const [returnDate, setReturnDate] = useState(iso(params.date) ? iso(params.returnDate) : '');
 

@@ -48,7 +48,7 @@ const TEMPLATES = [
 ];
 
 const HERO = require('../../../assets/hero-scenery.jpg');
-const ORANGE = '#f97316';
+const ORANGE = '#111111';
 
 export default function CreateTripScreen() {
   const router = useRouter();
@@ -140,7 +140,7 @@ export default function CreateTripScreen() {
               <Text style={styles.heroSub}>Tell us where and when — get a day-by-day plan with routes, timings and budget.</Text>
               <View style={styles.heroCta}>
                 <Text style={styles.heroCtaText}>Start a new trip</Text>
-                <LinearGradient colors={[ORANGE, '#EA580C']} style={styles.heroCtaIcon}>
+                <LinearGradient colors={[ORANGE, ORANGE]} style={styles.heroCtaIcon}>
                   <Ionicons name="arrow-forward" size={16} color="#fff" />
                 </LinearGradient>
               </View>
@@ -158,8 +158,8 @@ export default function CreateTripScreen() {
             <React.Fragment key={label}>
               {i > 0 ? <View style={[styles.stepLine, { backgroundColor: themeColors.border }]} /> : null}
               <View style={styles.step}>
-                <View style={[styles.stepIcon, { backgroundColor: 'rgba(249,115,22,0.1)' }]}>
-                  <Ionicons name={icon} size={16} color={ORANGE} />
+                <View style={[styles.stepIcon, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.08)' : '#F4F4F5' }]}>
+                  <Ionicons name={icon} size={16} color={isDarkMode ? '#FFFFFF' : ORANGE} />
                 </View>
                 <Text style={[styles.stepText, { color: themeColors.textSecondary }]}>{label}</Text>
               </View>
@@ -171,7 +171,7 @@ export default function CreateTripScreen() {
         <TouchableOpacity
           onPress={() => router.push('/chat' as any)}
           activeOpacity={0.8}
-          style={[styles.isha, { backgroundColor: isDarkMode ? 'rgba(13,148,136,0.16)' : '#ECFDF5', borderColor: isDarkMode ? 'rgba(13,148,136,0.4)' : '#A7F3D0' }]}
+          style={[styles.isha, { backgroundColor: isDarkMode ? 'rgba(255,255,255,0.06)' : '#F4F4F5', borderColor: isDarkMode ? 'rgba(255,255,255,0.14)' : '#E4E4E7' }]}
           accessibilityRole="button"
           accessibilityLabel="Ask Isha to plan your trip"
         >
@@ -182,7 +182,7 @@ export default function CreateTripScreen() {
             <Text style={[styles.ishaTitle, { color: themeColors.text }]}>Not sure where to go?</Text>
             <Text style={[styles.ishaSub, { color: themeColors.textSecondary }]}>Plan with Isha, our AI travel buddy</Text>
           </View>
-          <Ionicons name="chevron-forward" size={18} color="#0D9488" />
+          <Ionicons name="chevron-forward" size={18} color={isDarkMode ? '#FFFFFF' : '#111111'} />
         </TouchableOpacity>
 
         {/* ======= CONTINUE PLANNING ======= */}
@@ -218,7 +218,7 @@ export default function CreateTripScreen() {
                         {[days ? `${days} day${days === 1 ? '' : 's'}` : null, spots ? `${spots} spots` : null, edited ? `edited ${edited}` : null].filter(Boolean).join(' · ') || 'Just started'}
                       </Text>
                     </View>
-                    <View style={[styles.resume, { backgroundColor: '#f97316' }]}>
+                    <View style={[styles.resume, { backgroundColor: '#111111' }]}>
                       <Text style={[styles.resumeText, { color: '#fff' }]}>Resume</Text>
                     </View>
                   </Pressable>
@@ -262,7 +262,7 @@ export default function CreateTripScreen() {
         {/* ======= AI NOTE ======= */}
         <View style={[styles.section, { marginBottom: spacing['3xl'] }]}>
           <LinearGradient colors={['#111827', '#1f2937']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.tipCard}>
-            <LinearGradient colors={['rgba(230,20,23,0.5)', 'rgba(230,20,23,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.3, y: 1 }} style={StyleSheet.absoluteFill} />
+            <LinearGradient colors={['rgba(255,255,255,0.10)', 'rgba(255,255,255,0)']} start={{ x: 1, y: 0 }} end={{ x: 0.3, y: 1 }} style={StyleSheet.absoluteFill} />
             <View style={styles.tipIcon}>
               <Ionicons name="sparkles" size={20} color="#fff" />
             </View>
@@ -287,7 +287,7 @@ const TEMPLATE_CARD_WIDTH = (SCREEN_WIDTH - 16 * 2 - 12) / 2;
 
 const styles = StyleSheet.create({
   isha: { flexDirection: 'row', alignItems: 'center', gap: 12, marginHorizontal: 16, marginTop: 18, padding: 14, borderRadius: 16, borderWidth: 1 },
-  ishaIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#0D9488', alignItems: 'center', justifyContent: 'center' },
+  ishaIcon: { width: 38, height: 38, borderRadius: 12, backgroundColor: '#111111', alignItems: 'center', justifyContent: 'center' },
   ishaTitle: { fontSize: 15, fontWeight: '800' },
   ishaSub: { fontSize: 12.5, marginTop: 2 },
   container: { flex: 1, backgroundColor: colors.background },
@@ -302,7 +302,7 @@ const styles = StyleSheet.create({
     position: 'absolute', top: 16, left: 16, flexDirection: 'row', alignItems: 'center', gap: 5,
     backgroundColor: 'rgba(255,255,255,0.95)', borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
   },
-  heroPillText: { color: '#EA580C', fontSize: 10.5, fontWeight: '900', letterSpacing: 1.4 },
+  heroPillText: { color: '#111111', fontSize: 10.5, fontWeight: '900', letterSpacing: 1.4 },
   heroBody: { padding: 20 },
   heroTitle: { color: '#fff', fontSize: 30, fontWeight: '900', letterSpacing: -0.8, lineHeight: 35 },
   heroSub: { color: 'rgba(255,255,255,0.88)', fontSize: 13.5, lineHeight: 19, marginTop: 8 },

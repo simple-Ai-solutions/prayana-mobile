@@ -18,6 +18,7 @@ import { colors, fontSize, fontWeight, spacing, borderRadius, shadow, useTheme }
 import { useCreateTripStore } from '@prayana/shared-stores';
 import { createTripAPI } from '@prayana/shared-services';
 import { useAuth } from '@prayana/shared-hooks';
+import { ViewOnlyBanner, useIsViewer } from '../../components/trip/ViewOnlyBanner';
 import { goBack } from '../../lib/goBack';
 
 // ─── Constants ───────────────────────────────────────────────────────────────
@@ -25,14 +26,14 @@ import { goBack } from '../../lib/goBack';
 // Planner cyan palette (mirrors the PWA create-trip theme) — overrides the
 // app's global orange so the trip planner matches web.
 const P = {
-  50: '#ECFEFF', 100: '#CFFAFE', 200: '#A5F3FC', 300: '#67E8F9',
-  400: '#22D3EE', 500: '#06B6D4', 600: '#0891B2', 700: '#0E7490',
+  50: '#F4F4F5', 100: '#EDEDEE', 200: '#D4D4D8', 300: '#A1A1AA',
+  400: '#3F3F46', 500: '#111111', 600: '#111111', 700: '#111111',
 };
 
 const BUDGET_TIERS = [
-  { key: 'budget', label: 'Budget', emoji: '\uD83D\uDCB0', description: 'Cost-effective' },
-  { key: 'moderate', label: 'Moderate', emoji: '\uD83D\uDC8E', description: 'Balanced comfort' },
-  { key: 'luxury', label: 'Luxury', emoji: '\uD83D\uDC51', description: 'Premium experiences' },
+  { key: 'budget', label: 'Budget', emoji: '\uD83D\uDCB0', icon: 'wallet-outline', description: 'Cost-effective' },
+  { key: 'moderate', label: 'Moderate', emoji: '\uD83D\uDC8E', icon: 'diamond-outline', description: 'Balanced comfort' },
+  { key: 'luxury', label: 'Luxury', emoji: '\uD83D\uDC51', icon: 'star-outline', description: 'Premium experiences' },
 ] as const;
 
 const TRIP_TYPES = [
@@ -71,6 +72,7 @@ function formatDateShort(date: Date | null): { day: string; month: string; year:
 
 export default function TripSetupScreen() {
   const router = useRouter();
+  const isViewer = useIsViewer();
   const { themeColors, isDarkMode } = useTheme();
 
   // Store state
@@ -350,6 +352,7 @@ export default function TripSetupScreen() {
             );
           })}
         </View>
+        <ViewOnlyBanner />
 
         <ScrollView
           style={styles.flex}
@@ -357,6 +360,8 @@ export default function TripSetupScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
+          {/* Viewers can read the details but not change them. */}
+          <View pointerEvents={isViewer ? 'none' : 'auto'}>
           {/* ── Trip Name ── */}
           <View style={styles.section}>
             <Text style={[styles.sectionLabel, { color: themeColors.text }]}>Trip Name</Text>
@@ -456,8 +461,8 @@ export default function TripSetupScreen() {
                 }}
                 activeOpacity={0.7}
               >
-                <View style={[styles.dateCellIcon, { backgroundColor: '#FFF7ED' }]}>
-                  <Ionicons name="flag-outline" size={16} color="#F97316" />
+                <View style={[styles.dateCellIcon, { backgroundColor: '#F4F4F5' }]}>
+                  <Ionicons name="flag-outline" size={16} color="#111111" />
                 </View>
                 <View style={styles.dateCellInfo}>
                   <Text style={styles.dateCellLabel}>Return</Text>
@@ -610,7 +615,7 @@ export default function TripSetupScreen() {
                     onPress={() => setBudget(tier.key)}
                     activeOpacity={0.7}
                   >
-                    <Text style={styles.budgetEmoji}>{tier.emoji}</Text>
+                    <Ionicons name={tier.icon} size={24} color={isSelected ? '#111111' : themeColors.textSecondary} style={styles.budgetEmoji} />
                     <Text style={[styles.budgetLabel, { color: themeColors.text }, isSelected && styles.budgetLabelSelected]}>
                       {tier.label}
                     </Text>
@@ -648,6 +653,8 @@ export default function TripSetupScreen() {
             </View>
           </View>
 
+          </View>
+
           {/* Bottom spacer for button */}
           <View style={{ height: 100 }} />
         </ScrollView>
@@ -662,7 +669,7 @@ export default function TripSetupScreen() {
           )}
           {tripId && !isSaving && (
             <View style={styles.savedBanner}>
-              <Ionicons name="checkmark-circle" size={14} color={colors.success} />
+              <Ionicons name="checkmark-circle" size={14} color={'#111111'} />
               <Text style={styles.savedBannerText}>Trip saved — share link ready</Text>
             </View>
           )}
@@ -757,7 +764,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.gray[200],
   },
   stepDotCurrent: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
     width: 26,
     height: 26,
     borderRadius: 13,
@@ -778,7 +785,7 @@ const styles = StyleSheet.create({
     maxWidth: 50,
   },
   stepConnectorActive: {
-    backgroundColor: '#06B6D4',
+    backgroundColor: '#111111',
   },
 
   // Scroll Content
@@ -1014,6 +1021,7 @@ const styles = StyleSheet.create({
   },
   budgetCard: {
     flex: 1,
+    minWidth: 0,
     alignItems: 'center',
     paddingVertical: spacing.md,
     paddingHorizontal: spacing.sm,
@@ -1027,7 +1035,6 @@ const styles = StyleSheet.create({
     backgroundColor: P[50],
   },
   budgetEmoji: {
-    fontSize: 22,
     marginBottom: spacing.xs,
   },
   budgetLabel: {
@@ -1042,6 +1049,7 @@ const styles = StyleSheet.create({
     fontSize: fontSize.xs,
     color: colors.textTertiary,
     marginTop: 2,
+    textAlign: 'center',
   },
 
   // Trip Type
@@ -1123,7 +1131,7 @@ const styles = StyleSheet.create({
   },
   savedBannerText: {
     fontSize: fontSize.xs,
-    color: colors.success,
+    color: '#111111',
     fontWeight: fontWeight.medium,
   },
 });

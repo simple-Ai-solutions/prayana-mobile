@@ -16,6 +16,15 @@ const flagOf = (code?: string) =>
  * picked: it collects the passport details and travel dates the provider
  * needs before it will activate a SIM, then pays.
  */
+// The plan's own currency: ₹ when none is given (our prices are in rupees)
+const SYMBOLS: Record<string, string> = { INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', AUD: 'A$', SGD: 'S$' };
+export function money(price: number | null | undefined, currency?: string | null) {
+  const code = String(currency || 'INR').toUpperCase();
+  const n = Math.round(Number(price) || 0).toLocaleString(code === 'INR' ? 'en-IN' : 'en-US');
+  const sym = SYMBOLS[code];
+  return sym ? `${sym}${n}` : `${code} ${n}`;
+}
+
 export default function EsimPlanCards({ plans, isAuthenticated }: { plans: EsimPlan[]; isAuthenticated: boolean }) {
   const t = useIsha();
   const router = useRouter();
@@ -48,7 +57,7 @@ export default function EsimPlanCards({ plans, isAuthenticated }: { plans: EsimP
             key={plan.name || idx}
             onPress={() => buy(plan)}
             accessibilityRole="button"
-            accessibilityLabel={`${plan.data} for ${plan.duration} days in ${plan.country}, ₹${Math.round(plan.price || 0)}. ${isAuthenticated ? 'Buy' : 'Sign in to buy'}`}
+            accessibilityLabel={`${plan.data} for ${plan.duration} days in ${plan.country}, ${money(plan.price, plan.currency)}. ${isAuthenticated ? 'Buy' : 'Sign in to buy'}`}
             style={({ pressed }) => [styles.plan, { borderColor: t.border, backgroundColor: pressed ? t.pressed : t.surface }]}
           >
             <Text style={styles.flag}>{flagOf(plan.countryCode) || '🌐'}</Text>
@@ -65,8 +74,7 @@ export default function EsimPlanCards({ plans, isAuthenticated }: { plans: EsimP
             </View>
             {typeof plan.price === 'number' && (
               <Text style={[styles.price, { color: t.text }]}>
-                {plan.currency === 'USD' ? '$' : '₹'}
-                {Math.round(plan.price).toLocaleString('en-IN')}
+                {money(plan.price, plan.currency)}
               </Text>
             )}
             <View style={[styles.buy, { backgroundColor: t.ink }]}>

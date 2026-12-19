@@ -35,7 +35,8 @@ export default function ActionCards({
 }) {
   const t = useIsha();
   const router = useRouter();
-  const list = (cards || []).filter((c) => c && c.type !== 'trip_choices');
+  // Question cards draw themselves (TripChoices, AskDetails)
+  const list = (cards || []).filter((c) => c && c.type !== 'trip_choices' && c.type !== 'ask_details');
   if (!list.length) return null;
 
   const go = (href: string) => router.push(href as never);
@@ -78,9 +79,11 @@ export default function ActionCards({
         }
         case 'book_cab':
           // The cab screen collects name, phone and payment: chat never books
+          // The screen reads from / to (it used to be sent fromText / toText,
+          // which it ignored, so the route arrived empty)
           go(`/outstation-cabs${qs({
-            fromText: d.from || d.fromText,
-            toText: d.to || d.toText,
+            from: d.from || d.fromText,
+            to: d.to || d.toText,
             date: d.departureDate || d.date,
             time: d.pickupTime || d.time,
           })}`);

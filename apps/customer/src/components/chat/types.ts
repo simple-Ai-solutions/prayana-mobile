@@ -1,7 +1,9 @@
 // The shapes the Isha chat works with: messages, the cards a reply carries,
 // and the server's reply payload (see server/routes/chat.js /send and /stream).
 
-export type ChatImage = string | { url?: string; mediumUrl?: string; imageUrl?: string; caption?: string };
+export type ChatImage =
+  | string
+  | { url?: string; mediumUrl?: string; imageUrl?: string; caption?: string };
 
 export interface Place {
   id?: string;
@@ -45,7 +47,19 @@ export interface ChatMap {
 
 /** Prayana's own bookable product the agent returns in `inventory[]`. */
 export interface InventoryItem {
-  kind: 'activity' | 'package' | 'transport' | 'cab' | 'captain_tour' | 'global_activity' | string;
+  kind:
+    | 'activity'
+    | 'package'
+    | 'transport'
+    | 'cab'
+    | 'captain_tour'
+    | 'global_activity'
+    | 'bus'
+    | 'monument'
+    | 'screen'
+    | string;
+  /** Buses: seats still free on this departure */
+  seatsLeft?: number | null;
   id?: string;
   slug?: string;
   title: string;
@@ -80,9 +94,40 @@ export interface TripQuestion {
   note?: string;
 }
 
+/** One "Isha asks" question: a day, a count, a city or a plain choice. */
+export interface AskQuestion {
+  id: string;
+  label: string;
+  type?: 'choice' | 'date' | 'place' | string;
+  options: string[];
+  /** Words sent for an option ("2" → "2 people") */
+  values?: Record<string, string>;
+  hints?: Record<string, string>;
+  default?: string | null;
+  optional?: boolean;
+}
+
+/** The "Isha asks" card (action card type `ask_details`). */
+export interface AskCardData {
+  service: string;
+  title?: string;
+  button?: string;
+  /** The message the answers make; a part with an id drops out when unanswered */
+  parts: { text: string; id?: string }[];
+  questions: AskQuestion[];
+}
+
 /** One-tap prompts the agent sets up in `actionCards[]`. */
 export interface ActionCard {
-  type: 'confirm_booking' | 'book_cab' | 'buy_esim' | 'save_favorite' | 'view_itinerary' | 'trip_choices' | string;
+  type:
+    | 'confirm_booking'
+    | 'book_cab'
+    | 'buy_esim'
+    | 'save_favorite'
+    | 'view_itinerary'
+    | 'trip_choices'
+    | 'ask_details'
+    | string;
   label: string;
   requiresAuth?: boolean;
   data?: any;
@@ -145,6 +190,12 @@ export interface TripFormData {
   preferences?: Record<string, unknown>;
 }
 
+/** A web page an answer from Google Search drew on. */
+export interface Source {
+  title: string;
+  url: string;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -173,6 +224,7 @@ export interface ChatMessage {
   destinationData?: any;
   detectedDestination?: string | null;
   esimPlans?: EsimPlan[];
+  sources?: Source[];
   actionCards?: ActionCard[];
   itinerary?: ItineraryRef | null;
   itineraryRef?: ItineraryRef | null;
@@ -180,6 +232,10 @@ export interface ChatMessage {
   itineraryData?: { markdown?: any; structured?: any; data?: any } | null;
   requestData?: Partial<TripFormData> | null;
   metadata?: Record<string, unknown>;
+  /** 👍 / 👎 given to this reply (saved on the server too). */
+  feedback?: 'up' | 'down' | null;
+  /** Why a 👎: the reason picked under the reply */
+  feedbackNote?: string | null;
 }
 
 /** A finished reply, whether it came over /send or /stream. */
@@ -197,6 +253,7 @@ export interface ChatResponse {
   destinationData?: any;
   detectedDestination?: string | null;
   esimPlans?: EsimPlan[];
+  sources?: Source[];
   actionCards?: ActionCard[];
   itinerary?: ItineraryRef | null;
   inventory?: InventoryItem[];
@@ -223,12 +280,21 @@ export interface SavedConversation {
   sessionId: string | null;
   sessionKey: string | null;
   pinned?: boolean;
+  /** From the account (another phone or the website): messages load on open. */
+  remote?: boolean;
 }
 
 export type HandoffMode = 'ai' | 'queued' | 'human' | 'resolved';
 
 export interface PageEntity {
-  kind: 'destination' | 'package' | 'activity' | 'vehicle' | 'captain tour' | 'pilgrimage package' | string;
+  kind:
+    | 'destination'
+    | 'package'
+    | 'activity'
+    | 'vehicle'
+    | 'captain tour'
+    | 'pilgrimage package'
+    | string;
   name: string;
 }
 
@@ -236,6 +302,11 @@ export interface ChatContext {
   destination: string | null;
   pageEntity: PageEntity | null;
   currentView: string;
-  userLocation: { lat?: number; lng?: number; city?: string | null; country?: string | null } | null;
+  userLocation: {
+    lat?: number;
+    lng?: number;
+    city?: string | null;
+    country?: string | null;
+  } | null;
   [key: string]: unknown;
 }

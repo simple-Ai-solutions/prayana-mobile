@@ -51,10 +51,10 @@ const INITIAL_MORE_PLACES = 8;
 type TimeSlotKey = 'morning' | 'afternoon' | 'evening' | 'night';
 
 const TIME_SLOTS = [
-  { key: 'morning' as TimeSlotKey, label: 'Morning', emoji: '\u2600\uFE0F', color: '#f59e0b', bgColor: '#fffbeb' },
-  { key: 'afternoon' as TimeSlotKey, label: 'Afternoon', emoji: '\u2601\uFE0F', color: '#3b82f6', bgColor: '#eff6ff' },
-  { key: 'evening' as TimeSlotKey, label: 'Evening', emoji: '\uD83C\uDF19', color: '#8b5cf6', bgColor: '#f5f3ff' },
-  { key: 'night' as TimeSlotKey, label: 'Night', emoji: '\u2B50', color: '#1e3a5f', bgColor: '#f0f4f8' },
+  { key: 'morning' as TimeSlotKey, label: 'Morning', emoji: '\u2600\uFE0F', color: '#111111', bgColor: '#F4F4F5' },
+  { key: 'afternoon' as TimeSlotKey, label: 'Afternoon', emoji: '\u2601\uFE0F', color: '#111111', bgColor: '#F4F4F5' },
+  { key: 'evening' as TimeSlotKey, label: 'Evening', emoji: '\uD83C\uDF19', color: '#111111', bgColor: '#F4F4F5' },
+  { key: 'night' as TimeSlotKey, label: 'Night', emoji: '\u2B50', color: '#111111', bgColor: '#F4F4F5' },
 ];
 
 // ─── Image Enrichment ────────────────────────────────────────────────────────
@@ -364,8 +364,8 @@ export default function SearchActivityScreen() {
         </ScrollView>
         <View style={styles.loadingOverlay}>
           <View style={styles.loadingBadge}>
-            <ActivityIndicator size="small" color={colors.primary[500]} />
-            <Ionicons name="sparkles" size={16} color={colors.primary[500]} />
+            <ActivityIndicator size="small" color={'#111111'} />
+            <Ionicons name="sparkles" size={16} color={'#111111'} />
             <Text style={styles.loadingText}>AI discovering {destinationName}...</Text>
           </View>
         </View>
@@ -386,7 +386,7 @@ export default function SearchActivityScreen() {
             {destinationName}
           </Text>
           <View style={styles.sourceTag}>
-            <Ionicons name="sparkles" size={10} color={colors.primary[500]} />
+            <Ionicons name="sparkles" size={10} color={'#111111'} />
             <Text style={styles.sourceTagText}>AI Powered</Text>
           </View>
         </View>
@@ -449,7 +449,7 @@ export default function SearchActivityScreen() {
         {isSearchMode ? (
           searching ? (
             <View style={styles.searchLoading}>
-              <ActivityIndicator size="large" color={colors.primary[500]} />
+              <ActivityIndicator size="large" color={'#111111'} />
               <Text style={[styles.searchLoadingText, { color: themeColors.textSecondary }]}>Searching...</Text>
             </View>
           ) : searchResults.length > 0 ? (
@@ -481,7 +481,7 @@ export default function SearchActivityScreen() {
                       )}
                       {place.rating && (
                         <View style={styles.cardRatingBadge}>
-                          <Ionicons name="star" size={10} color="#FBBF24" />
+                          <Ionicons name="star" size={10} color="#111111" />
                           <Text style={styles.cardRatingText}>{Number(place.rating).toFixed(1)}</Text>
                         </View>
                       )}
@@ -559,7 +559,7 @@ export default function SearchActivityScreen() {
                     />
                   ) : (
                     <LinearGradient
-                      colors={[colors.primary[400], colors.primary[700]]}
+                      colors={['#3F3F46', '#111111']}
                       style={styles.bentoLargeImage}
                     />
                   )}
@@ -589,7 +589,7 @@ export default function SearchActivityScreen() {
                       <View style={styles.bentoMeta}>
                         {filteredCrownJewels[0].rating && (
                           <View style={styles.metaItem}>
-                            <Ionicons name="star" size={14} color="#FBBF24" />
+                            <Ionicons name="star" size={14} color="#111111" />
                             <Text style={styles.metaText}>
                               {Number(filteredCrownJewels[0].rating).toFixed(1)}
                             </Text>
@@ -624,7 +624,7 @@ export default function SearchActivityScreen() {
                             />
                           ) : (
                             <LinearGradient
-                              colors={[colors.primary[300], colors.primary[600]]}
+                              colors={['#A1A1AA', '#111111']}
                               style={styles.bentoSmallImage}
                             />
                           )}
@@ -637,7 +637,7 @@ export default function SearchActivityScreen() {
                             </View>
                             {place.rating && (
                               <View style={styles.smallRatingBadge}>
-                                <Ionicons name="star" size={10} color="#FBBF24" />
+                                <Ionicons name="star" size={10} color="#111111" />
                                 <Text style={styles.smallRatingText}>
                                   {Number(place.rating).toFixed(1)}
                                 </Text>
@@ -705,7 +705,7 @@ export default function SearchActivityScreen() {
                         )}
                         {place.rating && (
                           <View style={styles.cardRatingBadge}>
-                            <Ionicons name="star" size={10} color="#FBBF24" />
+                            <Ionicons name="star" size={10} color="#111111" />
                             <Text style={styles.cardRatingText}>
                               {Number(place.rating).toFixed(1)}
                             </Text>
@@ -756,8 +756,8 @@ export default function SearchActivityScreen() {
                     style={[
                       styles.viewAllButton,
                       {
-                        backgroundColor: isDarkMode ? '#1F2937' : '#FFF7ED',
-                        borderColor: colors.primary[300],
+                        backgroundColor: isDarkMode ? '#1F2937' : '#F4F4F5',
+                        borderColor: '#A1A1AA',
                       },
                     ]}
                     activeOpacity={0.7}
@@ -765,7 +765,7 @@ export default function SearchActivityScreen() {
                     <Ionicons
                       name={showAllPlaces ? 'chevron-up' : 'grid-outline'}
                       size={18}
-                      color={colors.primary[500]}
+                      color={'#111111'}
                     />
                     <Text style={styles.viewAllButtonText}>
                       {showAllPlaces
@@ -773,7 +773,7 @@ export default function SearchActivityScreen() {
                         : `View All ${morePlaces.length} Places`}
                     </Text>
                     {!showAllPlaces && (
-                      <Ionicons name="chevron-down" size={16} color={colors.primary[500]} />
+                      <Ionicons name="chevron-down" size={16} color={'#111111'} />
                     )}
                   </TouchableOpacity>
                 )}
@@ -847,7 +847,7 @@ const styles = StyleSheet.create({
   },
   sourceTagText: {
     fontSize: 10,
-    color: colors.primary[500],
+    color: '#111111',
     fontWeight: fontWeight.medium,
   },
   resultCount: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
@@ -898,7 +898,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: borderRadius.xl,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
   },
 
   // Loading
@@ -968,7 +968,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -60,
     left: 0,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: borderRadius.sm,
@@ -1156,7 +1156,7 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 14,
-    backgroundColor: colors.primary[500],
+    backgroundColor: '#111111',
     alignItems: 'center',
     justifyContent: 'center',
     ...shadow.sm,
@@ -1185,7 +1185,7 @@ const styles = StyleSheet.create({
   viewAllButtonText: {
     fontSize: fontSize.md,
     fontWeight: fontWeight.semibold,
-    color: colors.primary[500],
+    color: '#111111',
   },
 
   // Empty

@@ -9,8 +9,11 @@ import { favoritesAPI } from '@prayana/shared-services';
 import { normalizeImageUrl } from '../../../lib/imageUrl';
 import DestinationOverviewCard from '../DestinationOverviewCard';
 import { useIsha } from '../ishaTheme';
+import { useChatStore } from '../useChatStore';
 import { goToLogin } from '../links';
 import { SectionLabel } from '../ui';
+import { NumberPin } from './PlacesMapCard';
+import AddToTripSheet from '../AddToTripSheet';
 import type { Place } from '../types';
 
 // The best image a place record carries, normalised for S3/CDN
@@ -31,21 +34,33 @@ function PlaceCard({
   place,
   onOpen,
   onSave,
+  onAddToTrip,
+  onBook,
   saved,
   isAuthenticated,
+  n,
 }: {
   place: Place;
   onOpen: (p: Place) => void;
   onSave: (p: Place) => void;
+  onAddToTrip: (p: Place) => void;
+  onBook: (p: Place) => void;
   saved: boolean;
   isAuthenticated: boolean;
+  /** Its pin number on the reply's map */
+  n?: number;
 }) {
   const t = useIsha();
   const [failed, setFailed] = useState(false);
   const src = placeImageUrl(place);
   return (
     <View style={styles.card}>
-      <Pressable onPress={() => onOpen(place)} accessibilityRole="button" accessibilityLabel={place.name} style={({ pressed }) => [{ gap: 6 }, pressed && { opacity: 0.8 }]}>
+      <Pressable
+        onPress={() => onOpen(place)}
+        accessibilityRole="button"
+        accessibilityLabel={place.name}
+        style={({ pressed }) => [{ gap: 6 }, pressed && { opacity: 0.8 }]}
+      >
         {src && !failed ? (
           <Image
             source={{ uri: src }}
@@ -68,10 +83,14 @@ function PlaceCard({
             {!!place.rating && (
               <>
                 <Ionicons name="star" size={11} color={t.star} />
-                <Text style={[styles.metaText, { color: t.muted }]}>{Number(place.rating).toFixed(1)}</Text>
+                <Text style={[styles.metaText, { color: t.muted }]}>
+                  {Number(place.rating).toFixed(1)}
+                </Text>
               </>
             )}
-            {!!place.rating && !!place.category && <Text style={[styles.metaText, { color: t.muted }]}>·</Text>}
+            {!!place.rating && !!place.category && (
+              <Text style={[styles.metaText, { color: t.muted }]}>·</Text>
+            )}
             {!!place.category && (
               <Text style={[styles.metaText, { color: t.muted, flexShrink: 1 }]} numberOfLines={1}>
                 {place.category}
@@ -80,15 +99,62 @@ function PlaceCard({
           </View>
         )}
       </Pressable>
+      <View style={styles.buttons}>
+        <Pressable
+          onPress={() => onBook(place)}
+          accessibilityRole="button"
+          accessibilityLabel={`Book tickets or a tour for ${place.name}`}
+          hitSlop={4}
+          style={({ pressed }) => [
+            styles.book,
+            { backgroundColor: t.ink },
+            pressed && { opacity: 0.85 },
+          ]}
+        >
+          <Text style={[styles.addTripText, { color: t.onInk }]}>Book</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => onAddToTrip(place)}
+          accessibilityRole="button"
+          accessibilityLabel={`Add ${place.name} to a trip`}
+          hitSlop={4}
+          style={({ pressed }) => [
+            styles.addTrip,
+            { borderColor: t.borderStrong },
+            pressed && { backgroundColor: t.surfaceMuted },
+          ]}
+        >
+          <Ionicons name="add" size={14} color={t.text} />
+          <Text style={[styles.addTripText, { color: t.text }]}>Trip</Text>
+        </Pressable>
+      </View>
+      {!!n && (
+        <View style={styles.pinNo} pointerEvents="none">
+          <NumberPin n={n} ink={t.ink} onInk={t.onInk} />
+        </View>
+      )}
       <Pressable
         onPress={() => onSave(place)}
         hitSlop={6}
         accessibilityRole="button"
-        accessibilityLabel={saved ? `Saved ${place.name}` : isAuthenticated ? `Save ${place.name}` : `Sign in to save ${place.name}`}
+        accessibilityLabel={
+          saved
+            ? `Saved ${place.name}`
+            : isAuthenticated
+              ? `Save ${place.name}`
+              : `Sign in to save ${place.name}`
+        }
         accessibilityState={{ selected: saved }}
-        style={[styles.heart, { backgroundColor: t.isDark ? 'rgba(28,25,23,0.92)' : 'rgba(255,255,255,0.95)' }]}
+        style={[
+          styles.heart,
+          { backgroundColor: t.isDark ? 'rgba(28,25,23,0.92)' : 'rgba(255,255,255,0.95)' },
+        ]}
       >
-        <Ionicons name={saved ? 'heart' : 'heart-outline'} size={16} color={saved ? '#ef4444' : t.body} />
+        <Ionicons
+          name={saved ? 'heart' : 'heart-outline'}
+          size={16}
+          color={saved ? '#ef4444' : t.body}
+        />
       </Pressable>
     </View>
   );
@@ -101,17 +167,20 @@ function PlaceCard({
  */
 export default function PlaceCards({
   topPlaces,
+  numbers,
   destinationData,
   detectedDestination,
   isAuthenticated,
 }: {
   topPlaces: Place[];
+  numbers?: Map<string, number>;
   destinationData?: any;
   detectedDestination?: string | null;
   isAuthenticated: boolean;
 }) {
   const router = useRouter();
   const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const [adding, setAdding] = useState<Place | null>(null);
 
   const places = (topPlaces || [])
     .filter((place, index, self) => {
@@ -120,14 +189,36 @@ export default function PlaceCards({
     })
     .slice(0, 6);
   if (!places.length) return null;
+  const numberOf = (p: Place) => numbers?.get(String(p.name).toLowerCase());
+  // Numbered ones first, in map order, so 1, 2, 3 read left to right
+  if (numbers?.size) {
+    places.sort((a, b) => (numberOf(a) ?? 99) - (numberOf(b) ?? 99));
+  }
 
   // The place the user asked about (from the agent), not a landmark's city
   const destinationName =
-    detectedDestination || destinationData?.name || places[0]?.city || places[0]?.state || 'Destination';
+    detectedDestination ||
+    destinationData?.name ||
+    places[0]?.city ||
+    places[0]?.state ||
+    'Destination';
 
   const open = (place: Place) => {
     const location = place.city || destinationName;
-    router.push(`/place-detail?location=${encodeURIComponent(location)}&place=${encodeURIComponent(place.name)}` as never);
+    router.push(
+      `/place-detail?location=${encodeURIComponent(location)}&place=${encodeURIComponent(place.name)}` as never
+    );
+  };
+
+  // Isha finds what's bookable there: entry tickets, a tour, an experience
+  const book = (place: Place) => {
+    const where = place.city || destinationName;
+    const name = String(place.name || '').replace(/\s*\(.*\)\s*$/, '');
+    useChatStore
+      .getState()
+      .sendMessage(
+        `Book tickets or a tour for ${name}${where && !name.includes(where) ? `, ${where}` : ''}`
+      );
   };
 
   const save = async (place: Place) => {
@@ -152,7 +243,8 @@ export default function PlaceCards({
           reviews: place.reviews || place.reviewCount || 0,
         },
       });
-      if (!result?.success && result?.error !== 'Already in favorites') throw new Error('save failed');
+      if (!result?.success && result?.error !== 'Already in favorites')
+        throw new Error('save failed');
     } catch {
       setSaved((s) => ({ ...s, [key]: false }));
       Toast.show({ type: 'error', text1: "Couldn't save that. Try again." });
@@ -177,17 +269,26 @@ export default function PlaceCards({
             place={place}
             onOpen={open}
             onSave={save}
+            onAddToTrip={setAdding}
+            onBook={book}
             saved={!!saved[keyOf(place)]}
             isAuthenticated={isAuthenticated}
+            n={numberOf(place)}
           />
         ))}
       </ScrollView>
+      <AddToTripSheet
+        place={adding}
+        image={adding ? placeImageUrl(adding) : null}
+        onClose={() => setAdding(null)}
+      />
       <DestinationOverviewCard
         destination={{
           name: destinationName,
           city: destinationData?.city || places[0]?.city,
           image: destinationData?.image || placeImageUrl(places[0]),
-          images: destinationData?.images || places.slice(0, 3).map((p) => ({ url: placeImageUrl(p) })),
+          images:
+            destinationData?.images || places.slice(0, 3).map((p) => ({ url: placeImageUrl(p) })),
         }}
         onOpen={() => router.push(`/destination/${encodeURIComponent(destinationName)}` as never)}
       />
@@ -204,6 +305,20 @@ const styles = StyleSheet.create({
   name: { fontSize: 13.5, fontWeight: '600', lineHeight: 18 },
   meta: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   metaText: { fontSize: 12 },
+  pinNo: { position: 'absolute', top: 6, left: 6 },
+  buttons: { flexDirection: 'row', gap: 6, marginTop: 8 },
+  book: { flex: 1, alignItems: 'center', justifyContent: 'center', height: 30, borderRadius: 999 },
+  addTrip: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+    height: 30,
+    borderWidth: 1,
+    borderRadius: 999,
+  },
+  addTripText: { fontSize: 12.5, fontWeight: '700' },
   heart: {
     position: 'absolute',
     top: 6,

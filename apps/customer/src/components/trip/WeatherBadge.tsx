@@ -125,7 +125,7 @@ const WeatherBadge: React.FC<WeatherBadgeProps> = ({ destinationName }) => {
       onPress={() => setExpanded(!expanded)}
       activeOpacity={0.7}
     >
-      <Ionicons name={weatherInfo.icon as any} size={14} color={colors.primary[600]} />
+      <Ionicons name={weatherInfo.icon as any} size={14} color={'#111111'} />
       <Text style={styles.tempText}>{weather.temperature}°</Text>
       {expanded && (
         <View style={styles.expandedInfo}>
@@ -145,9 +145,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: 4,
     borderRadius: borderRadius.full,
-    backgroundColor: colors.primary[50],
+    backgroundColor: '#F4F4F5',
     borderWidth: 1,
-    borderColor: colors.primary[100],
+    borderColor: '#EDEDEE',
   },
   badgeExpanded: {
     flexDirection: 'column',
@@ -164,7 +164,7 @@ const styles = StyleSheet.create({
   tempText: {
     fontSize: fontSize.xs,
     fontWeight: fontWeight.semibold,
-    color: colors.primary[700],
+    color: '#111111',
   },
   expandedInfo: {
     gap: 2,

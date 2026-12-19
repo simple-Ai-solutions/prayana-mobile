@@ -6,6 +6,7 @@ import { ENV } from '../../config/env';
 import IshaAvatar from './IshaAvatar';
 import { useIsha } from './ishaTheme';
 import { useChatStore } from './useChatStore';
+import IshaMemorySheet from './IshaMemorySheet';
 
 // The same numbers as the Help & support screen
 const WHATSAPP_NUMBER = (ENV.enquiryWhatsapp || '919449753920').replace(/\D/g, '');
@@ -57,6 +58,7 @@ export default function ChatHeader({
   const t = useIsha();
   const insets = useSafeAreaInsets();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const isSending = useChatStore((s) => s.isSending);
   const connectionStatus = useChatStore((s) => s.connectionStatus);
   const mode = useChatStore((s) => s.mode);
@@ -94,6 +96,7 @@ export default function ChatHeader({
       onPress: close(onShareLocation),
       disabled: locating,
     },
+    { icon: 'bookmark-outline', label: 'What Isha remembers', onPress: close(() => setMemoryOpen(true)) },
   ];
 
   return (
@@ -135,6 +138,7 @@ export default function ChatHeader({
           ))}
         </View>
       </Modal>
+      <IshaMemorySheet visible={memoryOpen} onClose={() => setMemoryOpen(false)} />
     </View>
   );
 }
